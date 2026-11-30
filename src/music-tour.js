@@ -40,7 +40,7 @@ function ensureLayer() {
   root.popover = "manual";
   root.innerHTML = `<svg class="mtour-shade" aria-hidden="true"><defs><mask id="mtour-hole"><rect width="100%" height="100%" fill="white"/><rect class="mtour-hole" rx="16" fill="black"/></mask></defs><rect width="100%" height="100%" mask="url(#mtour-hole)"/></svg>
   <div class="mtour-ring" aria-hidden="true"></div>
-  <section class="mtour-card" role="dialog" aria-modal="true" aria-labelledby="music-tour-title"><div class="mtour-progress" aria-hidden="true"></div><h2 id="music-tour-title"></h2><p class="mtour-text"></p>
+  <section class="mtour-card" role="dialog" aria-modal="true" aria-labelledby="music-tour-title"><div class="mtour-progress" aria-hidden="true"></div><span class="mtour-eyebrow" hidden></span><h2 id="music-tour-title"></h2><p class="mtour-text"></p>
   <div class="mtour-actions"><button type="button" class="mtour-skip"></button><span></span><button type="button" class="mtour-back"></button><button type="button" class="mtour-next"></button></div></section>`;
   document.body.append(root);
   layer = {
@@ -51,6 +51,7 @@ function ensureLayer() {
     title: root.querySelector("#music-tour-title"),
     text: root.querySelector(".mtour-text"),
     progress: root.querySelector(".mtour-progress"),
+    eyebrow: root.querySelector(".mtour-eyebrow"),
     skip: root.querySelector(".mtour-skip"),
     back: root.querySelector(".mtour-back"),
     next: root.querySelector(".mtour-next"),
@@ -169,6 +170,11 @@ export function runTour({ key, steps, force = false, single = false, storage = g
       );
       ui.back.hidden = single || index === 0;
       ui.skip.hidden = single;
+      // A single tip announces something new: it gets a "New" mark, a lit title and a light running round the
+      // control it points at (music-tour.css, .is-news).
+      ui.root.classList.toggle("is-news", single);
+      ui.eyebrow.hidden = !single;
+      ui.eyebrow.textContent = t("New");
       ui.next.textContent = single ? t("Got it") : index === steps.length - 1 ? t("Done") : t("Next");
       current?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
       place(current);

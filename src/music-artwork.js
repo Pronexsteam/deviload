@@ -8,15 +8,16 @@ export function safeArtworkUrl(raw) {
   } catch {
     return "";
   }
-  if (
-    url.protocol !== "https:" ||
-    url.username ||
-    url.password ||
-    url.port ||
-    !["i.ytimg.com", "lh3.googleusercontent.com", "yt3.googleusercontent.com"].includes(url.hostname)
-  )
-    return "";
-  return raw;
+  if (url.protocol !== "https:" || url.username || url.password || url.port) return "";
+  // The same picture hosts as image_url in music.rs, kept in step with the window's img-src.
+  const host = url.hostname;
+  const allowed =
+    ["i.ytimg.com", "lh3.googleusercontent.com", "yt3.googleusercontent.com", "yt3.ggpht.com"].includes(
+      host,
+    ) ||
+    (host === "music.youtube.com" && url.pathname.startsWith("/image/")) ||
+    (host === "www.gstatic.com" && ["/youtube/", "/music/"].some(path => url.pathname.startsWith(path)));
+  return allowed ? raw : "";
 }
 export function applyBrowseArtwork(item, sections, artwork, id) {
   if (!item || item.id !== id || artwork?.id !== id || !safeArtworkUrl(artwork.image))

@@ -169,12 +169,20 @@ export function wireTimeline({
       toggle();
     }
   });
+  // The player calls this with every tick (four times a second). Only a real change is written, and as the text of
+  // the node already there: inserting a new text node restyles more of the page than it needs.
   function paintTime() {
     const audio = getAudio(),
       length = songLength();
-    if (!length) return;
-    const text = remaining ? `-${time(Math.max(0, length - audio.currentTime))}` : time(length);
-    if (duration.textContent !== text) duration.textContent = text;
+    const text = !length
+      ? time(audio.duration)
+      : remaining
+        ? `-${time(Math.max(0, length - audio.currentTime))}`
+        : time(length);
+    if (duration.textContent === text) return;
+    if (duration.childNodes?.length === 1 && duration.firstChild?.nodeType === 3)
+      duration.firstChild.data = text;
+    else duration.textContent = text;
   }
   // The player repaints the length with every tick; this puts the time left back when that is shown.
   duration.paintTime = paintTime;

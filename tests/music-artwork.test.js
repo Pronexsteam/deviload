@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {artworkCandidates,loadArtwork,applyBrowseArtwork} from '../src/music-artwork.js';
+import {artworkCandidates,loadArtwork,applyBrowseArtwork,safeArtworkUrl} from '../src/music-artwork.js';
 function image(){const events={},requests=[];return {events,requests,naturalWidth:640,addEventListener:(name,fn)=>events[name]=fn,remove(){this.removed=true;},set src(url){requests.push(url);}};}
 
 test('successful fallbacks avoid repeated failed cover requests but retry high quality after a fixed minute',t=>{
@@ -59,4 +59,9 @@ test('offscreen covers are lazy before the first request and small placeholders 
  events.load();assert.ok(requests[1].url.endsWith('/hqdefault.jpg'));
  events.error();assert.equal(requests[2].url,raw);events.error();assert.equal(img.removed,true);assert.equal(requests.length,3);
  assert.equal(loadArtwork(img,'file:///secret'),false);assert.equal(requests.length,3);
+});
+
+test('covers come only from YouTube Music picture hosts, mixes and Recap included',()=>{
+ for(const ok of ['https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg','https://yt3.ggpht.com/a=s576','https://music.youtube.com/image/mixart?r=abc','https://www.gstatic.com/music/listening_review/SUMMER_2026_544x544.png','https://www.gstatic.com/youtube/media/ytm/images/x.png'])assert.equal(safeArtworkUrl(ok),ok);
+ for(const bad of ['https://music.youtube.com/watch?v=abcdefghijk','https://www.gstatic.com/other.png','http://yt3.ggpht.com/a','https://user@yt3.ggpht.com/a','https://evil.test/image/x'])assert.equal(safeArtworkUrl(bad),'');
 });

@@ -1,6 +1,7 @@
 import { t, onLanguageChange, locale } from "./i18n.js";
 import { playlistArtwork } from "./music-playlist-art.js";
 import { playlistFolders } from "./music-library-model.js";
+import { glidePanels } from "./music-panel-glide.js";
 
 const STORAGE_KEY = "deviload-music-library-panel";
 const FOLDERS_KEY = "deviload-music-folders-closed";
@@ -57,7 +58,8 @@ export function createMusicLibrarySidebar({
   let preference = null,
     active = null,
     destroyed = false,
-    animation = 0;
+    animation = 0,
+    glide = null;
   try {
     const value = localStorage.getItem(STORAGE_KEY);
     if (value === "open" || value === "closed") preference = value;
@@ -117,15 +119,24 @@ export function createMusicLibrarySidebar({
     chart = el("div", "music-sidebar-stats-chart");
   chart.setAttribute("aria-hidden", "true");
   stats.append(statsLabel, statsValue, statsNote, chart, statsDetail);
+  // The stats refresh while a song plays: text is written only when it changes, and the chart is rebuilt only
+  // when its days do, so a playing song does not keep replacing nodes in the page.
+  const write = (node, text) => {
+    if (node.textContent !== text) node.textContent = text;
+  };
+  let chartKey = "";
   function refreshStats() {
     if (!summary || destroyed) return;
     const value = summary();
-    statsLabel.textContent = t("Your last 7 days");
-    statsValue.textContent = t("{minutes} min", { minutes: value.totalMinutes });
+    write(statsLabel, t("Your last 7 days"));
+    write(statsValue, t("{minutes} min", { minutes: value.totalMinutes }));
     stats.hidden = !value.totalMinutes;
-    statsDetail.textContent = value.totalSeconds
-      ? t("{plays} listens · On this device", { plays: value.totalQualifiedPlays })
-      : t("Your next song starts the story.");
+    write(
+      statsDetail,
+      value.totalSeconds
+        ? t("{plays} listens · On this device", { plays: value.totalQualifiedPlays })
+        : t("Your next song starts the story."),
+    );
     stats.setAttribute("aria-label", t("Your last 7 days"));
     stats.title =
       statsDetail.textContent +
@@ -133,9 +144,16 @@ export function createMusicLibrarySidebar({
       t("Only listening on this device is counted. Private sessions are excluded.");
     const days = value.days || [],
       maximum = Math.max(1, ...days.map(day => day.seconds));
-    statsNote.textContent = value.topArtist
-      ? t("Mostly {artist}", { artist: value.topArtist })
-      : t("{plays} listens", { plays: value.totalQualifiedPlays });
+    write(
+      statsNote,
+      value.topArtist
+        ? t("Mostly {artist}", { artist: value.topArtist })
+        : t("{plays} listens", { plays: value.totalQualifiedPlays }),
+    );
+    // Bars move by whole minutes: a few seconds more do not redraw the chart.
+    const key = [locale(), ...days.map(day => `${day.date}:${Math.round(day.seconds / 60)}`)].join();
+    if (key === chartKey) return;
+    chartKey = key;
     const letter = new Intl.DateTimeFormat(locale(), { weekday: "narrow" }),
       dateLabel = new Intl.DateTimeFormat(locale(), { weekday: "short", day: "numeric", month: "short" });
     chart.replaceChildren(
@@ -158,19 +176,59 @@ export function createMusicLibrarySidebar({
     // On a wide window a closed library folds into a rail of icons and covers instead of disappearing.
     const rail = !value && media.matches;
     // Folding and unfolding glide; window resizes stay immediate.
-    if (value !== opened && workspace.isConnected) {
-      workspace.classList.add("music-library-animating");
+    const gliding = value !== opened && workspace.isConnected;
+    glide?.finish();
+    glide = null;
+    const settle = delay => {
       clearTimeout(animation);
-      animation = setTimeout(() => workspace.classList.remove("music-library-animating"), 620);
+      animation = setTimeout(() => {
+        workspace.classList.remove("music-library-animating");
+        aside.classList.remove("is-folding");
+      }, delay);
+    };
+    if (gliding) {
+      workspace.classList.add("music-library-animating");
+      aside.classList.add("is-folding");
+      settle(620);
     }
     opened = value;
-    aside.hidden = !value && !rail;
-    workspace.classList.toggle("library-panel-open", value);
-    workspace.classList.toggle("music-library-rail", rail);
-    document.body.classList.toggle(
-      "music-rail-start",
-      rail && !workspace.classList.contains("music-panels-swapped"),
-    );
+    // The same state on the column itself: the styles of what is inside it hang on these, so folding restyles
+    // the column only. Hung on the page, a rule ending in a tag (button, span) or * restyled every icon and cover.
+    const look = () => {
+      aside.classList.toggle("is-open", value);
+      aside.classList.toggle("is-rail", rail);
+    };
+    const apply = () => {
+      aside.hidden = !value && !rail;
+      workspace.classList.toggle("library-panel-open", value);
+      workspace.classList.toggle("music-library-rail", rail);
+      document.body.classList.toggle(
+        "music-rail-start",
+        rail && !workspace.classList.contains("music-panels-swapped"),
+      );
+      // Folding into the rail keeps the open look until the drawer has closed over it.
+      if (!rail || value) look();
+    };
+    // A shutting drawer fades its words out first, so no cut-off labels show while it closes.
+    aside.classList.toggle("is-shutting", gliding && rail && media.matches);
+    if (gliding && media.matches)
+      glide = glidePanels(workspace, apply, {
+        side: aside,
+        closed: rail
+          ? () => {
+              aside.classList.remove("is-shutting");
+              look();
+              // The rail's icons fade in once the drawer has shut.
+              aside.classList.add("is-folding");
+              settle(320);
+            }
+          : null,
+      });
+    else if (gliding) glidePanels(workspace, apply);
+    else {
+      apply();
+      look();
+    }
     toggle.setAttribute("aria-expanded", String(value));
     closeLabel();
     if (remember) {

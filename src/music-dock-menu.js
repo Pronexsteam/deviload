@@ -1,4 +1,5 @@
 import { t, onLanguageChange } from "./i18n.js";
+import { glidePanels } from "./music-panel-glide.js";
 
 const PANEL_KEY = "deviload-music-preview";
 
@@ -10,7 +11,8 @@ export function musicPreviewOpen() {
   return saved === null ? innerWidth >= 1500 : saved === "1";
 }
 
-let panelGlide = 0;
+let panelGlide = 0,
+  panelShut = 0;
 export function wireMusicDockMenu({ extras, button, workspace, items, direct = [], shortcuts = [] }) {
   const menu = document.createElement("div");
   menu.id = "music-dock-menu";
@@ -19,21 +21,34 @@ export function wireMusicDockMenu({ extras, button, workspace, items, direct = [
   const toggle = button(t("More"), "dots-three", () => {}, "music-icon-button music-dock-more");
   toggle.popoverTargetElement = menu;
   const panel = button(t("Now playing panel"), "sidebar-simple", () => {
-    // The panel glides in and out; the class only lasts for the move, so window resizes stay immediate.
-    const opening = !workspace.classList.contains("music-preview-open");
+    // The panel slides in and out; the class only lasts for the move, so window resizes stay immediate.
+    const open = panel.getAttribute("aria-pressed") !== "true";
     workspace.classList.add("music-panel-animating");
-    workspace.classList.toggle("music-panel-closing", !opening);
     clearTimeout(panelGlide);
-    // A closing panel fades out first, then the column finishes gliding shut.
-    setTimeout(() => workspace.classList.remove("music-panel-closing"), 300);
+    clearTimeout(panelShut);
+    // Opening, the panel unfolds from the window's edge like the library's drawer.
+    const place = () =>
+      glidePanels(workspace, () => workspace.classList.toggle("music-panel-shown", open), {
+        side: open ? workspace.querySelector(":scope > .music-playing-preview") : null,
+      });
+    if (open) {
+      workspace.classList.remove("music-panel-closing");
+      place();
+    } else {
+      // A closing panel fades out first; its column then shuts in one step.
+      workspace.classList.add("music-panel-closing");
+      panelShut = setTimeout(() => {
+        place();
+        workspace.classList.remove("music-panel-closing");
+      }, 300);
+    }
     panelGlide = setTimeout(() => workspace.classList.remove("music-panel-animating"), 620);
-    const open = workspace.classList.toggle("music-preview-open");
     panel.setAttribute("aria-pressed", String(open));
     try {
       localStorage.setItem(PANEL_KEY, open ? "1" : "0");
     } catch {}
   });
-  panel.setAttribute("aria-pressed", String(workspace.classList.contains("music-preview-open")));
+  panel.setAttribute("aria-pressed", String(workspace.classList.contains("music-panel-shown")));
   panel.classList.add("music-panel-toggle");
   menu.append(...items.filter(Boolean));
   extras.append(toggle, menu); // Wide docks also show frequent menu actions as icons; the menu keeps them for narrow windows.

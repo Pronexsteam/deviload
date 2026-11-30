@@ -15,22 +15,25 @@ const song=(n,title)=>({kind:"song",id:String(n).padStart(11,"0"),title,artists:
 const local=song(1,"Regional release"),personal=song(2,"Related to liked artist"),recent=song(3,"Last played"),liked=song(4,"Liked song");
 const base=[{title:"New releases",items:[local]}];
 
-test("home never fetches regional shelves, while explicit search remains available",async()=>{
+test("opening home asks the home catalog for its shelves without a catalog request of its own, while explicit search remains available",async()=>{
  const calls=[],node={querySelector:()=>null},ctx={creditArtistCards,window:{scrollTo(){}},$:()=>node,
   rememberNavigation(){},searchFilter:'songs',activeMood:'all',browseItem:null,request:0,
   selectView(){},t:s=>s,status(){},skeleton(){},render(){},homeSections:()=>[],personalize(){},
   language:()=> 'ru',audio:{paused:false},invoke:async(command,args)=>{calls.push({command,...args});return {sections:base};},
   homeCache:{sections:base},saved:{showRegional:true},listFilter:'',listSort:'',view:'home',lastQuery:{kind:'home'},
-  continuation:null,morePending:false,loading:false,sections:[],loaded:false,moodShelves:{get:()=>null,set(){}},readMoodsAhead(){}};
+  continuation:null,morePending:false,loading:false,sections:[],loaded:false,moodShelves:{get:()=>null,set(){}},readMoodsAhead(){},
+  privateSession:false,refreshes:[],refreshHomeCatalog(force){ctx.refreshes.push(force);}};
  const load=runInNewContext(`(()=>{${source.slice(source.indexOf('  async function load('),source.indexOf('  function renderInterestPool('))};return load;})()`,ctx);
  await load('home');await load('home','','',true);assert.equal(calls.length,0);
+ // The catalog shelves have their own cache and request limit (music-home-catalog.js); a manual refresh forces them.
+ assert.deepEqual(ctx.refreshes,[false,true]);
  await load('search','Any artist');assert.equal(calls.length,1);
  assert.equal(calls[0].kind,'search');assert.equal(calls[0].value,'Any artist');
  assert.deepEqual(ctx.sections,base);
 });
 function home(showRegional){
   const ctx={saved:{favorites:[],recent:[recent],showRegional,sourceBindings:[],interestMixes:[],playlists:[],collections:[]},taste:{},queue:[],request:1,personalization:0,playbackContext:[],playbackSourceContext:{kind:"manual"},followedCursor:0,privateSession:false,recommendationReasons:new Map(),current:null,sections:[],audio:{paused:true},prepared:[],tracks:items=>items,intent:{enter:id=>ctx.prepared.push(id)},captureListening(){},tasteSeeds:()=>[liked],radio:async()=>[personal],createRecordingView,recommendationSession:{seeds:(_,seeds)=>seeds,contextItems:()=>[],preferenceItems:()=>[],mergePools:pools=>({items:pools.flatMap(pool=>pool.items),scores:new Map()}),allowed:items=>items},recommendationOptions:()=>({}),rankMusicRecommendations:items=>items.map(item=>({item,reason:{code:"catalog"}})),t:s=>s,render(){}};
-  Object.assign(ctx,{newReleases:{cached:()=>[],load:async()=>[]},publicDiscovery:{candidates:async()=>[],clear(){}},publicGeneration:0,sourceRevision:0,navigator:{},resolveRecordingSource,language:()=>"en",view:"home",lastQuery:{kind:"home"},recommendationRevision:0,listeningRevision:0,homeListeningRevision:0,homeBuiltAt:0,distinctSongs,homeRefreshRevision:-1,nextHomeCandidates:[],homeSeedRotation:0});
+  Object.assign(ctx,{personalShelves:()=>[],topArtists:()=>[],catalogShelves:[],homeCatalogShelves:()=>ctx.catalogShelves,discoveryCandidates:[],newReleases:{cached:()=>[],load:async()=>[]},publicDiscovery:{candidates:async()=>[],clear(){}},publicGeneration:0,sourceRevision:0,navigator:{},resolveRecordingSource,language:()=>"en",view:"home",lastQuery:{kind:"home"},recommendationRevision:0,listeningRevision:0,homeListeningRevision:0,homeBuiltAt:0,distinctSongs,homeRefreshRevision:-1,nextHomeCandidates:[],homeSeedRotation:0});
   return {ctx,...runInNewContext(`(()=>{${code};return {personalize,homeSections};})()`,ctx)};
 }
 
@@ -46,6 +49,19 @@ test('an artist can still supply initial radio seeds when the profile has none',
  h.ctx.saved.collections=[{kind:'artist',id:'UCstarter',title:'Artist'}];h.ctx.canonicalArtistKey=canonicalArtistKey;
  h.ctx.invoke=async()=>({sections:[{items:[liked]}]});h.ctx.radio=async seed=>{radios.push(seed.id);return [personal];};
  await h.personalize(1,[]);assert.deepEqual(radios,[liked.id]);assert.ok(h.ctx.sections[0].items.some(item=>item.id===personal.id));
+});
+test("catalog shelves are shown last and never become recommendations",async()=>{
+  const h=home(false),chart=song(7,"Chart song");
+  h.ctx.catalogShelves=[{title:"Trending now",items:[chart],catalog:true}];
+  await h.personalize(1,[]);
+  assert.deepEqual(Array.from(h.ctx.sections,section=>section.title),["For you","Recently played","Trending now"]);
+  assert.deepEqual(Array.from(h.ctx.sections[0].items,item=>item.id),[personal.id]);
+  assert.deepEqual(Array.from(h.ctx.discoveryCandidates,item=>item.id),[personal.id],"the discovery pool holds ranked picks only");
+  assert.deepEqual(h.ctx.prepared,[personal.id]);
+  // Without any taste the catalog shelves still show, and still nothing is recommended from them.
+  h.ctx.tasteSeeds=()=>[];h.ctx.saved.recent=[];await h.personalize(1,[]);
+  assert.deepEqual(Array.from(h.ctx.sections,section=>section.title),["Trending now"]);
+  assert.equal(h.ctx.discoveryCandidates.length,0);
 });
 test("legacy regional preferences cannot reintroduce regional catalog sections",async()=>{
   const h=home(true);await h.personalize(1,base);

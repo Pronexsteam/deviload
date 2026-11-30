@@ -1,0 +1,587 @@
+/* Devil Music polish for 2.19: spacing, sizes and button styles across the music page.
+   One small scale everywhere: pills and circles are fully round, cards 16px, panels 24px; controls are 34, 38 or
+   42px tall. Glass looks are scoped to the glass themes; only sharp one-pixel lines on anything that repeats. */
+:root {
+  --polish-round: 999px;
+  --polish-card: 16px;
+  --polish-panel: 24px;
+  --polish-s: 34px;
+  --polish-m: 38px;
+  --polish-l: 42px;
+}
+
+/* ---------- The library column ---------- */
+
+/* Sections, actions and playlists: one row style, evenly spaced. */
+:root body #devil-music > .music-library-sidebar.is-open .music-primary-nav {
+  align-items: center !important;
+  gap: 6px !important;
+  padding-bottom: 8px !important;
+}
+:root
+  body
+  #devil-music
+  > .music-library-sidebar.is-open
+  :is(.music-sidebar-navigation, .music-heading-actions) {
+  gap: 4px !important;
+}
+:root
+  body
+  #devil-music
+  > .music-library-sidebar.is-open
+  :is(
+    .music-primary-nav-link,
+    .music-sidebar-navigation > button,
+    .music-heading-actions > button:not(.music-icon-button)
+  ) {
+  box-sizing: border-box !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  gap: 8px !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  height: auto !important;
+  min-height: var(--polish-s) !important;
+  padding: 5px 10px !important;
+  /* Half the row's height: a pill on one line, a soft card when a long label takes two. */
+  border-radius: 17px !important;
+  font-size: 13px !important;
+  font-weight: 550 !important;
+  line-height: 1.2 !important;
+  letter-spacing: 0 !important;
+  text-align: left !important;
+}
+:root body #devil-music > .music-library-sidebar.is-open .music-primary-nav-link {
+  flex: 1 1 auto !important;
+  width: auto !important;
+}
+:root
+  body
+  #devil-music
+  > .music-library-sidebar.is-open
+  :is(.music-primary-nav-link, .music-sidebar-navigation > button, .music-heading-actions > button)
+  > .icon {
+  flex: none !important;
+  width: 18px !important;
+  height: 18px !important;
+  margin: 0 !important;
+}
+/* A long label ("Move music" in a narrow column) wraps onto a second line instead of losing its end. */
+:root
+  body
+  #devil-music
+  > .music-library-sidebar.is-open
+  :is(.music-primary-nav-link, .music-sidebar-navigation > button, .music-heading-actions > button)
+  > span:not(.icon) {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  overflow: visible !important;
+  overflow-wrap: break-word !important;
+  text-overflow: clip !important;
+  white-space: normal !important;
+}
+:root body #devil-music > .music-library-sidebar.is-open .music-heading-actions {
+  margin-top: 0 !important;
+  padding-top: 8px !important;
+}
+:root
+  body
+  #devil-music
+  .music-library-sidebar.is-open
+  .music-heading-actions
+  > button:not(.music-icon-button) {
+  font-size: 12px !important;
+  font-weight: 500 !important;
+}
+
+/* The fold button and the "+": round panes of one size. */
+:root
+  body
+  #devil-music
+  > .music-library-sidebar.is-open
+  :is(.music-library-collapse, .music-library-sidebar-actions > button) {
+  flex: none !important;
+  width: 30px !important;
+  min-width: 30px !important;
+  height: 30px !important;
+  min-height: 30px !important;
+  padding: 0 !important;
+  border-radius: var(--polish-round) !important;
+}
+:root body #devil-music > .music-library-sidebar.is-open .music-library-sidebar-head {
+  align-items: center !important;
+  min-height: 30px !important;
+  margin-top: 6px !important;
+  padding: 0 0 8px 2px !important;
+}
+:root body #devil-music > .music-library-sidebar.is-open .music-library-sidebar-search {
+  box-sizing: border-box !important;
+  width: 100% !important;
+  min-height: var(--polish-s) !important;
+  height: var(--polish-s) !important;
+  margin-inline: 0 !important;
+  padding: 0 12px !important;
+  border-radius: var(--polish-round) !important;
+}
+:root body #devil-music .music-library-sidebar.is-open .music-library-sidebar-search input {
+  height: 100% !important;
+  padding-block: 0 !important;
+}
+
+/* Glass: sections are bright panes with the chosen one frosted; actions are the same shape, quieter. */
+:root.liquid-lens:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"])
+  body
+  #devil-music
+  .music-library-sidebar
+  :is(.music-primary-nav-link, .music-sidebar-navigation > button).is-lens-control {
+  --glass-face: rgb(255 255 255 / 0.05);
+  --glass-light: rgb(255 255 255 / 0.2);
+  --glass-rim: 0.42;
+  color: rgb(255 255 255 / 0.84);
+}
+:root.liquid-lens:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"])
+  body
+  #devil-music
+  .music-library-sidebar
+  .music-heading-actions
+  > button.is-lens-control {
+  --glass-face: rgb(255 255 255 / 0.02);
+  --glass-light: rgb(255 255 255 / 0.1);
+  --glass-rim: 0.24;
+  color: rgb(255 255 255 / 0.74);
+}
+:root.liquid-lens:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"])
+  body
+  #devil-music
+  .music-library-sidebar
+  :is(
+    .music-primary-nav-link,
+    .music-sidebar-navigation > button,
+    .music-heading-actions > button
+  ).is-lens-control:is(:hover, :focus-visible):not(:disabled) {
+  --glass-face: rgb(255 255 255 / 0.12);
+  --glass-light: rgb(255 255 255 / 0.36);
+  --glass-rim: 0.75;
+  color: #fff;
+}
+:root.liquid-lens:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"])
+  body
+  #devil-music
+  .music-library-sidebar
+  :is(.music-primary-nav-link, .music-sidebar-navigation > button).is-lens-control:is(
+    .selected,
+    .active,
+    [aria-current]:not([aria-current="false"]),
+    [aria-pressed="true"]
+  ) {
+  --glass-face: rgb(255 255 255 / 0.2);
+  --glass-light: rgb(255 255 255 / 0.46);
+  --glass-rim: 0.9;
+  color: #fff;
+  font-weight: 650;
+}
+
+/* ---------- Chips, arrows and other small buttons ---------- */
+
+/* Mood chips: one height, and the chosen one reads at a glance. */
+:root body #devil-music .music-moods > button:not(.music-moods-arrow) {
+  box-sizing: border-box;
+  height: var(--polish-s);
+  min-height: var(--polish-s);
+  padding: 0 16px;
+  border-radius: var(--polish-round);
+  font-size: 12.5px;
+  font-weight: 550;
+  line-height: 1;
+}
+:root.liquid-lens:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"])
+  body
+  #devil-music
+  .music-moods
+  > button.is-lens-control:not(.music-moods-arrow) {
+  --glass-face: rgb(255 255 255 / 0.05);
+  --glass-light: rgb(255 255 255 / 0.2);
+  --glass-rim: 0.42;
+  color: rgb(255 255 255 / 0.8);
+}
+:root.liquid-lens:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"])
+  body
+  #devil-music
+  .music-moods
+  > button.is-lens-control:not(.music-moods-arrow):is(:hover, :focus-visible) {
+  --glass-face: rgb(255 255 255 / 0.12);
+  --glass-light: rgb(255 255 255 / 0.36);
+  --glass-rim: 0.75;
+  color: #fff;
+}
+:root.liquid-lens:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"])
+  body
+  #devil-music
+  .music-moods
+  > button.is-lens-control.selected:not(.music-moods-arrow) {
+  --glass-face: rgb(255 255 255 / 0.24);
+  --glass-light: rgb(255 255 255 / 0.55);
+  --glass-rim: 0.95;
+  color: #fff;
+  font-weight: 650;
+}
+/* Scroll arrows: the chips' arrow is as tall as a chip, the shelves' one step up. */
+:root body #devil-music .music-moods > .music-moods-arrow {
+  width: var(--polish-s);
+  min-width: var(--polish-s);
+  height: var(--polish-s);
+  min-height: var(--polish-s);
+  border-radius: var(--polish-round);
+}
+:root body #devil-music .music-shelf-arrow {
+  top: calc(var(--music-shelf-control-y, 50%) - 19px);
+  width: var(--polish-m);
+  height: var(--polish-m);
+  border-radius: var(--polish-round);
+}
+
+/* The player: every icon button a circle of one size; play and skip keep their step up. */
+:root body .music-dock :is(.music-dock-extras, .music-now-actions) > button.music-icon-button,
+:root body .music-dock .music-icon-button.music-labeled-control {
+  box-sizing: border-box;
+  width: var(--polish-m) !important;
+  min-width: var(--polish-m);
+  height: var(--polish-m);
+  min-height: var(--polish-m);
+  padding: 0 !important;
+  border-radius: var(--polish-round);
+}
+
+/* The top bar on the music page: round buttons of 42, pills of 34, and a search field as tall as the buttons. */
+:root body.music-page .topbar .music-search {
+  box-sizing: border-box;
+  height: var(--polish-l);
+  min-height: var(--polish-l);
+  border-radius: var(--polish-round);
+}
+:root body.music-page .topbar .music-search kbd {
+  border-radius: var(--polish-round);
+  padding-inline: 8px;
+}
+:root body.music-page .topbar-actions > :is(.app-release-open, .quick-theme-toggle) {
+  box-sizing: border-box;
+  height: var(--polish-s);
+  min-height: var(--polish-s);
+  padding: 0 14px;
+  border-radius: var(--polish-round);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+/* ---------- Home: the header, cards and shelves ---------- */
+
+/* "Last 7 days" and "Continue listening": the same glass, one a panel and one a pill around its disc. */
+:root body #devil-music .music-welcome > .music-sidebar-stats {
+  border-radius: var(--polish-panel);
+  padding: 12px 18px 11px;
+}
+:root body #devil-music .music-sidebar-stats > strong {
+  font-size: 20px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+:root body #devil-music .music-sidebar-stats :is(.music-sidebar-stats-label, .music-sidebar-stats-note) {
+  font-size: 11.5px;
+  line-height: 1.25;
+}
+:root body #devil-music .music-quick-grid > .music-listening-hero {
+  border-radius: var(--polish-round);
+  padding-right: 22px;
+}
+
+/* Cards: the reason stays on one line, so titles, artists and reasons share baselines along a shelf. */
+:root body #devil-music .music-card .music-recommendation-reason {
+  display: block;
+  min-height: 0 !important;
+  max-height: none !important;
+  margin-top: 2px;
+  padding-top: 0;
+  border-top: 0;
+  overflow: hidden;
+  font-size: 11.5px;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Hover and focus: the card lifts (the cover already does) and gets a sharp rim; no soft shadow. */
+:root.liquid-lens:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"])
+  body
+  #devil-music
+  .music-card {
+  border-radius: var(--polish-panel);
+  border-color: transparent;
+  transition:
+    background-color 0.2s,
+    box-shadow 0.2s;
+}
+:root.liquid-lens:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"])
+  body
+  #devil-music
+  .music-card:is(:hover, :focus-within, :has(details[open])) {
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.09), rgb(255 255 255 / 0.03));
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.34),
+    inset 0 0 0 1px rgb(255 255 255 / 0.1);
+}
+:root.liquid-lens:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"])
+  body
+  #devil-music
+  .music-card:is(.selected, .active, .is-playing, [aria-current="true"]) {
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.13), rgb(255 255 255 / 0.05));
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.5),
+    inset 0 0 0 1px rgb(255 255 255 / 0.18);
+}
+/* Shelf headings sit closer to their row, and the row's scrollbar is a thin line. */
+:root body #devil-music .music-shelf-heading {
+  align-items: center;
+  margin-bottom: 4px;
+}
+:root body #devil-music .music-shelf-heading > h4 {
+  margin-bottom: 8px;
+}
+/* Section headings are one size on every page of the music section. */
+:root body #devil-music :is(.music-shelf-heading, .music-smart-library, .music-interest-head) > h4 {
+  font-size: 18px;
+  font-weight: 650;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+}
+/* Tiles, empty states and summary cards in the library share the card radius. */
+:root body #devil-music :is(.music-smart-tile, .music-empty, .music-weekly-card) {
+  border-radius: var(--polish-card) !important;
+}
+:root body #devil-music .music-shelf-scroll {
+  scrollbar-width: auto;
+  scrollbar-color: auto;
+}
+:root body #devil-music .music-shelf-scroll::-webkit-scrollbar {
+  display: block;
+  height: 4px;
+}
+:root body #devil-music .music-shelf-scroll::-webkit-scrollbar-button {
+  display: none;
+}
+:root body #devil-music .music-shelf-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+:root body #devil-music .music-shelf-scroll::-webkit-scrollbar-thumb {
+  border: 0;
+  border-radius: var(--polish-round);
+  background: rgb(255 255 255 / 0.12);
+}
+:root body #devil-music .music-shelf-scroll:hover::-webkit-scrollbar-thumb {
+  background: rgb(255 255 255 / 0.3);
+}
+
+/* ---------- Lists: the tools above a list and its rows ---------- */
+
+/* The filter and the sort are one height; "Play" and "Shuffle" are another, both pills. */
+:root body #devil-music .music-library-tools > :is(input, select) {
+  box-sizing: border-box;
+  height: var(--polish-m);
+  min-height: var(--polish-m);
+  padding-block: 0;
+  border-radius: var(--polish-round);
+  font-size: 13px;
+}
+:root body #devil-music .music-list-actions > .music-text-button {
+  box-sizing: border-box;
+  height: var(--polish-l);
+  min-height: var(--polish-l);
+  padding-block: 0;
+  border-radius: var(--polish-round);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+:root body #devil-music .music-list-actions > .music-filter-chip {
+  padding-inline: 18px;
+}
+:root body #devil-music .music-track-row {
+  border-radius: var(--polish-card);
+}
+
+/* ---------- The queue ---------- */
+
+:root body .music-queue-panel .music-queue-head > .music-icon-button {
+  width: var(--polish-s);
+  height: var(--polish-s);
+  border-radius: var(--polish-round);
+}
+:root body .music-queue-panel .music-queue-tools {
+  gap: 8px;
+  margin: 4px 0 12px;
+}
+:root body .music-queue-panel .music-queue-tools > .music-queue-tool {
+  box-sizing: border-box;
+  height: var(--polish-s);
+  min-height: var(--polish-s);
+  padding: 0 14px 0 12px;
+  border-radius: var(--polish-round);
+  font-size: 12px;
+  font-weight: 600;
+}
+:root body .music-queue-panel .music-queue-tools > .music-queue-tool > .icon {
+  width: 15px;
+  height: 15px;
+  margin: 0 2px 0 0;
+}
+:root body .music-queue-panel .music-autoplay {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+/* Rows keep their height (the list is virtual); only the shape and the marks change. */
+:root body .music-queue-panel .music-queue-track {
+  border-radius: var(--polish-card);
+}
+:root body .music-queue-panel .music-queue-track .music-art {
+  border-radius: 9px;
+}
+:root body .music-queue-panel .music-queue-track .music-queue-copy > strong {
+  font-weight: 650;
+}
+:root body .music-queue-panel .music-queue-actions > .music-icon-button {
+  border-radius: var(--polish-round);
+}
+:root.liquid-lens:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"])
+  body
+  .music-queue-panel
+  .music-queue-track {
+  border-color: transparent !important;
+  background: transparent;
+}
+:root.liquid-lens:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"])
+  body
+  .music-queue-panel
+  .music-queue-track:hover {
+  background: rgb(255 255 255 / 0.06);
+}
+:root.liquid-lens:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"])
+  body
+  .music-queue-panel
+  .music-queue-track.up-next {
+  background: rgb(255 255 255 / 0.04);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.08);
+}
+:root.liquid-lens:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"])
+  body
+  .music-queue-panel
+  .music-queue-track.active {
+  background: linear-gradient(135deg, rgb(255 255 255 / 0.14), rgb(255 255 255 / 0.05));
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.4),
+    inset 0 0 0 1px rgb(255 255 255 / 0.12);
+}
+
+/* ---------- Music settings ---------- */
+
+/* Row titles are one size and weight, notes another, whatever element the row happens to be built from. */
+:root body .music-settings-dialog :is(label, .music-control-api > div) > span:not(.icon),
+:root body .music-settings-dialog label > span > strong,
+:root body .music-settings-dialog :is(.music-discovery-controls, .music-library-export) > label,
+:root body .music-settings-dialog .music-account-name {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+:root body .music-settings-dialog label {
+  font-weight: 600;
+}
+:root body .music-settings-dialog :is(p, small) {
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.5;
+}
+:root body .music-settings-dialog .music-session-note > strong,
+:root body .music-settings-dialog .music-scrobbling-service > strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+:root body .music-settings-dialog .music-scrobbling-service > span {
+  font-size: 12px;
+  line-height: 1.5;
+}
+/* Buttons, lists and fields in the window: 34px tall, 12px type. */
+:root body .music-settings-dialog button:is(.outline, .quiet).small,
+:root body .music-settings-dialog .music-account-row button {
+  box-sizing: border-box;
+  height: var(--polish-s);
+  min-height: var(--polish-s);
+  padding: 0 14px;
+  border-radius: var(--polish-round);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  align-self: center;
+}
+:root body .music-settings-dialog select,
+:root body .music-settings-dialog .setting-actions > input {
+  box-sizing: border-box;
+  height: var(--polish-s);
+  min-height: var(--polish-s);
+  margin-top: 0;
+  padding-block: 0;
+  border-radius: var(--polish-round);
+  font-size: 12px;
+  font-weight: 500;
+  align-self: center;
+}
+:root body .music-settings-dialog .setting-actions > input {
+  padding-inline: 14px;
+}
+:root body .music-settings-dialog .setting-actions {
+  align-items: center;
+  gap: 8px;
+}
+:root body .music-settings-dialog .music-account-row {
+  border-radius: var(--polish-card);
+}
+/* The folded sections: a row with a chevron that turns, instead of the browser's triangle. */
+:root body .music-settings-dialog details.music-profile {
+  border-radius: var(--polish-card);
+}
+:root body .music-settings-dialog details.music-profile > summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 20px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  list-style: none;
+  cursor: pointer;
+}
+:root body .music-settings-dialog details.music-profile > summary::-webkit-details-marker {
+  display: none;
+}
+:root body .music-settings-dialog details.music-profile > summary::after {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin: -3px 3px 0 auto;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  opacity: 0.7;
+  rotate: 45deg;
+  transition: rotate 0.25s;
+}
+:root body .music-settings-dialog details.music-profile[open] > summary::after {
+  margin-top: 3px;
+  rotate: -135deg;
+}
+/* The weekly copy switch reads like every other switch: the label right after it. */
+:root body .music-settings-dialog label.checkline {
+  justify-content: flex-start;
+  gap: 10px;
+}
+/* A row added after the last group still gets air above it. */
+:root body .music-settings-dialog > .music-settings-group ~ .music-catalog-context {
+  margin-top: 20px;
+}

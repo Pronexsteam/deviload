@@ -3,8 +3,31 @@
 // next song eases back to its own tempo once the current one is gone.
 import { DJ, mixPlan, beatOffset } from "./music-dj-model.js";
 
-export function createDjMix({ invoke, sound }) {
+const TEMPOS = "deviload-music-tempo";
+
+export function createDjMix({ invoke, sound, storage = globalThis.localStorage }) {
   const grids = new Map();
+  // The tempo of each song analysed so far, kept on this device so smart shuffle can draw the next song toward
+  // the current one's: it knows more songs the longer music plays with DJ mix on.
+  let tempos = new Map();
+  try {
+    const saved = JSON.parse(storage?.getItem(TEMPOS) || "[]");
+    if (Array.isArray(saved))
+      tempos = new Map(saved.filter(row => typeof row?.[0] === "string" && row[1] > 0).slice(-400));
+  } catch {
+    tempos = new Map();
+  }
+  function learn(id, value) {
+    if (!id || !(value?.bpm > 0) || !(value.confidence >= DJ.confidence)) return;
+    tempos.delete(id);
+    tempos.set(id, Math.round(value.bpm * 10) / 10);
+    while (tempos.size > 400) tempos.delete(tempos.keys().next().value);
+    try {
+      storage?.setItem(TEMPOS, JSON.stringify([...tempos]));
+    } catch {
+      /* Known for this session only. */
+    }
+  }
   let running = null,
     last = null;
 
@@ -16,7 +39,10 @@ export function createDjMix({ invoke, sound }) {
     if (!invoke || !url) entry.done = true;
     else
       invoke("music_beat_grid", { url, from, length })
-        .then(value => (entry.value = value || null))
+        .then(value => {
+          entry.value = value || null;
+          learn(key.slice(0, key.lastIndexOf(":")), entry.value);
+        })
         .catch(() => (entry.value = null))
         .finally(() => (entry.done = true));
     return entry;
@@ -116,6 +142,8 @@ export function createDjMix({ invoke, sound }) {
     consider,
     run,
     cancel,
+    /** The tempo found for a song, or 0 when it has not been analysed. */
+    tempoOf: id => tempos.get(id) || 0,
     get last() {
       return last;
     },

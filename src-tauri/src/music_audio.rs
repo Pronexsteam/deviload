@@ -271,13 +271,6 @@ pub fn register_video(source: Arc<Source>) -> Result<String,String> {
     if relay.is_none(){*relay=Some(Relay::start().map_err(|_|"Could not start the video. Try again later.")?);}
     Ok(relay.as_ref().unwrap().insert(source))
 }
-pub fn clear_video() {
-    if let Some(relay)=VIDEO_RELAY.get(){if let Some(relay)=relay.lock().unwrap().as_ref(){
-        let mut entries=relay.entries.lock().unwrap();
-        for entry in entries.values(){entry.source.cancelled.store(true,Ordering::Relaxed);}
-        entries.clear();
-    }}
-}
 pub fn release_video(address: &str) {
     if let Some(relay)=VIDEO_RELAY.get(){if let Some(relay)=relay.lock().unwrap().as_ref(){
         if let Some(token)=address.strip_prefix(&format!("http://127.0.0.1:{}/",relay.port)){if let Some(entry)=relay.entries.lock().unwrap().remove(token){entry.source.cancelled.store(true,Ordering::Relaxed);}}

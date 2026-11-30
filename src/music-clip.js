@@ -65,6 +65,24 @@ const LONGER_BY = 20,
 const FOUND_KEY = "deviload-music-clip-ids",
   FOUND_LIMIT = 300,
   CLIP_ID = /^[A-Za-z0-9_-]{11}$/;
+// On a slow link the picture starts at this height and gives way to the chosen one once that has loaded.
+export const CLIP_QUICK = 360;
+// Megabits a second a height needs to start without a wait: about twice what its stream carries.
+const needs = height => (height >= 1080 ? 6 : height >= 720 ? 3 : 1.5);
+// The height a video opens at. speed: the link's measured bytes a second, 0 while it is not known yet. buffered:
+// the chosen height is already open for this song, so starting lower would gain nothing.
+export function clipOpeningHeight(wanted, { speed = 0, buffered = false } = {}) {
+  if (buffered || !(wanted > CLIP_QUICK) || !(speed > 0)) return wanted;
+  return (speed * 8) / 1e6 < needs(wanted) ? CLIP_QUICK : wanted;
+}
+// How long the steps of showing a video took, newest last: the id lookup, the stream's opening (with the engine's
+// own steps), the file's head, the first frame at the song's moment, the picture on screen. For the console
+// (globalThis.__clipTimings) and for whoever wants to show it; nothing here names a song.
+const TIMINGS = 20;
+const timings = (globalThis.__clipTimings ??= []);
+// A song's video is opened ahead only once the song has played this long, so skipping through songs opens none.
+const PREOPEN_DELAY = 1200,
+  RECENT_WATCH = 30 * 60000;
 const channelOf = name =>
   compact(name)
     .replace(/(vevo|official|oficial|officiel|music|tv|channel)$/, "")
@@ -126,17 +144,30 @@ export function createMusicClip({
   getOffset = () => 0,
   // The video chosen for the song, so its own timing can be measured.
   onClip = () => {},
+  // Which place shows this video. Each has its own stream in the engine ("clip" beside the player, "mini" in the
+  // mini player), so one never ends another's.
+  slot = "clip",
+  // Each video shown, with how long its steps took (see timings above).
+  onTiming = () => {},
 }) {
   let enabled = false,
     quality = 720;
-  let returning = false;
+  // When videos were last watched. Songs get their video opened ahead only within half an hour of that: each
+  // opening is a request to YouTube, and asking for every song of a long evening invites its limits.
+  let watchedAt = 0;
   try {
     quality = Number(storage?.getItem(QUALITY_KEY)) || 720;
-    returning = storage?.getItem(USED_KEY) === "1";
+    watchedAt = Number(storage?.getItem(USED_KEY)) || 0;
   } catch {}
-  // Someone who watches music videos gets the engine's video session ready shortly after start.
-  if (returning)
-    setTimeout(() => invoke("music_clip_stream", { id: null, warm: true }).catch(() => {}), 5000);
+  const recent = () => enabled || (watchedAt > 0 && Date.now() - watchedAt < RECENT_WATCH);
+  const watched = () => {
+    watchedAt = Date.now();
+    try {
+      storage?.setItem(USED_KEY, String(watchedAt));
+    } catch {}
+  };
+  // Someone who watched music videos lately gets the engine's video session ready shortly after start.
+  if (recent()) setTimeout(() => invoke("music_clip_stream", { id: null, warm: true }).catch(() => {}), 5000);
   let track = null,
     clipId = "",
     key = "",
@@ -145,23 +176,58 @@ export function createMusicClip({
     ready = false,
     loading = false,
     settled = "",
-    streaming = false,
     retried = "";
   let offer = { height: 0, heights: [] },
     jumpAt = 0,
-    cost = 1.2,
+    cost = 0.6,
     shown = false,
-    used = false,
-    warm = 0,
+    warmTimer = 0,
+    warmAt = -Infinity,
     warmFor = "";
+  // The engine streams this place holds. The second of the pair carries the chosen height while a quick low
+  // picture still plays from the first; whichever shows the picture is the active one.
+  const slots = [slot, slot + "-b"],
+    held = new Set();
+  let active = 0,
+    reserved = false,
+    // The link's measured speed, as the engine last reported it.
+    speed = 0,
+    // The video already opened at the chosen height: before its song was watched, or for the song after this one.
+    preopened = null,
+    aheadFor = null,
+    // The quick low picture on screen while the chosen height loads beside it.
+    rising = null,
+    upgrades = 0,
+    timing = null;
   const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
-  // Waiting for picture that should be moving: the stage shows its buffering ring meanwhile.
+  const since = from => Math.round(performance.now() - from);
+  // The moment of the song the picture has to show now.
+  const position = id => {
+    const audio = getAudio?.();
+    return Math.max(
+      0,
+      (Number(audio?.currentTime) || 0) - (Number(getLatency()) || 0) + (Number(getOffset(id)) || 0),
+    );
+  };
+  const note = result => {
+    if (Number(result?.speed) > 0) speed = Number(result.speed);
+  };
+  function record(entry) {
+    const { started, ...steps } = entry;
+    timings.push({ at: Date.now(), slot, ...steps });
+    while (timings.length > TIMINGS) timings.shift();
+    console.debug?.("[clip timing]", JSON.stringify(timings.at(-1)));
+    onTiming(timings.at(-1));
+  }
+  // Waiting for picture that should be moving: the stage shows its buffering ring meanwhile. Not while a quick
+  // picture plays and a sharper one loads behind it.
   let buffering = false;
   function pulse() {
     const audio = getAudio(),
       busy =
         enabled &&
-        (loading || (!!video && (!shown || (!audio?.paused && (video.seeking || video.readyState < 3)))));
+        (loading ||
+          (!!video && !rising && (!shown || (!audio?.paused && (video.seeking || video.readyState < 3)))));
     if (busy !== buffering) {
       buffering = busy;
       onBuffering(busy);
@@ -176,28 +242,36 @@ export function createMusicClip({
   // The music engine streams the video like the audio; the video player's source is the reserve. Once the
   // engine's stream of this video broke, the retry goes straight to the reserve: the engine would only hand
   // back the same stream, which YouTube had just stopped (it does while it checks a session's token).
-  async function source(id, token) {
+  // The engine opens the stream at the song's moment (at), so the first frame it delivers is the one to show.
+  async function source(id, token, height, name) {
     if (retried !== key)
       try {
-        const result = await invoke("music_clip_stream", { id, height: quality });
+        const result = await invoke("music_clip_stream", { id, height, at: position(id), slot: name });
         if (result?.url) {
-          streaming = true;
-          return result;
+          held.add(name);
+          note(result);
+          return { ...result, engine: true };
         }
       } catch {}
     if (token !== serial) return null;
     // The picture only: the clip plays muted, and YouTube serves the silent format for label videos too.
-    const reserve = () => invoke("cinema_stream", { id, quality, silent: true });
+    const reserve = () => invoke("cinema_stream", { id, quality: height, silent: true, lane: slot });
     const result = await reserve().catch(async () => {
       await pause(1500);
       return token === serial ? reserve() : null;
     });
+    if (result) reserved = true;
     return result && { url: result.url, height: result.height, heights: result.qualities };
   }
+  function stopSlot(name) {
+    if (held.delete(name)) invoke("music_clip_stream", { id: null, slot: name }).catch(() => {});
+  }
   function stop() {
-    if (streaming) {
-      streaming = false;
-      invoke("music_clip_stream", { id: null }).catch(() => {});
+    preopened = null;
+    for (const name of [...held]) stopSlot(name);
+    if (reserved) {
+      reserved = false;
+      invoke("cinema_cancel", { lane: slot }).catch(() => {});
     }
   }
   // The picture being replaced either fades to the cover (another song) or holds its last frame until the
@@ -217,16 +291,47 @@ export function createMusicClip({
   }
   function handOver() {
     if (!outgoing) return;
-    const old = outgoing;
+    const old = outgoing,
+      from = rising;
     outgoing = null;
+    rising = null;
     old.classList.add("is-leaving");
+    // The quick picture fades out of what it already holds; its stream is no longer needed.
+    if (from) stopSlot(from.slot);
     setTimeout(() => release(old), 700);
+  }
+  // The sharper picture did not come: the quick one on screen simply stays.
+  function settleBack() {
+    const from = rising,
+      failed = video;
+    rising = null;
+    video = outgoing;
+    outgoing = null;
+    if (failed) release(failed);
+    stopSlot(slots[active]);
+    active = slots.indexOf(from.slot);
+    offer = from.offer;
+    ready = shown = true;
+    jumpAt = 0;
+    report({ enabled, ready: true, loading: false });
   }
   function clear(mode) {
     ready = false;
     loading = false;
     jumpAt = 0;
     shown = false;
+    timing = null;
+    if (rising) {
+      // A sharper picture was still loading beside the one on screen: it is dropped, and the one on screen
+      // leaves the way any picture does.
+      const from = rising;
+      rising = null;
+      if (video) release(video);
+      video = outgoing;
+      outgoing = null;
+      stopSlot(slots[active]);
+      active = slots.indexOf(from.slot);
+    }
     if (video) {
       const node = video;
       video = null;
@@ -251,11 +356,12 @@ export function createMusicClip({
     if (video && ready) fit();
   });
   // A jump lands a little ahead of the song, by about as long as the last jump took to load.
-  const held = (node, at) => {
+  const loaded = (node, at) => {
     for (let i = 0; i < node.buffered.length; i++)
       if (node.buffered.start(i) <= at && at < node.buffered.end(i) - 1) return true;
     return false;
   };
+  const lead = rate => Math.min(3, Math.max(0.25, cost)) * rate;
   function jump(to) {
     jumpAt = performance.now();
     video.currentTime = Math.max(0, Math.min(to, (video.duration || to) - 0.05));
@@ -274,6 +380,13 @@ export function createMusicClip({
       return;
     }
     const audio = getAudio();
+    // The quick picture keeps playing with the song while the sharper one loads; it is on screen for a moment only,
+    // so it is not steered any finer than that.
+    if (rising && outgoing) {
+      if (!audio || audio.paused || !isVisible() || document.hidden) {
+        if (!outgoing.paused) outgoing.pause();
+      } else if (outgoing.paused) outgoing.play().catch(() => {});
+    }
     if (!video || !ready || !audio) return;
     const host = getHost();
     if (!host.contains(video)) host.append(video);
@@ -294,6 +407,13 @@ export function createMusicClip({
       video.classList.add("is-ready");
       handOver();
       report({ enabled, ready: true, loading: false });
+      if (timing) {
+        const entry = { ...timing, shown: since(timing.started) };
+        timing = null;
+        record(entry);
+        // A quick low picture is on screen: the chosen height now loads beside it.
+        if (entry.quick) upgrade(serial);
+      }
     }
     if (audio.paused) {
       if (!video.paused) video.pause();
@@ -301,7 +421,7 @@ export function createMusicClip({
       return;
     }
     if (force || drift < -0.6 || drift > 4) {
-      jump(target + (held(video, target) ? 0 : Math.min(3, Math.max(0.25, cost)) * rate));
+      jump(target + (loaded(video, target) ? 0 : lead(rate)));
       return;
     }
     // Slightly ahead: the picture waits for the song. Close: it runs a touch faster or slower until they meet.
@@ -339,6 +459,12 @@ export function createMusicClip({
       found.set(item.id, known);
       return known;
     }
+    // YouTube Music itself paired the song with its official video (see counterpart_video in music.rs): no search.
+    if (CLIP_ID.test(item.video || "")) {
+      found.set(item.id, item.video);
+      remember(item.id, item.video);
+      return item.video;
+    }
     const query = [item.artists?.[0] || "", item.title].join(" ").trim();
     const result = await invoke("music_catalog", {
       kind: "search",
@@ -356,6 +482,140 @@ export function createMusicClip({
     remember(item.id, id);
     return id;
   }
+  // The video of a song not being watched yet is opened in the engine ahead of the click: found, its stream
+  // looked up and the stretch at the song's moment fetched, and then nothing more until someone watches.
+  function preopen(item, delay) {
+    if (enabled || !item?.id || isLocalMusicId(item.id)) return;
+    // At a song's start once per song; under a resting pointer again, so the stream moves to where the song is now.
+    if (delay ? warmFor === item.id : Date.now() - warmAt < 2000) return;
+    clearTimeout(warmTimer);
+    const run = () => {
+      warmFor = item.id;
+      warmAt = Date.now();
+      lookup(item)
+        .then(id => {
+          if (!id || enabled || warmFor !== item.id) return;
+          const height = quality;
+          return invoke("music_clip_stream", {
+            id,
+            height,
+            at: position(id),
+            slot: slots[active],
+            warm: true,
+          }).then(result => {
+            if (!result?.url) return;
+            note(result);
+            // A newer song took over meanwhile: its own opening replaces this one in the engine.
+            if (warmFor !== item.id) return;
+            held.add(slots[active]);
+            preopened = { id, height };
+          });
+        })
+        .catch(() => {});
+    };
+    if (delay) warmTimer = setTimeout(run, delay);
+    else run();
+  }
+  function mount(stream, steps) {
+    offer = {
+      height: Number(stream.height) || 0,
+      heights: (stream.heights || []).map(Number).filter(Boolean),
+    };
+    timing = steps;
+    const node = markDecorative(document.createElement("video"));
+    node.className = "music-clip-video";
+    node.muted = true;
+    node.playsInline = true;
+    node.preload = "auto";
+    node.setAttribute("aria-hidden", "true");
+    // Straight to the song's moment as soon as the file's index is read: the stream was opened there, so the
+    // first frame loaded is already the one to show, not the video's opening shot.
+    let aimed = false;
+    node.addEventListener("loadedmetadata", () => {
+      if (video !== node) return;
+      if (timing === steps) steps.metadata = since(steps.started);
+      const audio = getAudio(),
+        target = position(clipId);
+      if (!(target > 1) || !audio) return;
+      aimed = true;
+      jumpAt = performance.now();
+      const to = target + (audio.paused ? 0 : lead(audio.playbackRate || 1));
+      node.currentTime = Math.max(0, Math.min(to, (node.duration || to) - 0.05));
+    });
+    node.addEventListener("loadeddata", () => {
+      if (video !== node) return;
+      if (timing === steps) steps.frame = since(steps.started);
+      ready = true;
+      fit();
+      align(!aimed);
+    });
+    for (const name of ["waiting", "playing", "seeking"])
+      node.addEventListener(name, () => {
+        if (video === node) pulse();
+      });
+    node.addEventListener("canplay", () => {
+      if (video !== node || !jumpAt) return;
+      cost = cost * 0.5 + (performance.now() - jumpAt) / 2000;
+      jumpAt = 0;
+      align();
+    });
+    // A broken stream is tried once more before the stage says so; the video itself is still the right one.
+    node.addEventListener("error", () => {
+      if (video !== node) return;
+      if (rising) {
+        settleBack();
+        return;
+      }
+      stop();
+      clear();
+      if (retried !== key) {
+        retried = key;
+        settled = "";
+        update(track);
+        return;
+      }
+      settled = key;
+      report({ enabled, ready: false, loading: false, failed: true });
+    });
+    video = node;
+    node.src = stream.url;
+    getHost().append(node);
+  }
+  // The quick low picture is on screen: the chosen height opens on the pair's other stream at the song's moment
+  // and takes the picture over once it is in step, the same way another quality does.
+  async function upgrade(token) {
+    const id = clipId,
+      name = slots[1 - active],
+      run = ++upgrades;
+    let stream = null;
+    try {
+      stream = await invoke("music_clip_stream", { id, height: quality, at: position(id), slot: name });
+    } catch {}
+    if (stream?.url) {
+      held.add(name);
+      note(stream);
+    }
+    // Nothing taller came, or the song, the quality or the switch changed meanwhile: the quick picture stays.
+    if (token !== serial || !enabled || !video || rising || !(Number(stream?.height) > offer.height)) {
+      // The stream just opened is let go, unless a newer attempt already took its place.
+      if (stream?.url && run === upgrades) stopSlot(name);
+      return;
+    }
+    dropOutgoing();
+    rising = { slot: slots[active], offer };
+    outgoing = video;
+    video = null;
+    ready = shown = false;
+    jumpAt = 0;
+    active = 1 - active;
+    mount(stream, {
+      started: performance.now(),
+      route: "engine",
+      upgrade: true,
+      height: Number(stream.height),
+    });
+    pulse();
+  }
   async function update(item) {
     track = item;
     const next = item?.id || "";
@@ -368,7 +628,7 @@ export function createMusicClip({
       serial++;
       clear();
       if (enabled || item?.id !== warmFor) stop();
-      if (used && item && !isLocalMusicId(item.id)) lookup(item).catch(() => {});
+      if (recent() && item) preopen(item, PREOPEN_DELAY);
       return;
     }
     if (video) {
@@ -379,6 +639,7 @@ export function createMusicClip({
     const token = ++serial;
     loading = true;
     report({ enabled, ready: false, loading: true });
+    const steps = { started: performance.now() };
     try {
       const id = await lookup(item);
       if (token !== serial) return;
@@ -388,55 +649,31 @@ export function createMusicClip({
         report({ enabled, ready: false, loading: false, missing: true });
         return;
       }
+      steps.lookup = since(steps.started);
       clipId = id;
       onClip(id);
-      const stream = await source(id, token);
+      // On a slow link the picture starts low and the chosen height follows, unless that one is already open.
+      const ahead = [preopened, aheadFor].some(known => known?.id === id && known.height === quality);
+      const first = clipOpeningHeight(quality, { speed, buffered: ahead });
+      const stream = await source(id, token, first, slots[active]);
       if (token !== serial || !enabled || !stream) return;
-      offer = {
+      Object.assign(steps, {
+        open: since(steps.started),
+        route: stream.engine ? "engine" : "reserve",
         height: Number(stream.height) || 0,
-        heights: (stream.heights || []).map(Number).filter(Boolean),
-      };
-      const node = markDecorative(document.createElement("video"));
-      node.className = "music-clip-video";
-      node.muted = true;
-      node.playsInline = true;
-      node.preload = "auto";
-      node.setAttribute("aria-hidden", "true");
-      node.addEventListener("loadeddata", () => {
-        if (video !== node) return;
-        ready = true;
-        fit();
-        align(true);
+        ...(stream.engine
+          ? {
+              client: stream.client,
+              reused: !!stream.reused,
+              buffered: !!stream.buffered,
+              engine: stream.timing,
+            }
+          : {}),
+        quick: !!stream.engine && first < quality,
       });
-      for (const name of ["waiting", "playing", "seeking"])
-        node.addEventListener(name, () => {
-          if (video === node) pulse();
-        });
-      node.addEventListener("canplay", () => {
-        if (video !== node || !jumpAt) return;
-        cost = cost * 0.5 + (performance.now() - jumpAt) / 2000;
-        jumpAt = 0;
-        align();
-      });
-      // A broken stream is tried once more before the stage says so; the video itself is still the right one.
-      node.addEventListener("error", () => {
-        if (video !== node) return;
-        stop();
-        clear();
-        if (retried !== key) {
-          retried = key;
-          settled = "";
-          update(track);
-          return;
-        }
-        settled = key;
-        report({ enabled, ready: false, loading: false, failed: true });
-      });
-      video = node;
       settled = key;
       loading = false;
-      node.src = stream.url;
-      getHost().append(node);
+      mount(stream, steps);
     } catch {
       if (token === serial) {
         settled = key;
@@ -459,12 +696,7 @@ export function createMusicClip({
     align,
     toggle() {
       enabled = !enabled;
-      if (!used) {
-        used = true;
-        try {
-          storage?.setItem(USED_KEY, "1");
-        } catch {}
-      }
+      watched();
       if (!enabled) {
         serial++;
         clear();
@@ -479,27 +711,27 @@ export function createMusicClip({
     find(item) {
       return item?.id && !isLocalMusicId(item.id) ? lookup(item) : Promise.resolve(null);
     },
-    // A hand on the switch: find the video and let the engine start on it, so a click shows it sooner.
+    // A hand on the switch: find the video and have the engine open it at the song's moment, so a click shows it
+    // at once. Only the opening is fetched until someone watches.
     prepare(item = getItem()) {
-      if (enabled || !item?.id || isLocalMusicId(item.id)) return;
-      clearTimeout(warm);
-      warmFor = item.id;
+      preopen(item, 0);
+    },
+    // The song after this one, while a video is being watched: its video is opened beside the current one, so the
+    // picture is there as the song begins. One song ahead at most; a new choice replaces the old.
+    prepareNext(item) {
+      if (!enabled || !item?.id || isLocalMusicId(item.id) || item.id === key) return;
+      const height = quality;
       lookup(item)
         .then(id => {
-          if (!id || enabled) return;
-          return invoke("music_clip_stream", { id, height: quality }).then(result => {
-            if (!result?.url) return;
-            streaming = true;
-            warm = setTimeout(() => {
-              if (!enabled) {
-                warmFor = "";
-                stop();
-              }
-            }, 15000);
+          if (!id || !enabled || (aheadFor?.id === id && aheadFor.height === height)) return;
+          return invoke("music_clip_stream", { id, height, at: 0, slot, ahead: true }).then(() => {
+            aheadFor = { id, height };
           });
         })
         .catch(() => {});
     },
+    // The last videos shown and how long each step took.
+    timings: () => timings.filter(entry => entry.slot === slot),
     // Another quality reloads the same video at the song's position.
     setQuality(height) {
       if (!Number.isFinite(height) || height === quality) return;

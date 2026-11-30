@@ -4,21 +4,23 @@ import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 const source=readFileSync(new URL('../src/player-controls.js',import.meta.url),'utf8').replaceAll('export ','');
 function controls(){
- const listeners={},frames=new Map();let serial=0,queries=0,mutation,disconnected=false;
+ const listeners={},frames=new Map(),observed=[];let serial=0,queries=0,mutation,disconnected=false,resized;
  const input=()=>({min:'0',max:'100',value:'0',isConnected:true,matches:()=>true,
   style:{values:new Map(),getPropertyValue(key){return this.values.get(key);},setProperty(key,value){this.values.set(key,value);}}});
  const seek=input(),volume=input(),nodes=[seek,volume];
  const document={hidden:false,documentElement:{},querySelectorAll:()=>{queries++;return nodes;},addEventListener:(name,fn)=>listeners[name]=fn};
  const api=runInNewContext(`(()=>{${source};return {registerPlaybackRange,isRangeDragging};})()`,{document,
   window:{addEventListener:(name,fn)=>listeners[name]=fn},requestAnimationFrame:fn=>{frames.set(++serial,fn);return serial;},cancelAnimationFrame:id=>frames.delete(id),
-  MutationObserver:class {constructor(fn){mutation=fn;}observe(){}disconnect(){disconnected=true;}}});
+  MutationObserver:class {constructor(fn){mutation=fn;}observe(){}disconnect(){disconnected=true;}},
+  ResizeObserver:class {constructor(fn){resized=fn;}observe(target){observed.push(target);}},devicePixelRatio:1});
  return {api,document,seek,volume,nodes,listeners,input,get queries(){return queries;},get disconnected(){return disconnected;},get pending(){return frames.size;},
-  mutate:nodeType=>mutation([{addedNodes:[{nodeType}],removedNodes:[]}]),frame(){const [id,fn]=frames.entries().next().value||[];if(fn){frames.delete(id);fn();}}};
+  size:width=>resized(observed.map(target=>({target,contentRect:{width}}))),mutate:nodeType=>mutation([{addedNodes:[{nodeType}],removedNodes:[]}]),frame(){const [id,fn]=frames.entries().next().value||[];if(fn){frames.delete(id);fn();}}};
 }
 test('playback paints smooth values without rescanning the document on every frame or text update',()=>{
  const h=controls();let position=0;h.api.registerPlaybackRange(h.seek,()=>++position);
  h.listeners.playing({target:{paused:false,ended:false}});
- for(let i=0;i<120;i++){h.mutate(3);h.frame();}
+ h.frame();h.size(400);
+ for(let i=1;i<120;i++){h.mutate(3);h.frame();}
  assert.equal(h.queries,1);assert.equal(h.seek.value,'120');assert.equal(h.seek.style.values.get('--range-progress'),'100.0000%');
  const added=h.input();added.value='25';h.nodes.push(added);h.mutate(1);h.frame();
  assert.equal(h.queries,2);assert.equal(added.style.values.get('--range-progress'),'25.0000%');
@@ -52,4 +54,20 @@ test('a paused player costs no frames, and play wakes the loop again',()=>{
  media.paused=true;h.listeners.pause({target:media});h.frame();assert.equal(h.pending,0,'the last frame paints the paused position and stops');
  const before=reads;h.frame();assert.equal(reads,before);
  media.paused=false;h.listeners.play({target:media});assert.equal(h.pending,1);
+});
+
+test('a playing timeline is written only when it moves half a pixel, and not at all while out of sight',()=>{
+ const h=controls();let position=0;h.api.registerPlaybackRange(h.seek,()=>position);
+ h.listeners.playing({target:{paused:false,ended:false}});
+ const writes=()=>h.seek.style.values.get('--range-progress');
+ h.frame();h.size(100);h.frame();
+ const seen=new Set();
+ for(let i=0;i<50;i++){position+=0.1;h.frame();seen.add(writes());}
+ // 100 units over 100 px: a write every half unit, so 5 units of travel give about 10 different values.
+ assert.ok(seen.size>=9&&seen.size<=11,String(seen.size));
+ h.size(0);h.frame();const hidden=writes();
+ for(let i=0;i<20;i++){position+=1;h.frame();}
+ assert.equal(writes(),hidden,'a timeline out of sight is not written');
+ h.listeners.input({target:h.seek});h.seek.value='40';h.listeners.input({target:h.seek});
+ assert.equal(writes(),'40.0000%','a drag is painted at once');
 });

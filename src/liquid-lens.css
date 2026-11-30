@@ -1,0 +1,489 @@
+/* Real glass (liquid-lens.js). A lens is mostly clear: the backdrop shows through bent at the rim, with a
+   faint tint for legibility, a bright rim where light catches the edge and a soft inner shade. */
+:root.liquid-lens:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"])
+  body
+  .is-lens.is-lens {
+  isolation: isolate;
+  background: var(--lens-tint, rgb(14 15 20 / 0.34)) !important;
+  -webkit-backdrop-filter: var(--lens-filter) brightness(1.04) !important;
+  backdrop-filter: var(--lens-filter) brightness(1.04) !important;
+  border-color: transparent !important;
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 0.06),
+    inset 0 18px 28px -22px rgb(255 255 255 / 0.22),
+    inset 0 -14px 26px -20px rgb(0 0 0 / 0.35),
+    0 18px 40px rgb(0 0 0 / 0.32),
+    0 2px 8px rgb(0 0 0 / 0.18) !important;
+}
+:root.liquid-lens:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"])
+  body
+  .music-dock.is-lens::before,
+:root.liquid-lens:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"])
+  body
+  .is-lens.is-lens
+  > .music-ambient-glow {
+  display: none !important;
+}
+/* A panel that scrolls carries its rim as inner shadows: brightest along the top, faint down the sides. */
+:root.liquid-lens:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"])
+  body
+  .is-lens.is-lens-scroller {
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.42),
+    inset 1px 0 0 rgb(255 255 255 / 0.14),
+    inset -1px 0 0 rgb(255 255 255 / 0.1),
+    inset 0 -1px 0 rgb(255 255 255 / 0.16),
+    0 18px 40px rgb(0 0 0 / 0.32),
+    0 2px 8px rgb(0 0 0 / 0.18) !important;
+}
+/* The player and the library column: clear glass lit across from the top left over a faint tint. */
+:root.liquid-lens:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"])
+  body
+  :is(.music-dock, .music-library-sidebar).is-lens.is-lens {
+  background:
+    linear-gradient(135deg, rgb(255 255 255 / 0.12), rgb(255 255 255 / 0.03) 45%, rgb(255 255 255 / 0.07)),
+    var(--lens-tint, rgb(14 15 20 / 0.3)) !important;
+}
+/* Glass needs something behind it: the blurred cover behind the app shows stronger, and the page dims it less. */
+:root.liquid-lens:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"]) .ambient-scene {
+  opacity: 0.62 !important;
+  filter: blur(70px) saturate(1.8) !important;
+}
+:root.liquid-lens:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"]) body main {
+  background-color: rgb(8 9 12 / 0.16) !important;
+}
+/* Controls stay legible over a bright cover passing underneath. */
+:root.liquid-lens:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"])
+  body
+  .music-dock.is-lens
+  :is(button, .music-now-info, .music-time, time, span:not(.liquid-lens-rim)) {
+  text-shadow: 0 1px 3px rgb(0 0 0 / 0.55);
+}
+:root.liquid-lens:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"])
+  body
+  .music-dock.is-lens
+  button
+  > :is(svg, .icon, img:not(.music-art)) {
+  filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.5));
+}
+.liquid-lens-rim {
+  display: none;
+}
+/* The rim: a 1px edge that is brightest where the light comes from (top left) and again, fainter, opposite. */
+:root.liquid-lens:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"]) .liquid-lens-rim {
+  display: block;
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  border-radius: inherit;
+  padding: 1px;
+  pointer-events: none;
+  background: linear-gradient(
+    var(--lens-light, 160deg),
+    rgb(255 255 255 / 0.6),
+    rgb(255 255 255 / 0.14) 22%,
+    rgb(255 255 255 / 0.04) 48%,
+    rgb(255 255 255 / 0.12) 78%,
+    rgb(255 255 255 / 0.38)
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+}
+
+/* On the music page the content runs on under the floating player, so the glass has something to bend. */
+:root.liquid-lens:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"])
+  body.has-music-player
+  main[data-page="music"] {
+  padding-bottom: var(--dock-gap, 12px) !important;
+}
+:root.liquid-lens:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"])
+  body.has-music-player
+  main[data-page="music"]
+  .music-main-content {
+  padding-bottom: calc(var(--dock-height, 88px) + var(--dock-gap, 12px) * 3) !important;
+}
+
+/* The switch at the foot of the theme menu. */
+.quick-theme-glass {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: calc(100% - 12px);
+  margin: 6px 6px 6px;
+  padding: 8px 8px 8px 12px;
+  border: 0;
+  border-top: 1px solid var(--theme-line, #ffffff1f);
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font: 600 12px/1.2 inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.quick-theme-glass:hover {
+  border-radius: 12px;
+  border-top-color: transparent;
+  background: var(--theme-hover, #ffffff14);
+}
+.quick-theme-switch {
+  flex: none;
+  position: relative;
+  width: 34px;
+  height: 20px;
+  border: 1px solid #ffffff30;
+  border-radius: 999px;
+  background: #ffffff14;
+  transition:
+    background 0.2s,
+    border-color 0.2s;
+}
+.quick-theme-switch > span {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #d6dbe0;
+  transition: translate 0.25s var(--open-spring, cubic-bezier(0.2, 1.12, 0.32, 1));
+}
+.quick-theme-glass[aria-checked="true"] .quick-theme-switch {
+  border-color: transparent;
+  background: rgb(255 255 255 / 0.92);
+}
+.quick-theme-glass[aria-checked="true"] .quick-theme-switch > span {
+  translate: 14px 0;
+  background: #1b1d24;
+}
+/* A switch, not a choice of theme: no tick and no chosen-row fill. */
+.quick-theme-menu > .quick-theme-glass[aria-checked] {
+  background: transparent;
+}
+.quick-theme-menu > .quick-theme-glass[aria-checked]:hover {
+  background: var(--theme-hover, #ffffff14);
+}
+.quick-theme-menu > .quick-theme-glass[aria-checked]::after {
+  content: none;
+}
+
+/* Buttons, fields and tabs: a domed pane of glass. Light enters at the top left and leaves a bright crescent on
+   that rim and a fainter one on the opposite edge; the face is lit from above and the bottom glows where light
+   passes through. Hover lifts the light; a chosen or pressed one is frosted brighter, so states read at once. */
+:root.liquid-lens:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"])
+  body
+  .is-lens.is-lens-control {
+  --glass-face: rgb(255 255 255 / 0.1);
+  --glass-light: rgb(255 255 255 / 0.3);
+  --glass-rim: 0.7;
+  /* Only sharp one-pixel lines for the rim and gradients for the glow: blurred shadows on hundreds of buttons
+     cost a smooth page change (measured: 131 frames against 155 without glass; 154 with these). */
+  background:
+    radial-gradient(130% 90% at 28% -12%, var(--glass-light), transparent 58%),
+    radial-gradient(80% 55% at 50% 112%, rgb(255 255 255 / 0.13), transparent 70%),
+    linear-gradient(180deg, rgb(255 255 255 / 0.08), var(--glass-face)) !important;
+  -webkit-backdrop-filter: var(--lens-filter) brightness(1.1) saturate(1.4) !important;
+  backdrop-filter: var(--lens-filter) brightness(1.1) saturate(1.4) !important;
+  border-color: transparent !important;
+  box-shadow:
+    inset 1px 1px 0 rgb(255 255 255 / var(--glass-rim)),
+    inset -1px -1px 0 rgb(255 255 255 / calc(var(--glass-rim) * 0.42)) !important;
+  transition:
+    box-shadow 0.25s,
+    scale 0.35s var(--open-spring, cubic-bezier(0.2, 1.12, 0.32, 1));
+}
+:root.liquid-lens:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"])
+  body
+  .is-lens.is-lens-control:is(:hover, :focus-visible):not(:disabled) {
+  --glass-face: rgb(255 255 255 / 0.14);
+  --glass-light: rgb(255 255 255 / 0.4);
+  --glass-rim: 0.85;
+}
+:root.liquid-lens:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"])
+  body
+  .is-lens.is-lens-control:is(
+    .selected,
+    .active,
+    [aria-pressed="true"],
+    [aria-selected="true"],
+    [aria-checked="true"],
+    [aria-current]:not([aria-current="false"]),
+    [open]
+  ) {
+  --glass-face: rgb(255 255 255 / 0.16);
+  --glass-light: rgb(255 255 255 / 0.42);
+  --glass-rim: 0.85;
+}
+:root.liquid-lens:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"])
+  body
+  .is-lens.is-lens-control:active:not(:disabled) {
+  scale: 0.95;
+}
+/* A pane inside another pane (a button in the player or in a glass panel) needs no blur of its own: the panel
+   behind it is already glass, and a second blur would only cost frames. */
+:root.liquid-lens:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"])
+  body
+  .is-lens
+  .is-lens.is-lens-control {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+/* Icon buttons are round panes, like the folded sidebar. */
+:root.liquid-lens:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"])
+  body
+  :is(
+    .music-icon-button,
+    .sidebar-collapse,
+    .music-primary-nav button,
+    .music-sidebar-navigation button,
+    .music-library-sidebar-actions button,
+    .mini-controls > button,
+    .topbar-actions > button,
+    .quick-theme-toggle,
+    #lang-current
+  ).is-lens-control {
+  border-radius: 999px !important;
+}
+
+/* On the music page the library column ends above the floating player instead of running under it. */
+:root.liquid-lens:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"])
+  body.has-music-player
+  main[data-page="music"]
+  .music-library-sidebar {
+  /* Rules keyed to the music section by id size this column to the full height, so it has to insist. */
+  align-self: start;
+  height: calc(100% - var(--dock-height, 88px) - var(--dock-gap, 12px)) !important;
+  max-height: calc(100% - var(--dock-height, 88px) - var(--dock-gap, 12px)) !important;
+}
+
+/* Panels and cards: clear glass over the page, lit across from the top left, with a bright rim on top. */
+:root.liquid-lens:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"])
+  body
+  .is-lens.is-lens-block {
+  background: linear-gradient(
+    135deg,
+    rgb(255 255 255 / 0.13),
+    rgb(255 255 255 / 0.04) 45%,
+    rgb(255 255 255 / 0.08)
+  ) !important;
+  -webkit-backdrop-filter: var(--lens-filter) saturate(1.8) brightness(1.12) !important;
+  backdrop-filter: var(--lens-filter) saturate(1.8) brightness(1.12) !important;
+  border-color: transparent !important;
+  /* Sharp lines only, like the buttons: a soft shadow under every card costs a smooth page change. */
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.5),
+    inset 1px 0 0 rgb(255 255 255 / 0.16),
+    inset -1px 0 0 rgb(255 255 255 / 0.08),
+    inset 0 -1px 0 rgb(255 255 255 / 0.14),
+    0 1px 0 rgb(0 0 0 / 0.3) !important;
+}
+/* Windows: darker glass, so long settings stay easy to read over whatever is behind. */
+:root.liquid-lens:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"])
+  body
+  .is-lens.is-lens-window {
+  background: var(--lens-tint, rgb(16 17 22 / 0.62)) !important;
+  -webkit-backdrop-filter: var(--lens-filter) brightness(1.02) saturate(1.3) !important;
+  backdrop-filter: var(--lens-filter) brightness(1.02) saturate(1.3) !important;
+  border-color: transparent !important;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.3),
+    inset 1px 0 0 rgb(255 255 255 / 0.1),
+    inset -1px 0 0 rgb(255 255 255 / 0.1),
+    inset 0 -1px 0 rgb(255 255 255 / 0.1),
+    0 30px 80px rgb(0 0 0 / 0.5) !important;
+}
+
+/* The player's icon buttons are round panes now, so the bubble they used to grow on hover stays away. */
+:root.liquid-lens:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"])
+  :is(.music-dock, body.music-mini-page)
+  :is(
+    .music-transport-buttons > button,
+    .music-dock-extras > button,
+    .mini-controls > button
+  ).is-lens-control::before {
+  display: none;
+}
+
+/* The timeline and the volume: clear glass tubes with light along the top, holding the coloured liquid. */
+:root.liquid-lens:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"])
+  :is(.music-dock, .music-stage, body.music-mini-page)
+  :is(
+    .music-liquid input[type="range"],
+    .music-dock-extras > input[type="range"],
+    #mini-volume
+  )::-webkit-slider-runnable-track {
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / 0.22), rgb(255 255 255 / 0.03) 55%, rgb(255 255 255 / 0.12)),
+    rgb(255 255 255 / 0.06);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.5),
+    inset 0 -1px 1px rgb(255 255 255 / 0.16),
+    inset 0 1px 3px rgb(0 0 0 / 0.3),
+    0 1px 2px rgb(0 0 0 / 0.25);
+}
+/* The volume keeps its coloured level inside the tube. */
+:root.liquid-lens:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"])
+  :is(.music-dock, .music-stage, body.music-mini-page)
+  :is(.music-dock-extras > input[type="range"], #mini-volume)::-webkit-slider-runnable-track {
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / 0.22), rgb(255 255 255 / 0.03) 55%, rgb(255 255 255 / 0.12)),
+    linear-gradient(180deg, transparent 14%, rgb(255 255 255 / 0.55) 24%, transparent 38%) 0 0 /
+      var(--range-progress, 0%) 100% no-repeat,
+    linear-gradient(
+        180deg,
+        color-mix(in srgb, var(--player-primary, #9ad0ff) 55%, #fff),
+        var(--player-primary, #9ad0ff) 55%,
+        color-mix(in srgb, var(--player-primary, #9ad0ff) 75%, #000)
+      )
+      0 0 / var(--range-progress, 0%) 100% no-repeat,
+    rgb(255 255 255 / 0.06);
+}
+/* The beads of the timeline and the volume: drops of the player's colour in glass, lit from the top left
+   with a bright crescent and glowing a little. Always shown and always full. The timeline's swells under the
+   pointer and more while it is dragged. */
+:root.liquid-lens:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"])
+  :is(.music-dock, .music-stage, body.music-mini-page)
+  .music-liquid:is(*, .is-dragging)::after,
+:root.liquid-lens:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"])
+  :is(.music-dock, .music-stage)
+  .music-dock-extras
+  > input[type="range"]:is(*, :hover, :focus-visible, :active)::-webkit-slider-thumb,
+:root.liquid-lens:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"])
+  body.music-mini-page
+  #mini-volume:is(*, :hover, :focus-visible, :active)::-webkit-slider-thumb {
+  background:
+    radial-gradient(110% 80% at 30% 8%, rgb(255 255 255 / 0.8), transparent 55%),
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--player-primary, #9ad0ff) 60%, #fff),
+      var(--player-primary, #9ad0ff) 60%,
+      color-mix(in srgb, var(--player-primary, #9ad0ff) 75%, #000)
+    );
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow:
+    inset 1.5px 1.5px 1px -0.5px rgb(255 255 255 / 0.95),
+    inset -1px -1px 1px -0.5px rgb(255 255 255 / 0.5),
+    inset 0 -5px 7px -5px rgb(255 255 255 / 0.5),
+    0 0 10px color-mix(in srgb, var(--player-primary, #9ad0ff) 50%, transparent),
+    0 3px 8px rgb(0 0 0 / 0.4);
+}
+:root.liquid-lens:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"])
+  :is(.music-dock, .music-stage, body.music-mini-page)
+  .music-liquid:is(*, .is-dragging)::after {
+  left: clamp(13px, var(--range-fill, 0%), calc(100% - 13px));
+  width: 30px;
+  height: 20px;
+  border-radius: 10px;
+  scale: 0.85;
+}
+:root.liquid-lens:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"])
+  :is(.music-dock, .music-stage, body.music-mini-page)
+  .music-liquid:is(:hover, :has(input:focus-visible)):not(:has(input:disabled))::after {
+  scale: 0.95;
+}
+:root.liquid-lens:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"])
+  :is(.music-dock, .music-stage, body.music-mini-page)
+  .music-liquid.is-dragging.is-dragging::after {
+  scale: 1.12;
+}
+:root.liquid-lens:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"])
+  :is(.music-dock, .music-stage)
+  .music-dock-extras
+  > input[type="range"]:is(*, :hover, :focus-visible, :active)::-webkit-slider-thumb,
+:root.liquid-lens:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"])
+  body.music-mini-page
+  #mini-volume:is(*, :hover, :focus-visible, :active)::-webkit-slider-thumb {
+  scale: 1;
+  opacity: 1;
+  transition: none !important;
+}
+
+/* Dark words of a formerly light button turn light on the glass. */
+:root.liquid-lens:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"])
+  body
+  .is-lens-control.is-lens-ink {
+  color: #f3f5f8 !important;
+}
+:root.liquid-lens:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"])
+  body
+  .is-lens-control.is-lens-ink
+  * {
+  color: inherit !important;
+}
+
+/* Glass that does not bend (buttons, cards, windows) draws only its own light and rim: no pass over the page. */
+:root.liquid-lens:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"])
+  body
+  .is-lens.is-lens.is-lens-flat {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+/* Scroll arrows sit on top of the row they scroll, so clear glass would show the chip or cover under them and
+   lose the arrow. They are dense glass, with a bigger, white arrow. */
+:root.liquid-lens:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"])
+  body
+  .is-lens.is-lens-control:is(.music-moods-arrow, .music-shelf-arrow) {
+  background:
+    radial-gradient(130% 90% at 28% -12%, rgb(255 255 255 / 0.3), transparent 58%), rgb(30 31 37 / 0.94) !important;
+  color: #fff !important;
+}
+:root.liquid-lens:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"])
+  body
+  .music-moods-arrow.is-lens-control
+  .icon {
+  width: 18px;
+  height: 18px;
+}
+:root.liquid-lens:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"])
+  body
+  .music-shelf-arrow.is-lens-control
+  .music-shelf-chevron {
+  width: 10px;
+  height: 10px;
+  border-width: 2.5px;
+}
+
+/* The one pane under the pointer or the keyboard focus bends the page for as long as it is there
+   (liquid-lens.js, hover). The bend itself arrives at once; the light inside the rim eases in with it. */
+:root.liquid-lens:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"])
+  body
+  .is-lens.is-lens.is-lens-hover.is-lens-hover {
+  -webkit-backdrop-filter: var(--lens-filter) brightness(1.08) saturate(1.3) !important;
+  backdrop-filter: var(--lens-filter) brightness(1.08) saturate(1.3) !important;
+}
+:root.liquid-lens:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"])
+  body
+  .is-lens.is-lens-control.is-lens-hover {
+  box-shadow:
+    inset 1px 1px 0 rgb(255 255 255 / var(--glass-rim)),
+    inset -1px -1px 0 rgb(255 255 255 / calc(var(--glass-rim) * 0.42)),
+    inset 0 0 9px rgb(255 255 255 / 0.16) !important;
+}
+:root.liquid-lens:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"])
+  body
+  .is-lens.is-lens-block.is-lens-hover {
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.5),
+    inset 1px 0 0 rgb(255 255 255 / 0.16),
+    inset -1px 0 0 rgb(255 255 255 / 0.08),
+    inset 0 -1px 0 rgb(255 255 255 / 0.14),
+    0 1px 0 rgb(0 0 0 / 0.3),
+    inset 0 0 14px rgb(255 255 255 / 0.1) !important;
+  transition: box-shadow 0.25s;
+}
+
+/* The play button's light stands still on the bending player bar. The bar's refraction is an SVG filter that the
+   page redraws on its main thread whenever anything inside the bar changes, and the turning light changed it on
+   every frame: with it the main thread was busy all the time a song played (about 2 s in every 2 s), without it
+   about a sixth of that, and scrolling went from about 100 to 140 frames a second. A paused animation did not
+   help; only none does. */
+:root.liquid-lens .music-dock.is-lens .music-play-button::after {
+  animation: none !important;
+}

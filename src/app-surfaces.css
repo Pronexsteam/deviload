@@ -167,26 +167,115 @@
 }
 
 /* Dialogs share the panel shape; their action buttons are pills. */
-:root[data-theme] body dialog:not([class*="music"]):not(.watch-dialog) {
+/* The app's own dialogs: every dialog but the music ones, named one by one (tests/dialog-selectors.test.js keeps the
+   list complete). A [class*="music"] test would make any class change restyle all buttons and icons inside. */
+:root[data-theme]
+  body
+  dialog:not(
+    .music-settings-dialog,
+    .music-preferences-dialog,
+    .music-library-dialog,
+    .music-import-dialog,
+    .music-stage,
+    .music-lyric-card-dialog,
+    .music-stats-dialog,
+    .music-cast-dialog,
+    .music-lyrics-dialog,
+    .music-remote-dialog,
+    .music-room-dialog,
+    .music-wrapped-dialog,
+    .music-local-library,
+    .music-sound-panel
+  ):not(.watch-dialog) {
   border: 1px solid var(--surf-line);
   border-radius: var(--app-card-radius);
 }
-:root[data-theme] body dialog:not([class*="music"]) :is(button.outline, button.primary, summary.outline) {
+:root[data-theme]
+  body
+  dialog:not(
+    .music-settings-dialog,
+    .music-preferences-dialog,
+    .music-library-dialog,
+    .music-import-dialog,
+    .music-stage,
+    .music-lyric-card-dialog,
+    .music-stats-dialog,
+    .music-cast-dialog,
+    .music-lyrics-dialog,
+    .music-remote-dialog,
+    .music-room-dialog,
+    .music-wrapped-dialog,
+    .music-local-library,
+    .music-sound-panel
+  )
+  :is(button.outline, button.primary, summary.outline) {
   border-radius: 999px;
 }
-:root[data-theme] body dialog:not([class*="music"]) .settings-nav > button {
+:root[data-theme]
+  body
+  dialog:not(
+    .music-settings-dialog,
+    .music-preferences-dialog,
+    .music-library-dialog,
+    .music-import-dialog,
+    .music-stage,
+    .music-lyric-card-dialog,
+    .music-stats-dialog,
+    .music-cast-dialog,
+    .music-lyrics-dialog,
+    .music-remote-dialog,
+    .music-room-dialog,
+    .music-wrapped-dialog,
+    .music-local-library,
+    .music-sound-panel
+  )
+  .settings-nav
+  > button {
   border: 1px solid transparent;
   border-radius: 12px;
   background: transparent;
 }
 :root[data-theme]
   body
-  dialog:not([class*="music"])
+  dialog:not(
+    .music-settings-dialog,
+    .music-preferences-dialog,
+    .music-library-dialog,
+    .music-import-dialog,
+    .music-stage,
+    .music-lyric-card-dialog,
+    .music-stats-dialog,
+    .music-cast-dialog,
+    .music-lyrics-dialog,
+    .music-remote-dialog,
+    .music-room-dialog,
+    .music-wrapped-dialog,
+    .music-local-library,
+    .music-sound-panel
+  )
   .settings-nav
   > button:is(.selected, .active, [aria-current="page"], [aria-selected="true"]) {
   background: var(--surf-hover);
 }
-:root[data-theme] body dialog:not([class*="music"]) .dialog-close {
+:root[data-theme]
+  body
+  dialog:not(
+    .music-settings-dialog,
+    .music-preferences-dialog,
+    .music-library-dialog,
+    .music-import-dialog,
+    .music-stage,
+    .music-lyric-card-dialog,
+    .music-stats-dialog,
+    .music-cast-dialog,
+    .music-lyrics-dialog,
+    .music-remote-dialog,
+    .music-room-dialog,
+    .music-wrapped-dialog,
+    .music-local-library,
+    .music-sound-panel
+  )
+  .dialog-close {
   display: inline-grid;
   place-items: center;
   width: 36px;
@@ -198,7 +287,22 @@
 }
 :root[data-theme]
   body
-  dialog:not([class*="music"])
+  dialog:not(
+    .music-settings-dialog,
+    .music-preferences-dialog,
+    .music-library-dialog,
+    .music-import-dialog,
+    .music-stage,
+    .music-lyric-card-dialog,
+    .music-stats-dialog,
+    .music-cast-dialog,
+    .music-lyrics-dialog,
+    .music-remote-dialog,
+    .music-room-dialog,
+    .music-wrapped-dialog,
+    .music-local-library,
+    .music-sound-panel
+  )
   :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]), select, textarea) {
   border-color: var(--surf-line);
   border-radius: var(--app-control-radius);
@@ -207,7 +311,25 @@
 /* Focus: a soft lift of the field border instead of a thick white frame. */
 :root[data-theme]
   body
-  :is(main:not([data-page="music"]), dialog:not([class*="music"]))
+  :is(
+    main:not([data-page="music"]),
+    dialog:not(
+      .music-settings-dialog,
+      .music-preferences-dialog,
+      .music-library-dialog,
+      .music-import-dialog,
+      .music-stage,
+      .music-lyric-card-dialog,
+      .music-stats-dialog,
+      .music-cast-dialog,
+      .music-lyrics-dialog,
+      .music-remote-dialog,
+      .music-room-dialog,
+      .music-wrapped-dialog,
+      .music-local-library,
+      .music-sound-panel
+    )
+  )
   :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]), select, textarea):focus {
   outline: none;
   border-color: color-mix(in srgb, var(--workspace-ink, #f2f3f7) 34%, transparent);

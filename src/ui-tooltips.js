@@ -68,8 +68,15 @@ if (typeof tip.showPopover === "function") {
     const node = event.target.closest(selector) || target;
     if (node?.contains(event.target) && !node.contains(event.relatedTarget)) hide();
   });
+  // Focus tips are for moving with the keyboard: a window that puts focus on its close button as it opens must
+  // not cover its own content with "Close".
+  let tabbedAt = -Infinity;
+  document.addEventListener("keydown", event => {
+    if (event.key === "Tab" || event.key.startsWith("Arrow")) tabbedAt = performance.now();
+  });
   document.addEventListener("focusin", event => {
     const node = event.target.closest(selector);
+    if (performance.now() - tabbedAt > 1000) return;
     // On the next frame: focus often moves while a dialog opens, and placing the tip at once would lay the page
     // out in the middle of that.
     if (node?.matches(":focus-visible"))

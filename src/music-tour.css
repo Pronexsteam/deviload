@@ -182,3 +182,96 @@
     animation: none;
   }
 }
+
+/* A tip that announces something new: a "New" mark over a lit title, a sweep of light across the card as it
+   appears, and a light running round the control it points at. */
+@property --mtour-orbit {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+.mtour-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 9px;
+  padding: 3px 9px 3px 7px;
+  border: 1px solid color-mix(in srgb, var(--player-primary, #9ad0ff) 45%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--player-primary, #9ad0ff) 16%, transparent);
+  color: color-mix(in srgb, var(--player-primary, #9ad0ff) 75%, #fff);
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.mtour-eyebrow[hidden] {
+  display: none;
+}
+.mtour-eyebrow::before {
+  content: "";
+  width: 11px;
+  height: 11px;
+  background-color: currentColor;
+  -webkit-mask: url("assets/icons/sparkle.svg") center/contain no-repeat;
+  mask: url("assets/icons/sparkle.svg") center/contain no-repeat;
+}
+.mtour-layer.is-news .mtour-card {
+  overflow: hidden;
+  border-color: color-mix(in srgb, var(--player-primary, #9ad0ff) 35%, #ffffff2e);
+}
+.mtour-layer.is-news .mtour-card h2 {
+  font-size: 19px;
+  background: linear-gradient(95deg, #fff 30%, color-mix(in srgb, var(--player-primary, #9ad0ff) 70%, #fff));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.mtour-layer.is-news .mtour-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(105deg, transparent 35%, rgb(255 255 255 / 0.2) 50%, transparent 65%);
+  translate: -110% 0;
+  pointer-events: none;
+}
+.mtour-layer.is-news .mtour-card.is-shown::before {
+  animation: mtour-sweep 1.2s 0.25s cubic-bezier(0.3, 0.7, 0.2, 1) both;
+}
+.mtour-layer.is-news .mtour-ring {
+  border-color: transparent;
+  background: conic-gradient(
+      from var(--mtour-orbit),
+      transparent 0 55%,
+      color-mix(in srgb, var(--player-primary, #9ad0ff) 90%, #fff) 75%,
+      #fff 82%,
+      transparent 92%
+    )
+    border-box;
+  -webkit-mask:
+    linear-gradient(#000 0 0) padding-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) padding-box exclude,
+    linear-gradient(#000 0 0);
+  animation:
+    mtour-orbit 2.6s linear infinite,
+    mtour-pulse 2.4s ease-in-out infinite;
+}
+@keyframes mtour-sweep {
+  to {
+    translate: 110% 0;
+  }
+}
+@keyframes mtour-orbit {
+  to {
+    --mtour-orbit: 360deg;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mtour-layer.is-news .mtour-card.is-shown::before,
+  .mtour-layer.is-news .mtour-ring {
+    animation: none;
+  }
+}

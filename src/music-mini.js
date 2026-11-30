@@ -226,6 +226,8 @@ const song = () =>
     : null;
 const clip = createMusicClip({
   invoke,
+  // The mini player's video has its own stream, so it and the main window's music video never end each other's.
+  slot: "mini",
   language: () => document.documentElement.lang || "en",
   getItem: song,
   getHost: () => stage,

@@ -459,3 +459,29 @@ dialog.music-lyric-card-dialog::backdrop {
     max-height: 46vh;
   }
 }
+
+/* The story card is easy to find: its button says "Story", and a line under the pointer shows the share mark. */
+:root body .music-lyric-card-open.music-lyric-card-open {
+  width: auto;
+  min-width: 0;
+  gap: 6px;
+  padding: 0 12px 0 10px;
+  border-radius: 999px;
+}
+.music-lyric-card-label {
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.music-lyrics-scroll .music-lyric-line:hover::after {
+  content: "";
+  display: inline-block;
+  width: 0.7em;
+  height: 0.7em;
+  margin-left: 0.4em;
+  vertical-align: middle;
+  background-color: currentColor;
+  opacity: 0.55;
+  -webkit-mask: url("assets/icons/image.svg") center/contain no-repeat;
+  mask: url("assets/icons/image.svg") center/contain no-repeat;
+}

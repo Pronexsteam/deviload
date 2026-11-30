@@ -1,3 +1,22 @@
+/* The column sizes are read by the music page's own grid only. Registered as not inherited, a panel opening
+   changes them on the page alone: an inherited custom property changing there restyled every element inside. */
+@property --lib-track {
+  syntax: "*";
+  inherits: false;
+}
+@property --play-track {
+  syntax: "*";
+  inherits: false;
+}
+/* The panel widths the page sets in music-workspace-tools.js; the Now Playing one changes as the library opens. */
+@property --music-library-width {
+  syntax: "*";
+  inherits: false;
+}
+@property --music-playing-width {
+  syntax: "*";
+  inherits: false;
+}
 /* A closed library on a wide window: a narrow rail with section icons, Create and playlist covers. */
 :root {
   --music-rail-width: 72px;
@@ -59,7 +78,7 @@
   min-width: 0;
   box-sizing: border-box;
 }
-:root[data-theme] body main[data-page="music"] #devil-music.music-library-rail > .music-library-sidebar {
+:root[data-theme] body main[data-page="music"] #devil-music > .music-library-sidebar.is-rail {
   grid-column: 1;
   grid-row: 1;
   align-self: stretch;
@@ -73,8 +92,8 @@
 :root[data-theme]
   body
   main[data-page="music"]
-  #devil-music.music-library-rail
-  > .music-library-sidebar::-webkit-scrollbar {
+  #devil-music
+  > .music-library-sidebar.is-rail::-webkit-scrollbar {
   display: none;
 }
 :root[data-theme] body main[data-page="music"] #devil-music.music-library-rail > .music-panel-resizer-library,
@@ -83,11 +102,36 @@
 }
 
 /* Everything stacks in one centred column of square buttons. */
-:root[data-theme] body main[data-page="music"] #devil-music.music-library-rail .music-primary-nav,
-:root[data-theme] body main[data-page="music"] #devil-music.music-library-rail .music-library-body,
-:root[data-theme] body main[data-page="music"] #devil-music.music-library-rail .music-sidebar-controls,
-:root[data-theme] body main[data-page="music"] #devil-music.music-library-rail .music-tabs,
-:root[data-theme] body main[data-page="music"] #devil-music.music-library-rail .music-library-sidebar-list {
+:root[data-theme]
+  body
+  main[data-page="music"]
+  #devil-music
+  > :where(.music-library-sidebar).is-rail
+  .music-primary-nav,
+:root[data-theme]
+  body
+  main[data-page="music"]
+  #devil-music
+  > :where(.music-library-sidebar).is-rail
+  .music-library-body,
+:root[data-theme]
+  body
+  main[data-page="music"]
+  #devil-music
+  > :where(.music-library-sidebar).is-rail
+  .music-sidebar-controls,
+:root[data-theme]
+  body
+  main[data-page="music"]
+  #devil-music
+  > :where(.music-library-sidebar).is-rail
+  .music-tabs,
+:root[data-theme]
+  body
+  main[data-page="music"]
+  #devil-music
+  > :where(.music-library-sidebar).is-rail
+  .music-library-sidebar-list {
   display: flex !important;
   flex-direction: column !important;
   align-items: center;
@@ -98,13 +142,23 @@
   padding: 0;
   border: 0;
 }
-:root[data-theme] body main[data-page="music"] #devil-music.music-library-rail .music-primary-nav {
+:root[data-theme]
+  body
+  main[data-page="music"]
+  #devil-music
+  > :where(.music-library-sidebar).is-rail
+  .music-primary-nav {
   flex-direction: column-reverse !important;
   padding-bottom: 10px;
   margin-bottom: 10px;
   border-bottom: 1px solid var(--surf-line, #ffffff14);
 }
-:root[data-theme] body main[data-page="music"] #devil-music.music-library-rail .music-sidebar-controls {
+:root[data-theme]
+  body
+  main[data-page="music"]
+  #devil-music
+  > :where(.music-library-sidebar).is-rail
+  .music-sidebar-controls {
   padding-bottom: 10px;
   margin-bottom: 6px;
   border-bottom: 1px solid var(--surf-line, #ffffff14);
@@ -112,7 +166,8 @@
 :root[data-theme]
   body
   main[data-page="music"]
-  #devil-music.music-library-rail
+  #devil-music
+  > :where(.music-library-sidebar).is-rail
   :is(
     .music-primary-nav-link,
     .music-tabs > button:not([data-music-view="home"]),
@@ -120,6 +175,8 @@
   ) {
   display: grid !important;
   place-items: center;
+  /* The open library stretches its top buttons along a row; in the rail column that squashed them flat. */
+  flex: 0 0 44px !important;
   width: 44px !important;
   height: 44px !important;
   min-width: 0;
@@ -132,7 +189,8 @@
 :root[data-theme]
   body
   main[data-page="music"]
-  #devil-music.music-library-rail
+  #devil-music
+  > :where(.music-library-sidebar).is-rail
   :is(.music-primary-nav-link, .music-tabs > button)
   .icon {
   width: 20px;
@@ -142,7 +200,8 @@
 :root[data-theme]
   body
   main[data-page="music"]
-  #devil-music.music-library-rail
+  #devil-music
+  > .music-library-sidebar.is-rail
   .music-primary-nav-link
   > span:not(.icon) {
   display: none;
@@ -150,7 +209,8 @@
 :root[data-theme]
   body
   main[data-page="music"]
-  #devil-music.music-library-rail
+  #devil-music
+  > :where(.music-library-sidebar).is-rail
   :is(
     .music-heading-actions,
     .music-library-sidebar-search,
@@ -161,7 +221,12 @@
   ) {
   display: none !important;
 }
-:root[data-theme] body main[data-page="music"] #devil-music.music-library-rail .music-library-sidebar-head {
+:root[data-theme]
+  body
+  main[data-page="music"]
+  #devil-music
+  > :where(.music-library-sidebar).is-rail
+  .music-library-sidebar-head {
   display: flex !important;
   justify-content: center;
   width: 100%;
@@ -172,21 +237,28 @@
 :root[data-theme]
   body
   main[data-page="music"]
-  #devil-music.music-library-rail
+  #devil-music
+  > :where(.music-library-sidebar).is-rail
   .music-library-sidebar-actions {
   margin: 0;
 }
 :root[data-theme]
   body
   main[data-page="music"]
-  #devil-music.music-library-rail
+  #devil-music
+  > :where(.music-library-sidebar).is-rail
   .music-library-sidebar-actions
   > .music-icon-button {
   width: 44px !important;
   height: 44px !important;
   border-radius: 12px;
 }
-:root[data-theme] body main[data-page="music"] #devil-music.music-library-rail .music-library-nav-item {
+:root[data-theme]
+  body
+  main[data-page="music"]
+  #devil-music
+  > :where(.music-library-sidebar).is-rail
+  .music-library-nav-item {
   display: grid !important;
   place-items: center;
   width: 50px;
@@ -197,7 +269,12 @@
   border-radius: 12px;
   gap: 0;
 }
-:root[data-theme] body main[data-page="music"] #devil-music.music-library-rail .music-library-nav-art {
+:root[data-theme]
+  body
+  main[data-page="music"]
+  #devil-music
+  > :where(.music-library-sidebar).is-rail
+  .music-library-nav-art {
   width: 42px !important;
   height: 42px !important;
   margin: 0;
@@ -206,7 +283,8 @@
 :root[data-theme]
   body
   main[data-page="music"]
-  #devil-music.music-library-rail
+  #devil-music
+  > :where(.music-library-sidebar).is-rail
   .music-library-nav-art
   .music-playlist-art {
   width: 100%;
@@ -216,17 +294,28 @@
 :root[data-theme]
   body
   main[data-page="music"]
-  #devil-music.music-library-rail
+  #devil-music
+  > :where(.music-library-sidebar).is-rail
   .music-library-nav-item.selected {
   box-shadow: inset 0 0 0 2px var(--player-primary, #ffffff55);
 }
-:root[data-theme] body main[data-page="music"] #devil-music.music-library-rail .music-library-body {
+:root[data-theme]
+  body
+  main[data-page="music"]
+  #devil-music
+  > :where(.music-library-sidebar).is-rail
+  .music-library-body {
   overflow: visible !important;
   max-height: none;
   padding: 0 !important;
   flex: none;
 }
-:root[data-theme] body main[data-page="music"] #devil-music.music-library-rail .music-library-sidebar-list {
+:root[data-theme]
+  body
+  main[data-page="music"]
+  #devil-music
+  > :where(.music-library-sidebar).is-rail
+  .music-library-sidebar-list {
   overflow: visible !important;
   max-height: none;
 }
@@ -269,16 +358,31 @@
   min-width: 26px !important;
 }
 
-/* Folding the library: the column glides and the new contents fade in. */
-:root body main[data-page="music"] #devil-music.music-library-animating > .music-library-sidebar > * {
-  animation: music-library-fold var(--panel-time, 0.56s) var(--panel-ease, ease) both;
+/* Folding the library: the column changes at once, the music slides over (music-panel-glide.js) and the library
+   opens and shuts over it like a drawer; the rail's icons fade in once it has shut. No scroll bar shows while
+   it moves. */
+:root body main[data-page="music"] #devil-music > .music-library-sidebar.is-folding,
+:root
+  body
+  main[data-page="music"]
+  #devil-music
+  > .music-library-sidebar.is-folding
+  .music-library-sidebar-list {
+  scrollbar-width: none;
+}
+:root body main[data-page="music"] #devil-music > .music-library-sidebar.is-folding.is-rail > * {
+  animation: music-library-fold 0.28s ease-out both;
 }
 @keyframes music-library-fold {
   from {
     opacity: 0;
-    translate: calc(-14px * var(--panel-dir, 1)) 0;
   }
-  30% {
+}
+:root body main[data-page="music"] #devil-music > .music-library-sidebar.is-shutting > * {
+  animation: music-library-shut 0.1s linear forwards;
+}
+@keyframes music-library-shut {
+  to {
     opacity: 0;
   }
 }
@@ -286,7 +390,7 @@
   :root body main[data-page="music"] #devil-music.music-library-animating {
     transition: none;
   }
-  :root body main[data-page="music"] #devil-music.music-library-animating > .music-library-sidebar > * {
+  :root body main[data-page="music"] #devil-music > .music-library-sidebar.is-folding > * {
     animation: none;
   }
 }
@@ -315,7 +419,8 @@
 :root[data-theme]
   body
   main[data-page="music"]
-  #devil-music.music-library-rail
+  #devil-music
+  > :where(.music-library-sidebar).is-rail
   .music-library-sidebar-list
   > .music-library-nav-item:is([data-collection="favorites"], [data-collection="offline"]) {
   display: none !important;
@@ -324,19 +429,35 @@
 :root[data-theme]
   body
   main[data-page="music"]
-  #devil-music.music-library-rail
+  #devil-music
+  > :where(.music-library-sidebar).is-rail
   :is(.music-library-folder, .music-library-folder-items) {
   display: contents !important;
 }
-:root[data-theme] body main[data-page="music"] #devil-music.music-library-rail .music-library-folder-head {
+:root[data-theme]
+  body
+  main[data-page="music"]
+  #devil-music
+  > :where(.music-library-sidebar).is-rail
+  .music-library-folder-head {
   display: none !important;
 }
 /* Any number of playlists: the covers scroll inside the rail, which never grows past the window. */
-:root[data-theme] body main[data-page="music"] #devil-music.music-library-rail .music-library-body {
+:root[data-theme]
+  body
+  main[data-page="music"]
+  #devil-music
+  > :where(.music-library-sidebar).is-rail
+  .music-library-body {
   flex: 1 1 auto;
   min-height: 0;
 }
-:root[data-theme] body main[data-page="music"] #devil-music.music-library-rail .music-library-sidebar-list {
+:root[data-theme]
+  body
+  main[data-page="music"]
+  #devil-music
+  > :where(.music-library-sidebar).is-rail
+  .music-library-sidebar-list {
   flex: 1 1 auto;
   min-height: 0;
   overflow-x: hidden !important;
@@ -348,11 +469,17 @@
 :root[data-theme]
   body
   main[data-page="music"]
-  #devil-music.music-library-rail
+  #devil-music
+  > :where(.music-library-sidebar).is-rail
   .music-library-sidebar-list::-webkit-scrollbar {
   display: none;
 }
-:root[data-theme] body main[data-page="music"] #devil-music.music-library-rail .music-library-nav-item {
+:root[data-theme]
+  body
+  main[data-page="music"]
+  #devil-music
+  > :where(.music-library-sidebar).is-rail
+  .music-library-nav-item {
   flex: none;
 }
 
@@ -360,7 +487,8 @@
 :root[data-theme]
   body
   main[data-page="music"]
-  #devil-music:not(.music-library-rail)
+  #devil-music
+  > :where(.music-library-sidebar):not(.is-rail)
   .music-sidebar-controls
   > .music-heading-actions {
   flex-direction: column !important;
@@ -380,7 +508,8 @@
 :root[data-theme]
   body
   main[data-page="music"]
-  #devil-music:not(.music-library-rail)
+  #devil-music
+  > .music-library-sidebar:not(.is-rail)
   .music-sidebar-controls
   > .music-heading-actions
   > button {
@@ -399,7 +528,8 @@
 :root[data-theme]
   body
   main[data-page="music"]
-  #devil-music:not(.music-library-rail)
+  #devil-music
+  > .music-library-sidebar:not(.is-rail)
   .music-sidebar-controls
   > .music-heading-actions
   > button
@@ -417,7 +547,8 @@
 :root[data-theme]
   body
   main[data-page="music"]
-  #devil-music:not(.music-library-rail)
+  #devil-music
+  > :where(.music-library-sidebar):not(.is-rail)
   .music-sidebar-controls
   > .music-heading-actions
   > #music-import-open {
@@ -426,7 +557,8 @@
 :root[data-theme]
   body
   main[data-page="music"]
-  #devil-music:not(.music-library-rail)
+  #devil-music
+  > :where(.music-library-sidebar):not(.is-rail)
   .music-sidebar-controls
   > .music-heading-actions
   > #music-import-open:hover {
@@ -436,7 +568,8 @@
 :root[data-theme]
   body
   main[data-page="music"]
-  #devil-music:not(.music-library-rail)
+  #devil-music
+  > :where(.music-library-sidebar):not(.is-rail)
   .music-sidebar-controls
   > .music-heading-actions
   > #music-refresh {

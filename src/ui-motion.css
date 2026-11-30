@@ -144,7 +144,9 @@
   body
   main[data-page="music"]
   #devil-music:is(.music-panel-animating, .music-library-animating) {
-  transition: grid-template-columns var(--panel-time) var(--panel-ease) !important;
+  /* The columns change in one step and the music slides into place with a transform (music-panel-glide.js):
+     gliding the columns laid the whole page out again on every frame. */
+  transition: none !important;
 }
 :root
   body

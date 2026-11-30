@@ -15,6 +15,11 @@ export class Ranges {
   overlaps(start: number, end: number): [number, number][] {
     return this.spans.filter(([from, to]) => from < end && to > start).map(([from, to]) => [Math.max(from, start), Math.min(to, end)]);
   }
+  // The first byte at or after `from` that is already here, or `limit`: where a fetch for a gap may stop.
+  reach(from: number, limit: number) {
+    for (const [start, end] of this.spans) if (end > from) return Math.max(from, Math.min(limit, start));
+    return limit;
+  }
   gap(from: number, size: number) {
     let at = from;
     for (const [start, end] of this.spans) { if (start > at) break; if (end > at) at = end; }

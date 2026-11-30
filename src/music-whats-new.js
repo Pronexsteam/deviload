@@ -65,6 +65,40 @@ export const NEWS = [
     title: () => t("New: hide AI-made artists"),
     text: () => t("Keeps artists known to be made by AI out of recommendations and radio."),
   },
+  // 2.19. The tip itself says "New", so the titles name the feature only.
+  {
+    key: "new-smart-shuffle",
+    entry: ".music-dock .music-transport-buttons > button[data-mode]",
+    target: ".music-dock .music-transport-buttons > button[data-mode]",
+    title: () => t("Smart shuffle"),
+    text: () =>
+      t(
+        "Press shuffle twice: songs in the spirit of the playlist join it, songs you played lately come up less, and with DJ mix the order follows the tempo.",
+      ),
+  },
+  {
+    key: "new-real-glass",
+    entry: "#quick-theme-button",
+    target: ".quick-theme-glass",
+    title: () => t("Real glass"),
+    text: () =>
+      t("The player and the menus bend what passes beneath them. Turn it off here for a calmer look."),
+  },
+  {
+    key: "new-shelf-view",
+    entry: ".music-shelf-views",
+    target: ".music-shelf-views",
+    title: () => t("Row or grid"),
+    text: () => t("See every home shelf as a scrolling row or as a grid with all its songs at once."),
+  },
+  {
+    key: "new-lyric-story",
+    entry: "#music-expand",
+    target: ".music-lyric-card-open",
+    title: () => t("A story from a line"),
+    text: () =>
+      t("Make a picture of a sung line to share. A right click on any line of the lyrics starts from it."),
+  },
 ];
 
 // Inside a closed menu or dialog it is hidden, and saying so takes only a selector match; the styles are asked only
@@ -83,10 +117,19 @@ export function wireWhatsNew({ storage = globalThis.localStorage, root = documen
   if (!pending.length) return { check() {} };
   let busy = false;
   // Dots on the controls that lead to an unseen feature. Controls can be rebuilt, so this runs again on change.
+  // A wide control wears a "New" capsule; a small icon button a glowing dot that sends out ripples.
   function mark() {
     for (const item of NEWS)
-      for (const node of root.querySelectorAll(item.entry))
-        node.toggleAttribute("data-news", pending.includes(item));
+      for (const node of root.querySelectorAll(item.entry)) {
+        if (!pending.includes(item)) {
+          node.removeAttribute("data-news");
+          delete node.dataset.newsKind;
+          continue;
+        }
+        node.setAttribute("data-news", t("New"));
+        const kind = node.offsetWidth >= 72 ? "pill" : "dot";
+        if (node.dataset.newsKind !== kind) node.dataset.newsKind = kind;
+      }
   }
   // When a feature comes into view, its tip is shown, one at a time.
   async function check() {

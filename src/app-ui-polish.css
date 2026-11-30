@@ -1,0 +1,360 @@
+/* App-wide polish for 2.19 outside Devil Music: downloads, library, Cinema, Cut, Convert, settings and dialogs.
+   One scale with the music page (music-ui-polish.css): pills and circles are fully round, cards 16px, panels
+   24px; controls are 34, 38 or 42 tall; row titles 13px/600 and notes 12px.
+   Only sharp one-pixel lines here, never a blurred shadow or a backdrop filter on a repeated element. */
+:root {
+  --app-polish-s: 34px;
+  --app-polish-m: 38px;
+  --app-polish-l: 42px;
+  --app-polish-round: 999px;
+  --app-polish-card: 16px;
+  --app-polish-panel: 24px;
+}
+
+/* ---------- Buttons ---------- */
+
+/* Every worded button is a pill. The main action used to be a 9px box beside round neighbours, and "quiet"
+   buttons were boxes beside "outline" pills in the same row of a dialog. */
+:root
+  body
+  :is(
+    main > :not(#devil-music),
+    dialog:not(
+      .music-settings-dialog,
+      .music-preferences-dialog,
+      .music-library-dialog,
+      .music-import-dialog,
+      .music-stage,
+      .music-lyric-card-dialog,
+      .music-stats-dialog,
+      .music-cast-dialog,
+      .music-lyrics-dialog,
+      .music-remote-dialog,
+      .music-room-dialog,
+      .music-wrapped-dialog,
+      .music-local-library,
+      .music-sound-panel
+    )
+  )
+  button:is(.primary, .quiet, .outline):not(
+    .icon-only,
+    .transfer-button,
+    .settings-nav > *,
+    .library-more-actions > *
+  ),
+:root
+  body
+  :is(
+    main > :not(#devil-music),
+    dialog:not(
+      .music-settings-dialog,
+      .music-preferences-dialog,
+      .music-library-dialog,
+      .music-import-dialog,
+      .music-stage,
+      .music-lyric-card-dialog,
+      .music-stats-dialog,
+      .music-cast-dialog,
+      .music-lyrics-dialog,
+      .music-remote-dialog,
+      .music-room-dialog,
+      .music-wrapped-dialog,
+      .music-local-library,
+      .music-sound-panel
+    )
+  )
+  .library-more
+  > summary,
+:root body .queue-filters > button,
+:root body .media-library-filters > button,
+:root body .media-modes > button,
+:root body .download-composer .media-mode,
+:root body .supporters-board .supporters-support {
+  border-radius: var(--app-polish-round) !important;
+}
+/* A button never loses the end of its word to a narrow column ("Follow", "Save" beside a field). */
+:root
+  body
+  :is(
+    main > :not(#devil-music),
+    dialog:not(
+      .music-settings-dialog,
+      .music-preferences-dialog,
+      .music-library-dialog,
+      .music-import-dialog,
+      .music-stage,
+      .music-lyric-card-dialog,
+      .music-stats-dialog,
+      .music-cast-dialog,
+      .music-lyrics-dialog,
+      .music-remote-dialog,
+      .music-room-dialog,
+      .music-wrapped-dialog,
+      .music-local-library,
+      .music-sound-panel
+    )
+  )
+  :is(.folder-input-row, .setting-row, .setting-actions, .server-form, .remove-actions, .audio-actions)
+  > button:not(.switch, .dialog-close) {
+  flex: none;
+  width: auto;
+  min-width: max-content;
+  white-space: nowrap;
+}
+/* Small buttons in the windows: one height, one type size, whatever their kind. */
+:root
+  body
+  dialog:not(
+    .music-settings-dialog,
+    .music-preferences-dialog,
+    .music-library-dialog,
+    .music-import-dialog,
+    .music-stage,
+    .music-lyric-card-dialog,
+    .music-stats-dialog,
+    .music-cast-dialog,
+    .music-lyrics-dialog,
+    .music-remote-dialog,
+    .music-room-dialog,
+    .music-wrapped-dialog,
+    .music-local-library,
+    .music-sound-panel,
+    .player-dialog
+  )
+  button:is(.quiet, .outline, .primary).small {
+  min-height: var(--app-polish-s);
+  padding: 0 14px;
+  font-size: 12px;
+  line-height: 1;
+}
+:root
+  body
+  dialog:not(
+    .music-settings-dialog,
+    .music-preferences-dialog,
+    .music-library-dialog,
+    .music-import-dialog,
+    .music-stage,
+    .music-lyric-card-dialog,
+    .music-stats-dialog,
+    .music-cast-dialog,
+    .music-lyrics-dialog,
+    .music-remote-dialog,
+    .music-room-dialog,
+    .music-wrapped-dialog,
+    .music-local-library,
+    .music-sound-panel,
+    .player-dialog
+  )
+  button:is(.quiet, .outline).small {
+  font-weight: 600;
+}
+:root
+  body
+  dialog:not(
+    .music-settings-dialog,
+    .music-preferences-dialog,
+    .music-library-dialog,
+    .music-import-dialog,
+    .music-stage,
+    .music-lyric-card-dialog,
+    .music-stats-dialog,
+    .music-cast-dialog,
+    .music-lyrics-dialog,
+    .music-remote-dialog,
+    .music-room-dialog,
+    .music-wrapped-dialog,
+    .music-local-library,
+    .music-sound-panel,
+    .player-dialog
+  )
+  button.primary.small {
+  font-weight: 700;
+}
+/* The main action of a window is as tall as the top bar's buttons, not taller than the field beside it. */
+:root
+  body
+  dialog:not(
+    .music-settings-dialog,
+    .music-preferences-dialog,
+    .music-library-dialog,
+    .music-import-dialog,
+    .music-stage,
+    .music-lyric-card-dialog,
+    .music-stats-dialog,
+    .music-cast-dialog,
+    .music-lyrics-dialog,
+    .music-remote-dialog,
+    .music-room-dialog,
+    .music-wrapped-dialog,
+    .music-local-library,
+    .music-sound-panel,
+    .player-dialog
+  )
+  button.primary:not(.small) {
+  min-height: var(--app-polish-l);
+  padding: 0 20px;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+/* ---------- Cards and panels ---------- */
+
+/* The supporters strip, a task, a library file and the lists of Devil Cut share the card radius. */
+:root body .supporters-board,
+:root body .downloads-workspace .job,
+:root body .media-library .media-library-item,
+:root body .editor-home-columns > div,
+:root body .editor-home-items > * {
+  border-radius: var(--app-polish-card) !important;
+}
+/* The filters no longer touch the first task under them. */
+:root body .downloads-workspace .queue-filters {
+  margin-bottom: 8px;
+}
+/* Task titles and their notes follow the list scale of the music page. */
+:root body .downloads-workspace .job .job-title {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+/* ---------- Settings ---------- */
+
+/* The window keeps one height from section to section instead of jumping with the length of each. */
+:root body dialog.app-settings-dialog {
+  min-height: min(600px, calc(100vh - 96px));
+}
+/* Sections on the left: pills on one line, soft cards when a long name takes two. */
+:root[data-theme] body dialog.app-settings-dialog .settings-nav {
+  gap: 4px;
+}
+:root[data-theme] body dialog.app-settings-dialog .settings-nav > :is(button, button.quiet) {
+  min-height: var(--app-polish-s);
+  padding: 6px 14px;
+  border-radius: 17px !important;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+/* Row titles are one size and weight, notes another. */
+:root body dialog.app-settings-dialog .setting-row strong {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+:root body dialog.app-settings-dialog :is(.setting-row p, .settings-group > p, .settings-group small) {
+  font-size: 12px;
+  line-height: 1.5;
+}
+/* Buttons that follow a paragraph get air above them. */
+:root body dialog.app-settings-dialog .settings-group > p + :is(.setting-actions, button, div) {
+  margin-top: 12px;
+}
+
+/* ---------- Glass ---------- */
+
+/* A section of Settings that is no longer open gives its glass back: the pane was laid on while it was the
+   chosen one and stayed, so two sections looked chosen at once. */
+:root.liquid-lens:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"])
+  body
+  dialog.app-settings-dialog
+  .settings-nav
+  > button.is-lens-control:not([aria-pressed="true"]) {
+  background: transparent !important;
+  box-shadow: none !important;
+}
+:root.liquid-lens:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"])
+  body
+  dialog.app-settings-dialog
+  .settings-nav
+  > button.is-lens-control:not([aria-pressed="true"]):hover {
+  background: rgb(255 255 255 / 0.08) !important;
+}
+/* The open section is a lit pane even before the glass is laid on it (it is laid on only once, at opening). */
+:root.liquid-lens:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"])
+  body
+  dialog.app-settings-dialog
+  .settings-nav
+  > button[aria-pressed="true"] {
+  border-color: transparent !important;
+  background:
+    radial-gradient(130% 90% at 28% -12%, rgb(255 255 255 / 0.42), transparent 58%),
+    linear-gradient(180deg, rgb(255 255 255 / 0.08), rgb(255 255 255 / 0.16)) !important;
+  box-shadow:
+    inset 1px 1px 0 rgb(255 255 255 / 0.85),
+    inset -1px -1px 0 rgb(255 255 255 / 0.36) !important;
+  color: #fff;
+}
+/* Fields the glass skips (passwords, dates, files, long text) match the glass fields beside them. */
+:root.liquid-lens:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"])
+  body
+  :is(
+    main > :not(#devil-music),
+    dialog:not(
+      .music-settings-dialog,
+      .music-preferences-dialog,
+      .music-library-dialog,
+      .music-import-dialog,
+      .music-stage,
+      .music-lyric-card-dialog,
+      .music-stats-dialog,
+      .music-cast-dialog,
+      .music-lyrics-dialog,
+      .music-remote-dialog,
+      .music-room-dialog,
+      .music-wrapped-dialog,
+      .music-local-library,
+      .music-sound-panel
+    )
+  )
+  :is(
+    input:is([type="password"], [type="datetime-local"], [type="email"], [type="tel"], [type="file"]),
+    textarea
+  ) {
+  border-color: transparent !important;
+  background:
+    radial-gradient(130% 90% at 28% -12%, rgb(255 255 255 / 0.3), transparent 58%),
+    linear-gradient(180deg, rgb(255 255 255 / 0.08), rgb(255 255 255 / 0.1)) !important;
+  box-shadow:
+    inset 1px 1px 0 rgb(255 255 255 / 0.7),
+    inset -1px -1px 0 rgb(255 255 255 / 0.3) !important;
+}
+/* A task is a pane of glass now, so its cover and buttons stand off the rim instead of touching it. */
+:root.liquid-lens:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"])
+  body
+  .downloads-workspace
+  .job.is-lens-block {
+  padding: 14px 16px !important;
+}
+/* "More" is the same button as the one beside it, in a task and on a library card. */
+:root body :is(.downloads-workspace, .media-library) .library-more > summary,
+:root body .downloads-workspace .job-controls > button:is(.quiet, .outline),
+:root body .media-library .media-library-actions > button:is(.quiet, .outline) {
+  min-height: var(--app-polish-s);
+  padding: 0 14px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+/* ---------- Devil Cinema and Devil Cut ---------- */
+
+/* The search field is a pill like the button and the topics beside it. */
+:root body :is(#cinema-home-url, #cinema-url) {
+  border-radius: var(--app-polish-round) !important;
+  padding-inline: 18px;
+}
+/* The two lists of Devil Cut are panes of the same glass as the card they sit in, not solid blue boxes. */
+:root.liquid-lens:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"])
+  body
+  .editor-card
+  .editor-home-columns
+  > div {
+  border-color: transparent !important;
+  background: rgb(255 255 255 / 0.04) !important;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.22),
+    inset 0 0 0 1px rgb(255 255 255 / 0.07) !important;
+}

@@ -116,6 +116,7 @@ impl Worker {
                 let mut line=String::new();match reader.by_ref().take(65537).read_line(&mut line){Ok(0)|Err(_)=>break,_=>{}}
                 if line.len()>65536{break;}let Ok(value)=serde_json::from_str::<Value>(&line)else{continue;};let Some(worker)=weak.upgrade()else{break;};
                 if value["event"]=="ready" {worker.recovery_monitor.store(value["recoveryGuard"]==1,Ordering::Release);worker.completed_cache.store(value["completedCache"]==true,Ordering::Release);if let Some(port)=value["port"].as_u64().filter(|p|*p>0&&*p<=65535){*worker.port.lock().unwrap()=port as u16;diagnostics::record(DiagnosticStage::Worker,DiagnosticCode::Ready,None);let _=tx.send(());}continue;}
+                if value["event"]=="diagnostic"&&value["stage"]=="clip"{clip_step(&value);continue;}
                 if diagnostics::protocol(&value){continue;}
                 if value["event"]=="playback_cooldown" {
                     if let Some(seconds)=value["seconds"].as_u64(){crate::music::note_playback_limit(Some(seconds));}
@@ -186,20 +187,45 @@ pub fn completed_playback(id:&str,generation:u64,cancelled:&dyn Fn()->bool)->Res
     if data.is_null(){return Ok(None);}
     relay_url(&worker,&data).map(Some)
 }
-// A song's music video, muted, from the same engine as the audio. No id stops the current one, or only warms up.
+// Each place that shows a video has its own stream in the engine, so the music video, the mini player and Canvas
+// never stop one another. The second of a pair carries the next quality while the first still plays.
+fn clip_slot(value:Option<&str>)->&'static str{
+    ["clip","clip-b","mini","mini-b","canvas"].into_iter().find(|slot|value==Some(*slot)).unwrap_or("clip")
+}
+// Which innertube client answered, as a fixed word for the log.
+fn clip_client(value:&Value)->&'static str{match value.as_str(){Some("VISIONOS")=>"visionos",Some("IOS")=>"ios",_=>"unknown"}}
+fn clip_ms(value:&Value)->u64{value.as_u64().unwrap_or(0).min(300000)}
+// How long the steps of opening a video took. Fixed words and numbers only: never a video, an address or a title.
+fn clip_step(value:&Value){
+    let step=match value["step"].as_str(){Some("opening")=>"first-bytes",Some("direct_failed")=>"direct-refused",_=>return};
+    let route=match value["route"].as_str(){Some("direct")=>"direct",Some("sabr")=>"sabr",_=>"none"};
+    eprintln!("Clip timing: step={step}, route={route}, client={}, ms={}",clip_client(&value["client"]),clip_ms(&value["ms"]));
+}
+// A song's music video, muted, from the same engine as the audio. No id stops the video of that place, or only
+// warms the session up. at: the second of the song about to be shown, so the stream opens there. warm (with an id):
+// opened before anyone watches, so only its opening is fetched. ahead: the video of the song after this one, kept
+// beside the current stream. span: how many seconds are ever shown (Canvas loops a few).
 #[tauri::command]
-pub async fn music_clip_stream(id:Option<String>,height:Option<u32>,warm:Option<bool>)->Result<Option<Value>,String>{
+pub async fn music_clip_stream(id:Option<String>,height:Option<u32>,warm:Option<bool>,at:Option<f64>,slot:Option<String>,ahead:Option<bool>,span:Option<f64>)->Result<Option<Value>,String>{
     let id=id.unwrap_or_default();
     if !id.is_empty()&&!(id.len()==11&&id.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'_'||b==b'-')){return Err("Unavailable video".into());}
     let height=height.filter(|value|(144..=2160).contains(value)).unwrap_or(720);
-    let warm=id.is_empty()&&warm.unwrap_or(false);
+    let warm=warm.unwrap_or(false);let ahead=!id.is_empty()&&ahead.unwrap_or(false);
+    let slot=clip_slot(slot.as_deref());
+    let at=at.filter(|value|value.is_finite()&&*value>0.0).unwrap_or(0.0).min(86400.0);
+    let span=span.filter(|value|value.is_finite()&&*value>0.0).unwrap_or(0.0).min(600.0);
     tauri::async_runtime::spawn_blocking(move||{
-        let worker=worker()?;
-        let data=worker.request(json!({"action":"clip","id":id,"height":height,"warm":warm}),Duration::from_secs(16),&||false)?;
+        let worker=worker()?;let began=Instant::now();
+        let data=worker.request(json!({"action":"clip","id":id,"height":height,"warm":warm,"at":at,"slot":slot,"ahead":ahead,"span":span}),Duration::from_secs(16),&||false)?;
         if data.is_null(){return Ok(None);}
         let url=relay_url(&worker,&data)?;
         let heights:Vec<u64>=data["heights"].as_array().map(|list|list.iter().filter_map(Value::as_u64).filter(|h|(144..=2160).contains(h)).take(12).collect()).unwrap_or_default();
-        Ok(Some(json!({"url":url,"height":data["height"].as_u64().filter(|h|(144..=2160).contains(h)),"heights":heights})))
+        let timing=&data["timing"];let reused=data["reused"]==true;let client=clip_client(&data["client"]);
+        let steps=json!({"session":clip_ms(&timing["session"]),"player":clip_ms(&timing["player"]),"head":clip_ms(&timing["head"]),"total":clip_ms(&timing["total"]),"host":began.elapsed().as_millis().min(300000) as u64});
+        eprintln!("Clip timing: step=open, slot={slot}, client={client}, reused={reused}, ahead={ahead}, warm={warm}, session_ms={}, player_ms={}, head_ms={}, engine_ms={}, host_ms={}",steps["session"],steps["player"],steps["head"],steps["total"],steps["host"]);
+        // speed: the link's measured bytes a second (0 while unknown). buffered: the wanted moment is already here.
+        Ok(Some(json!({"url":url,"height":data["height"].as_u64().filter(|h|(144..=2160).contains(h)),"heights":heights,"reused":reused,"buffered":data["buffered"]==true,
+            "speed":data["speed"].as_u64().unwrap_or(0),"client":client,"timing":steps})))
     }).await.map_err(|_|"Music video unavailable".to_owned())?
 }
 /// How much louder than YouTube's reference a song is, in dB, for optional volume levelling. None when
@@ -262,6 +288,12 @@ fn update()->Reply{
         assert!(restricted_error("Playback unavailable or temporarily limited"));
         assert!(!restricted_error("Opening audio timed out"));
         assert!(restricted_error("Audio HTTP 401"));
+    }
+    #[test]fn every_video_place_has_its_own_engine_stream_and_unknown_ones_share_the_main(){
+        for slot in ["clip","clip-b","mini","mini-b","canvas"]{assert_eq!(clip_slot(Some(slot)),slot);}
+        for slot in [None,Some(""),Some("other"),Some("canvas/../clip")]{assert_eq!(clip_slot(slot),"clip");}
+        assert_eq!(clip_client(&json!("VISIONOS")),"visionos");assert_eq!(clip_client(&json!("https://example.com")),"unknown");
+        assert_eq!(clip_ms(&json!(120)),120);assert_eq!(clip_ms(&json!(99999999)),300000);assert_eq!(clip_ms(&json!("x")),0);
     }
     #[test]fn bundled_engine_is_complete_and_bounded(){let data=unpack(EMBEDDED).unwrap();assert_eq!(data["version"],VERSION);assert!(unpack(&vec![0;4*1024*1024+1]).is_err());}
     #[test]fn unsigned_updates_are_rejected(){assert!(verified(br#"{"payload":"e30=","signature":"eA=="}"#).is_err());}

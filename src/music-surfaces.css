@@ -43,6 +43,10 @@
   background: var(--surf-fill);
   box-shadow: none;
 }
+/* The blurred cover behind the panels rounds like them, so no corner of it shows past a panel's corner. */
+:root[data-theme] body #devil-music > .music-scene-backdrop {
+  border-radius: var(--surf-radius-lg);
+}
 :root[data-theme] body #devil-music .music-card {
   border-radius: var(--surf-radius);
 }
@@ -167,6 +171,8 @@
   border-radius: var(--surf-radius-lg);
   box-shadow: none;
   overflow: hidden;
+  /* It never scrolls; a gutter kept for a scroll bar pushed everything 8px off centre, the corner button too. */
+  scrollbar-gutter: auto;
 }
 :root[data-theme] body #devil-music .music-preview-art,
 :root[data-theme] body #devil-music .is-immersive-preview .music-preview-art {
@@ -441,7 +447,8 @@
   }
   :root[data-theme] body.music-page .music-queue-panel {
     bottom: calc(var(--dock-height) + var(--dock-gap) * 2);
-    max-height: calc(100dvh - 140px);
+    /* It stops below the top bar instead of covering it and reaching the window's close button. */
+    max-height: calc(100dvh - var(--dock-height) - var(--dock-gap) * 2 - 96px);
   }
 }
 @media (min-width: 1180px) {
@@ -618,13 +625,13 @@
   display: none;
 }
 @container music-content (min-width:760px) {
-  #devil-music[data-view="search"] #music-shelves:has(> .music-best-result) {
+  #devil-music[data-view="search"] #music-shelves.has-best-result {
     display: grid;
     grid-template-columns: minmax(220px, 300px) minmax(0, 1fr);
     column-gap: 28px;
     align-items: start;
   }
-  #devil-music[data-view="search"] #music-shelves:has(> .music-best-result) > * {
+  #devil-music[data-view="search"] #music-shelves.has-best-result > * {
     grid-column: 2;
   }
   :root[data-theme] body #devil-music[data-view="search"] #music-shelves > .music-best-result {
@@ -724,6 +731,8 @@
   display: none;
 }
 :is(.music-settings-dialog, .music-library-dialog, .music-import-dialog)::-webkit-scrollbar-track {
+  /* Kept clear of the rounded corners. */
+  margin-block: 18px;
   background: transparent;
 }
 :is(.music-settings-dialog, .music-library-dialog, .music-import-dialog)::-webkit-scrollbar-thumb {
@@ -1834,8 +1843,9 @@
 :root body main[data-page="music"] #devil-music .music-moods > button {
   flex: none;
 }
-/* Other pages keep their last rows clear of the player bar floating over them. */
-body:has(.music-dock:not([hidden])) main:not([data-page="music"]) {
+/* Other pages keep their last rows clear of the player bar floating over them. The class is set with the bar
+   (devil-music.js): a :has() on body made every hidden attribute that changed anywhere restyle the page. */
+body.has-music-player main:not([data-page="music"]) {
   padding-bottom: 176px !important;
 }
 

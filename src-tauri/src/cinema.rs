@@ -6,7 +6,15 @@ use std::{sync::{Arc, Mutex, OnceLock, Weak, atomic::{AtomicU64, Ordering}}, tim
 
 static DISCOVERY: AtomicU64 = AtomicU64::new(0);
 static HOME_DISCOVERY: AtomicU64 = AtomicU64::new(0);
-static PLAYBACK: AtomicU64 = AtomicU64::new(0);
+// Cinema, the music video beside a song, the mini player's video and Canvas each keep one stream of their own:
+// a new stream ends only the previous one of the same lane, never another lane's.
+struct Lane { generation: AtomicU64, current: Mutex<Option<String>> }
+impl Lane {
+    const fn new() -> Self { Self { generation: AtomicU64::new(0), current: Mutex::new(None) } }
+    fn release(&self) { if let Some(url)=self.current.lock().unwrap().take(){crate::music_audio::release_video(&url);} }
+}
+static LANES: [Lane;4] = [Lane::new(),Lane::new(),Lane::new(),Lane::new()];
+fn lane_index(name: Option<&str>) -> usize { match name { Some("clip")=>1, Some("mini")=>2, Some("canvas")=>3, _=>0 } }
 static SEARCH_HOME: AtomicU64 = AtomicU64::new(0);
 static SEARCH_TOPIC: AtomicU64 = AtomicU64::new(0);
 const PAGE: usize = 50;
@@ -20,6 +28,16 @@ struct CachedVideo { id:String, quality:Option<u32>, silent:bool, proxy:String, 
 // for twenty, as long as YouTube's own expiry allows, so a song skipped to early still finds it ready.
 const VERIFIED_LIFETIME:Duration=Duration::from_secs(180);
 const PREPARED_LIFETIME:Duration=Duration::from_secs(1200);
+// Enough for the current and the next song of each lane; each entry is one small descriptor.
+const CACHED_STREAMS:usize=8;
+// Whether a stream found for one wanted height answers a request for another. Strictly, only when a new lookup
+// would choose the same stream: it is no taller than wanted now, and it was the tallest under a ceiling at least
+// as high. Canvas (loose) is a dimmed loop, so any stream no taller than wanted will do.
+fn cache_serves(found_for:Option<u32>,height:Option<u64>,wanted:Option<u32>,loose:bool)->bool {
+    if found_for==wanted{return true;}
+    let (Some(height),Some(wanted))=(height,wanted) else{return false;};
+    height<=u64::from(wanted)&&(loose||found_for.is_none_or(|ceiling|ceiling>=wanted))
+}
 static VERIFIED_STREAMS: OnceLock<Mutex<Vec<CachedVideo>>> = OnceLock::new();
 fn compact_stream(value:&Value)->Value {
     let mut result=Value::Object(STREAM_KEYS.iter().filter_map(|key|value.get(*key).map(|v|((*key).to_owned(),v.clone()))).collect());
@@ -47,18 +65,20 @@ fn cache_fresh(value:&Value, age:Duration, now:u64, lifetime:Duration)->bool {
     crate::music_audio::trusted_url(&url)&&url.query_pairs().find(|(key,_)|key=="expire")
         .and_then(|(_,v)|v.parse::<u64>().ok()).is_some_and(|expiry|expiry>now.saturating_add(60))
 }
-fn cached_stream(id:&str,quality:Option<u32>,silent:bool,proxy:&str)->Option<Value> {
+fn cached_stream(id:&str,quality:Option<u32>,silent:bool,proxy:&str,loose:bool)->Option<Value> {
     let now=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();
     let mut entries=VERIFIED_STREAMS.get_or_init(Default::default).lock().unwrap();
     entries.retain(|entry|cache_fresh(&entry.value,entry.created.elapsed(),now,entry.lifetime)&&!entry.source.upgrade().is_some_and(|source|source.failed()));
-    entries.iter().find(|entry|entry.id==id&&entry.quality==quality&&entry.silent==silent&&entry.proxy==proxy).map(|entry|entry.value.clone())
+    // The stream found for exactly this height first, then the tallest that serves.
+    entries.iter().filter(|entry|entry.id==id&&entry.silent==silent&&entry.proxy==proxy&&cache_serves(entry.quality,entry.value["height"].as_u64(),quality,loose))
+        .max_by_key(|entry|(entry.quality==quality,entry.value["height"].as_u64().unwrap_or(0))).map(|entry|entry.value.clone())
 }
 fn forget_stream(id:&str){VERIFIED_STREAMS.get_or_init(Default::default).lock().unwrap().retain(|entry|entry.id!=id);}
 fn remember_stream(id:&str,quality:Option<u32>,silent:bool,proxy:&str,value:&Value,source:&Arc<crate::music_audio::Source>){
     let mut value=compact_stream(value);value["filesize"]=source.size.into();
-    // Keep only two tiny descriptors, no video buffers or library/profile data.
+    // Keep only a few tiny descriptors, no video buffers or library/profile data.
     let mut entries=VERIFIED_STREAMS.get_or_init(Default::default).lock().unwrap();
-    entries.retain(|entry|entry.id!=id||entry.quality!=quality||entry.silent!=silent);if entries.len()>=2 {entries.remove(0);}
+    entries.retain(|entry|entry.id!=id||entry.quality!=quality||entry.silent!=silent);while entries.len()>=CACHED_STREAMS {entries.remove(0);}
     entries.push(CachedVideo{id:id.into(),quality,silent,proxy:proxy.into(),value,created:Instant::now(),source:Arc::downgrade(source),lifetime:VERIFIED_LIFETIME});
 }
 const UNSUPPORTED: &str = "No compatible video with audio is available. Download the video to watch it.";
@@ -224,7 +244,7 @@ static PREPARING: Mutex<()> = Mutex::new(());
 // A prepared address has no source yet: it lives only until the cache's own age and expiry limits.
 fn remember_prepared(id:&str,quality:Option<u32>,silent:bool,proxy:&str,value:&Value){
     let mut entries=VERIFIED_STREAMS.get_or_init(Default::default).lock().unwrap();
-    entries.retain(|entry|entry.id!=id||entry.quality!=quality||entry.silent!=silent);if entries.len()>=2 {entries.remove(0);}
+    entries.retain(|entry|entry.id!=id||entry.quality!=quality||entry.silent!=silent);while entries.len()>=CACHED_STREAMS {entries.remove(0);}
     entries.push(CachedVideo{id:id.into(),quality,silent,proxy:proxy.into(),value:compact_stream(value),created:Instant::now(),source:Weak::new(),lifetime:PREPARED_LIFETIME});
 }
 
@@ -237,7 +257,7 @@ pub async fn cinema_prepare(id: String, quality: Option<u32>, silent: Option<boo
     let quality=quality.filter(|height|(144..=4320).contains(height));
     let proxy=crate::stored_proxy(&engine.dir);
     tauri::async_runtime::spawn_blocking(move||{
-        if cached_stream(&id,quality,silent,&proxy).is_some(){return Ok(true);}
+        if cached_stream(&id,quality,silent,&proxy,silent).is_some(){return Ok(true);}
         // One lookup ahead at a time; a second request while one runs is simply skipped.
         let Ok(_busy)=PREPARING.try_lock() else {return Ok(false);};
         let value=extract(&id,quality,silent,&proxy,&||false)?;
@@ -250,17 +270,22 @@ pub async fn cinema_prepare(id: String, quality: Option<u32>, silent: Option<boo
 #[tauri::command]
 // silent: a music video playing muted beside its song. It needs only the picture, which YouTube also
 // serves for label videos through the visionos client (the progressive format with sound is refused).
-pub async fn cinema_stream(id: String, quality: Option<u32>, silent: Option<bool>, engine: tauri::State<'_,crate::Engine>) -> Result<Stream,String> {
+// lane: who shows it ("clip", "mini", "canvas"; Cinema itself when absent). A new stream replaces only the
+// previous one of its own lane.
+pub async fn cinema_stream(id: String, quality: Option<u32>, silent: Option<bool>, lane: Option<String>, engine: tauri::State<'_,crate::Engine>) -> Result<Stream,String> {
     let silent=silent.unwrap_or(false);
     if !video_id(&id){return Err("Unavailable video".into());}
     let quality=quality.filter(|height|(144..=4320).contains(height));
-    let generation=PLAYBACK.fetch_add(1,Ordering::SeqCst)+1;
-    crate::music_audio::clear_video();
+    let index=lane_index(lane.as_deref());let lane=&LANES[index];
+    // Canvas takes any cached stream no taller than it wants; the others only the one a new lookup would pick.
+    let loose=silent&&index==3;
+    let generation=lane.generation.fetch_add(1,Ordering::SeqCst)+1;
+    lane.release();
     let proxy=crate::stored_proxy(&engine.dir);
     tauri::async_runtime::spawn_blocking(move||{
-        let cancelled=||PLAYBACK.load(Ordering::SeqCst)!=generation;
+        let cancelled=||lane.generation.load(Ordering::SeqCst)!=generation;
         if cancelled(){return Err("Cancelled".into());}
-        let began=Instant::now();let cached=cached_stream(&id,quality,silent,&proxy);let reused=cached.is_some();
+        let began=Instant::now();let cached=cached_stream(&id,quality,silent,&proxy,loose);let reused=cached.is_some();
         let value:Value=if let Some(value)=cached {value} else {extract(&id,quality,silent,&proxy,&cancelled)?};
         eprintln!("Cinema timing: metadata_ms={}, reused={reused}",began.elapsed().as_millis());
         if cancelled(){return Err("Cancelled".into());}
@@ -274,16 +299,20 @@ pub async fn cinema_stream(id: String, quality: Option<u32>, silent: Option<bool
         remember_stream(&id,quality,silent,&proxy,&value,&source);
         eprintln!("Cinema timing: ready_ms={}",began.elapsed().as_millis());
         let url=stage("relay-registration",crate::music_audio::register_video(source))?;
-        if cancelled(){crate::music_audio::release_video(&url);return Err("Cancelled".into());}
+        // Checked and recorded under one lock, so a newer request of this lane never leaves this stream behind.
+        let mut current=lane.current.lock().unwrap();
+        if cancelled(){drop(current);crate::music_audio::release_video(&url);return Err("Cancelled".into());}
+        *current=Some(url.clone());drop(current);
         Ok(Stream {url,height:value["height"].as_u64(),qualities:qualities(&value)})
     }).await.map_err(|_|"Could not start the video. Try again later.".to_owned())?
 }
 
+// Stopping playback ends the stream of one lane only: Cinema's own unless another is named.
 #[tauri::command]
-pub fn cinema_cancel(discovery: Option<bool>, playback: Option<bool>, home_discovery: Option<bool>) {
+pub fn cinema_cancel(discovery: Option<bool>, playback: Option<bool>, home_discovery: Option<bool>, lane: Option<String>) {
     if home_discovery.unwrap_or(false){HOME_DISCOVERY.fetch_add(1,Ordering::SeqCst);}
     if discovery.unwrap_or(false){DISCOVERY.fetch_add(1,Ordering::SeqCst);}
-    if playback.unwrap_or(true){PLAYBACK.fetch_add(1,Ordering::SeqCst);crate::music_audio::clear_video();}
+    if playback.unwrap_or(true){let lane=&LANES[lane_index(lane.as_deref())];lane.generation.fetch_add(1,Ordering::SeqCst);lane.release();}
 }
 
 #[cfg(test)]
@@ -323,8 +352,41 @@ mod tests {
         let (a,b,c)=(make("cache-test1"),make("cache-test2"),make("cache-test3"));
         let source=Arc::new(video_source(&a,"",false).unwrap());
         remember_stream("cache-test1",None,false,"",&a,&source);remember_stream("cache-test2",None,false,"",&b,&source);remember_stream("cache-test3",None,false,"",&c,&source);
-        assert!(cached_stream("cache-test1",None,false,"").is_none());assert!(cached_stream("cache-test2",None,false,"").is_some());assert!(cached_stream("cache-test2",None,false,"different").is_none());
-        forget_stream("cache-test2");assert!(cached_stream("cache-test2",None,false,"").is_none());forget_stream("cache-test3");
+        assert!(cached_stream("cache-test2",None,false,"",false).is_some());assert!(cached_stream("cache-test2",None,false,"different",false).is_none());
+        forget_stream("cache-test2");assert!(cached_stream("cache-test2",None,false,"",false).is_none());
+        // The cache never grows past its few descriptors, whatever else the other tests keep in it.
+        for n in 0..CACHED_STREAMS+3 {let id=format!("cache-fill{n:01x}");remember_stream(&id,None,false,"",&make(&id),&source);}
+        assert!(VERIFIED_STREAMS.get().unwrap().lock().unwrap().len()<=CACHED_STREAMS);
+        for id in ["cache-test1","cache-test3"]{forget_stream(id);}
+        for n in 0..CACHED_STREAMS+3 {forget_stream(&format!("cache-fill{n:01x}"));}
+    }
+    #[test] fn a_cached_stream_serves_another_height_only_when_a_new_lookup_would_pick_it() {
+        // The same request always reuses its own answer.
+        assert!(cache_serves(Some(720),Some(720),Some(720),false));assert!(cache_serves(None,None,None,false));
+        // Found under 1080 and only 480 tall: a request for 720 would find the same stream.
+        assert!(cache_serves(Some(1080),Some(480),Some(720),false));
+        // Found without a ceiling and 480 tall: nothing taller exists, so it serves 720 too, but never 360.
+        assert!(cache_serves(None,Some(480),Some(720),false));assert!(!cache_serves(None,Some(480),Some(360),false));
+        // Found under 480: a request for 720 might find a taller one, so a music video looks again...
+        assert!(!cache_serves(Some(480),Some(480),Some(720),false));
+        // ...while Canvas, a dimmed loop, takes anything no taller than it wants.
+        assert!(cache_serves(Some(480),Some(480),Some(720),true));assert!(!cache_serves(Some(1080),Some(1080),Some(720),true));
+        // A request for the best never takes a stream found under a ceiling, and unknown heights never match.
+        assert!(!cache_serves(Some(720),Some(720),None,true));assert!(!cache_serves(Some(480),None,Some(720),true));
+    }
+    #[test] fn canvas_takes_the_tallest_cached_stream_under_its_height_and_lanes_stay_apart() {
+        let expires=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs()+600;
+        let make=|height:u64|json!({"id":"laneTest001","url":format!("https://rr1.googlevideo.com/a?expire={expires}&clen=1000"),"ext":"mp4","vcodec":"avc1.4d","acodec":"none","filesize":1000,"height":height});
+        remember_prepared("laneTest001",Some(360),true,"",&make(360));remember_prepared("laneTest001",Some(480),true,"",&make(480));remember_prepared("laneTest001",Some(1080),true,"",&make(1080));
+        assert_eq!(cached_stream("laneTest001",Some(720),true,"",true).unwrap()["height"],480);
+        assert!(cached_stream("laneTest001",Some(720),true,"",false).is_none());
+        assert_eq!(cached_stream("laneTest001",Some(1080),true,"",false).unwrap()["height"],1080);
+        forget_stream("laneTest001");
+        // Each lane has its own generation and current stream; unknown names are Cinema's.
+        assert_eq!(lane_index(None),0);assert_eq!(lane_index(Some("other")),0);
+        let lanes:std::collections::HashSet<usize>=[Some("clip"),Some("mini"),Some("canvas"),None].into_iter().map(lane_index).collect();assert_eq!(lanes.len(),4);
+        LANES[1].generation.fetch_add(1,Ordering::SeqCst);let before=LANES[3].generation.load(Ordering::SeqCst);
+        LANES[1].release();assert_eq!(LANES[3].generation.load(Ordering::SeqCst),before);
     }
     #[test] fn metadata_search_deduplicates_and_filters_without_stream_fields() {
         let rows=search_entries(&json!({"entries":[null,{"id":"abcdefghijk","title":"A","channel":"Author","duration":90,"url":"must-not-leak"},{"id":"abcdefghijk","title":"Duplicate"},{"id":"bbbbbbbbbbb","title":"Private","availability":"private"},{"id":"ccccccccccc","title":"Live","is_live":true},{"id":"ddddddddddd","title":"D","uploader":"Uploader"}]}));
@@ -335,6 +397,7 @@ mod tests {
         assert!(!std::ptr::eq(search_lane("home").unwrap(),search_lane("topic").unwrap()));
         assert!(!std::ptr::eq(search_lane("home").unwrap(),&DISCOVERY));
         assert!(!std::ptr::eq(&HOME_DISCOVERY,&DISCOVERY));assert!(search_lane("other").is_err());
+        assert!(!std::ptr::eq(&LANES[0].generation,&DISCOVERY));
     }
     #[test] fn canonical_links_reject_other_hosts_and_keep_playlist() {
         assert_eq!(address("https://youtu.be/abcdefghijk?t=3").unwrap(),"https://www.youtube.com/watch?v=abcdefghijk");
@@ -365,8 +428,8 @@ mod tests {
         assert_eq!(qualities(&picture),vec![480,720]);
         let source=Arc::new(video_source(&picture,"",true).unwrap());
         remember_stream("silentTest1",Some(720),true,"",&compact_stream(&picture),&source);
-        assert!(cached_stream("silentTest1",Some(720),true,"").is_some());
-        assert!(cached_stream("silentTest1",Some(720),false,"").is_none(),"Cinema never receives a muted stream");
+        assert!(cached_stream("silentTest1",Some(720),true,"",false).is_some());
+        assert!(cached_stream("silentTest1",Some(720),false,"",false).is_none(),"Cinema never receives a muted stream");
         forget_stream("silentTest1");
     }
 }

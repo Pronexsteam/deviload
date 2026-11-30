@@ -1,3 +1,4 @@
+import { weightedIndex } from "./music-smart-shuffle-model.js";
 import { tracks } from "./music-state.js";
 import { sanitizeMusicTrack } from "./music-profile.js";
 
@@ -11,6 +12,7 @@ export function readMusicSession(storage) {
     duration: 0,
     repeat: "off",
     shuffle: false,
+    smart: false,
     autoplay: true,
   };
   try {
@@ -25,6 +27,7 @@ export function readMusicSession(storage) {
       duration: Number.isFinite(value.duration) ? Math.max(0, Math.min(86400, value.duration)) : 0,
       repeat: ["off", "all", "one"].includes(value.repeat) ? value.repeat : "off",
       shuffle: value.shuffle === true,
+      smart: value.shuffle === true && value.smart === true,
       autoplay: value.autoplay !== false,
       order: value.order,
     };
@@ -64,9 +67,12 @@ const artistOf = item =>
   String(item?.artists?.[0] || String(item?.subtitle || "").split(/ [\u00b7\u2022] /)[0] || "")
     .trim()
     .toLocaleLowerCase();
-// Prefer a song by another artist than the previous one when the pool allows it.
-function spreadDraw(pool, previous, random) {
+// Prefer a song by another artist than the previous one when the pool allows it. With weights (smart and
+// ordinary shuffle, see music-smart-shuffle-model.js) a song comes up in proportion to its weight.
+function spreadDraw(pool, previous, random, weigh = null) {
+  const weights = weigh ? pool.map(item => weigh(item)) : null;
   const draw = () => {
+    if (weights) return weightedIndex(weights, random);
     const value = Number(random());
     return Number.isFinite(value)
       ? Math.max(0, Math.min(pool.length - 1, Math.floor(value * pool.length)))
@@ -91,9 +97,15 @@ export function createPlaybackOrder(random = Math.random, sourceKey = item => it
     choice = null,
     planned = [],
     priority = [],
-    overrideHistory = false;
+    overrideHistory = false,
+    weigh = null;
   const key = item => sourceKey(item) || item.id;
   return {
+    /** How readily each song is drawn in shuffle; null draws them all alike. */
+    weights(fn) {
+      weigh = typeof fn === "function" ? fn : null;
+      choice = null;
+    },
     reset(id, preservePriority = false) {
       seen = new Set();
       history = [];
@@ -195,7 +207,7 @@ export function createPlaybackOrder(random = Math.random, sourceKey = item => it
       // Partial Fisher-Yates: drawing a full queue stays linear instead of
       // shifting thousands of remaining entries after every random selection.
       while (rest.length && result.length < limit) {
-        const offset = spreadDraw(rest, result.at(-1), random);
+        const offset = spreadDraw(rest, result.at(-1), random, weigh);
         result.push(rest[offset]);
         rest[offset] = rest[rest.length - 1];
         rest.pop();
@@ -284,7 +296,7 @@ export function createPlaybackOrder(random = Math.random, sourceKey = item => it
       if (!candidates.length) return repeat && queue.length === 1 ? 0 : -1;
       const signature = JSON.stringify([currentKey, repeat, candidates.map(item => [item.id, key(item)])]);
       if (choice?.signature !== signature) {
-        const offset = spreadDraw(candidates, current, random);
+        const offset = spreadDraw(candidates, current, random, weigh);
         const candidateIds = new Set(candidates.map(item => item.id));
         const reserved = planned.find(id => candidateIds.has(id));
         choice = { signature, id: reserved || candidates[offset].id, cycle };

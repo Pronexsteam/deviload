@@ -169,7 +169,7 @@ export function wireMusicConnectionShortcuts(button, stats) {
 }
 
 export function wireMusicPanels(workspace) {
-  workspace.classList.toggle("music-preview-open", musicPreviewOpen());
+  workspace.classList.toggle("music-panel-shown", musicPreviewOpen());
   let sizes = { library: 240, playing: 340 };
   try {
     Object.assign(sizes, JSON.parse(localStorage.getItem("deviload-music-panel-sizes") || "{}"));
@@ -202,7 +202,7 @@ export function wireMusicPanels(workspace) {
       };
     flag("music-preview-room", value.preview);
     document.body.classList.toggle("has-music-preview-room", !!value.preview);
-    flag("music-preview-fits", value.preview && workspace.classList.contains("music-preview-open"));
+    flag("music-preview-fits", value.preview && workspace.classList.contains("music-panel-shown"));
     flag("music-library-overlay", value.overlay);
     size("--music-library-width", value.library + "px");
     size("--music-playing-width", value.playing + "px");
