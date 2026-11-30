@@ -40,6 +40,44 @@ jobs:
       - name: Generate the Xcode project
         working-directory: mobile
         run: npx tauri ios init --ci
+      # Xcode's own "Build Rust Code" step talks to a helper that only `tauri ios build` starts, and that command
+      # insists on signing. The Rust library is built here instead and the step is switched off.
+      - name: Build the Rust library for iPhone
+        working-directory: mobile/src-tauri
+        env:
+          IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+        run: cargo build --release --lib --target aarch64-apple-ios
+      - name: Wire the library and the app settings into the Xcode project
+        working-directory: mobile/src-tauri/gen/apple
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import re
+          spec = open("project.yml").read()
+          lines, out, skip = spec.split("\n"), [], False
+          for line in lines:
+              if re.match(r"\s*script:\s*npm run", line):
+                  out.append(re.sub(r"script:.*", 'script: echo "The Rust library is built by the workflow"', line))
+                  continue
+              out.append(line)
+          open("project.yml", "w").write("\n".join(out))
+          PY
+          grep -n "Externals\|libapp\|script:" project.yml || true
+          xcodegen generate --spec project.yml
+          for dir in Externals/arm64/release Externals/arm64/Release; do
+            mkdir -p "$dir"
+            cp ../../target/aarch64-apple-ios/release/libdevil_music_lib.a "$dir/libapp.a"
+          done
+          plist=$(find . -path '*_iOS/Info.plist' | head -n 1)
+          test -n "$plist"
+          pb=/usr/libexec/PlistBuddy
+          $pb -c "Delete :UIBackgroundModes" "$plist" 2>/dev/null || true
+          $pb -c "Add :UIBackgroundModes array" -c "Add :UIBackgroundModes:0 string audio" "$plist"
+          $pb -c "Delete :NSAppTransportSecurity" "$plist" 2>/dev/null || true
+          $pb -c "Add :NSAppTransportSecurity dict" -c "Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true" "$plist"
+          $pb -c "Delete :ITSAppUsesNonExemptEncryption" "$plist" 2>/dev/null || true
+          $pb -c "Add :ITSAppUsesNonExemptEncryption bool false" "$plist"
+          plutil -p "$plist" | head -40
       - name: Build the app without signing
         working-directory: mobile/src-tauri/gen/apple
         run: |
