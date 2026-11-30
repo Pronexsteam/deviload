@@ -3,13 +3,19 @@ import { markDecorative } from "./music-motion.js";
 import { loadArtwork } from "./music-artwork.js";
 
 // Canvas: a silent looping picture behind the full player, and behind the whole Devil Music page in the Live theme.
-// A real canvas clip comes first (the moving covers collection); otherwise a few seconds of the song's official
-// video repeat in place. Local files stay local, so they get none.
+// The loop a music service publishes for the song comes first: its Spotify Canvas (for someone signed in to Spotify
+// in Deviload), then Apple Music's animated album artwork. Then a clip from the moving covers collection; otherwise
+// a few seconds of the song's official video repeat in place. Local files stay local, so they get none.
 const KEY = "deviload-music-canvas";
 const LOOK_KEY = "deviload-music-canvas-look";
 export const CANVAS_LOOP = 9;
 export const CANVAS_QUALITIES = Object.freeze(["auto", 720, 1080, 1440]);
 const DEFAULT_LOOK = Object.freeze({ dim: 0.3, quality: "auto" });
+// The engine fetches only the loop and a little past it, not the minute ahead a watched video gets.
+const CANVAS_SPAN = CANVAS_LOOP + 3;
+// A service's loop is waited for this long before the next source is shown instead; once found it is kept on disk,
+// so the song has it the next time.
+const SERVICE_WAIT = 8000;
 
 // Where a music video's loop starts: past the intro, about a third of the way in, with room for the whole loop.
 export function canvasLoopStart(duration) {
@@ -17,12 +23,19 @@ export function canvasLoopStart(duration) {
   return Math.max(0, Math.min(duration - CANVAS_LOOP - 1, Math.max(5, duration * 0.33)));
 }
 
-// The video fills the window, so on "auto" its quality follows the window: 720p in an ordinary one, 1080p when it
-// is tall (or the screen is dense) enough to show the difference.
+// The video sits dimmed behind the player, so on "auto" it stays light: 480p in an ordinary window, 720p when the
+// window is tall (or the screen dense) enough to show the difference. A sharper picture is a choice in the settings.
 export function canvasQuality(height, ratio = 1, choice = "auto") {
   if (CANVAS_QUALITIES.includes(choice) && choice !== "auto") return choice;
   const pixels = (Number(height) || 0) * (Number(ratio) || 1);
-  return pixels > 900 ? 1080 : 720;
+  return pixels > 900 ? 720 : 480;
+}
+
+// Where the loop of this video starts. The stream was opened at the place worked out from the song's length
+// (hint), so the loop stays there when it fits the video; otherwise it is worked out from the video itself.
+export function canvasStart(hint, duration) {
+  if (!(hint > 0) || !Number.isFinite(duration)) return canvasLoopStart(duration);
+  return Math.max(0, Math.min(hint, duration - CANVAS_LOOP - 1));
 }
 
 // How dark the video sits (0 shows it as it is, 0.8 nearly hides it) and how sharp it is.
@@ -55,31 +68,91 @@ export function saveCanvasLook(look, storage = globalThis.localStorage) {
 }
 
 // One lookup per song, shared by the full player and the Live page, and started as soon as the song does, so the
-// picture is ready by the time anyone opens the player. A stream address stays valid until another video stream is
-// asked for, so only the current song keeps one.
-export function createCanvasSources({ invoke, convertFileSrc, findClip, storage = globalThis.localStorage }) {
+// picture is ready by the time anyone opens the player. A stream address stays valid until another Canvas stream is
+// asked for (the music video and Cinema have streams of their own), so only the current song keeps one.
+export function createCanvasSources({
+  invoke,
+  convertFileSrc,
+  findClip,
+  storage = globalThis.localStorage,
+  // A private session: the Spotify sign-in is left out of the lookup, so nothing that plays reaches the account.
+  isPrivate = () => false,
+}) {
   const sources = new Map(),
     streams = new Set(),
-    prepared = new Set();
+    prepared = new Set(),
+    // Songs whose engine stream broke while it played: asked for again, they go to the reserve.
+    broken = new Set();
   // The song playing is looked up first; the next one waits for it.
   let latest = Promise.resolve();
+  // Whether the music engine's last answer for a video failed: the next song is then prepared for the reserve.
+  let engineDown = false,
+    opened = 0;
   const songKey = item => JSON.stringify([item.id, item.title, item.artists]);
-  async function resolve(item, height) {
-    const album = typeof item.album === "string" ? item.album : item.album?.title || item.album?.name || "";
-    const path = await invoke("music_motion", {
+  const motion = item =>
+    invoke("music_motion", {
       title: item.title,
       artist: item.artists?.join(", ") || "",
-      album,
+      album: typeof item.album === "string" ? item.album : item.album?.title || item.album?.name || "",
     }).catch(() => null);
-    if (path) return { canvas: true, url: convertFileSrc(path) };
-    const id = await Promise.resolve(findClip(item)).catch(() => null);
-    if (!id) return null;
-    // The direct stream comes first: it seeks straight to a stretch a third of the way in. The music engine's
-    // stream only plays on from the start, so it is the fallback and its loop stays near the start.
-    const direct = await invoke("cinema_stream", { id, quality: height, silent: true }).catch(() => null);
-    if (direct?.url) return { canvas: false, url: direct.url };
-    const engine = await invoke("music_clip_stream", { id, height }).catch(() => null);
-    return engine?.url ? { canvas: false, url: engine.url, early: true } : null;
+  // The song's Spotify Canvas or Apple Music animated artwork, as a file the app has already downloaded. The app
+  // remembers every answer, found or not, so a song is asked about once.
+  const service = item =>
+    invoke("music_canvas_source", {
+      title: item.title,
+      artist: item.artists?.join(", ") || "",
+      duration: Number(item.duration) || 0,
+      privateSession: !!isPrivate(),
+    }).catch(() => null);
+  const within = (promise, ms) =>
+    Promise.race([promise, new Promise(resolve => setTimeout(() => resolve(null), ms))]);
+  // About where the loop will start, from the song's own length: the stream is opened right there.
+  const loopAt = item => canvasLoopStart(Number(item.duration) || 0);
+  // The music engine's stream comes first: it opens at the loop itself, in its own Canvas slot, with one request
+  // to YouTube. The extractor's stream (a separate program to start) is the reserve.
+  async function video(id, item, height, mistrusted) {
+    const at = loopAt(item),
+      turn = ++opened;
+    if (!mistrusted) {
+      const engine = await invoke("music_clip_stream", {
+        id,
+        height,
+        at,
+        slot: "canvas",
+        span: CANVAS_SPAN,
+      }).catch(() => null);
+      if (engine?.url) {
+        engineDown = false;
+        return { canvas: false, url: engine.url, at, engine: turn };
+      }
+      engineDown = true;
+    }
+    const direct = await invoke("cinema_stream", {
+      id,
+      quality: height,
+      silent: true,
+      lane: "canvas",
+    }).catch(() => null);
+    return direct?.url ? { canvas: false, url: direct.url } : null;
+  }
+  // Every source is looked up side by side, so a song without a published loop (most) does not wait for those
+  // answers before its video starts loading. The order still decides: a service's loop, then the collection's
+  // clip, then the video.
+  async function resolve(item, height, mistrusted) {
+    const published = within(service(item), SERVICE_WAIT),
+      clip = motion(item);
+    const stream = Promise.resolve(findClip(item))
+      .then(id => (id ? video(id, item, height, mistrusted) : null))
+      .catch(() => null);
+    const found = await published;
+    const path = found?.path || (await clip);
+    if (!path) return stream;
+    // The video is not needed after all: its engine stream is let go, unless a newer song already has the slot.
+    stream.then(source => {
+      if (source?.engine && source.engine === opened)
+        invoke("music_clip_stream", { id: null, slot: "canvas" }).catch(() => {});
+    });
+    return { canvas: true, url: convertFileSrc(path), ...(found?.path ? { kind: found.kind } : {}) };
   }
   function key(item) {
     const look = readCanvasLook(storage);
@@ -98,7 +171,7 @@ export function createCanvasSources({ invoke, convertFileSrc, findClip, storage 
       streams.clear();
       if (sources.size >= 40) sources.delete(sources.keys().next().value);
       const height = Number(at.slice(at.lastIndexOf("@") + 1));
-      const pending = resolve(item, height).then(source => {
+      const pending = resolve(item, height, broken.has(at)).then(source => {
         if (sources.get(at) !== pending) return source;
         if (!source) sources.set(at, Promise.resolve(null));
         else if (!source.canvas) streams.add(at);
@@ -108,23 +181,42 @@ export function createCanvasSources({ invoke, convertFileSrc, findClip, storage 
       latest = pending.catch(() => {});
       return pending;
     },
+    // A stream that broke while it played is forgotten; the next one for that song comes from the reserve.
     forget(at) {
       sources.delete(at);
       streams.delete(at);
+      broken.add(at);
+      if (broken.size > 40) broken.delete(broken.values().next().value);
     },
     prefetch(item) {
       if (item?.id && !isLocalMusicId(item.id)) this.get(item).catch(() => {});
     },
-    // The song after this one: its video is found and its stream looked up in advance, without starting it,
-    // so its Canvas appears about a second after it begins instead of several.
+    // The song after this one: its published loop or canvas clip is fetched, or else its video is found and opened
+    // in the engine beside the current one (only the loop's opening is fetched), so its Canvas is there as the song
+    // begins.
     prepare(item) {
       if (!item?.id || isLocalMusicId(item.id) || prepared.has(songKey(item))) return;
       prepared.add(songKey(item));
       if (prepared.size > 40) prepared.delete(prepared.values().next().value);
       const height = Number(key(item).slice(key(item).lastIndexOf("@") + 1));
       latest
-        .then(() => findClip(item))
-        .then(id => id && invoke("cinema_prepare", { id, quality: height, silent: true }))
+        .then(() => service(item))
+        .then(found => found?.path || motion(item))
+        .then(path => (path ? null : findClip(item)))
+        .then(
+          id =>
+            id &&
+            (engineDown
+              ? invoke("cinema_prepare", { id, quality: height, silent: true })
+              : invoke("music_clip_stream", {
+                  id,
+                  height,
+                  at: loopAt(item),
+                  slot: "canvas",
+                  span: CANVAS_SPAN,
+                  ahead: true,
+                })),
+        )
         .catch(() => {});
     },
   };
@@ -174,7 +266,7 @@ export function createMusicCanvas({
       node.addEventListener(
         "loadedmetadata",
         () => {
-          start = source.early ? Math.min(8, canvasLoopStart(node.duration)) : canvasLoopStart(node.duration);
+          start = canvasStart(source.at, node.duration);
           node.currentTime = start;
         },
         { once: true },

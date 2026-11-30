@@ -457,6 +457,21 @@ export function createMusicLibrary({ saved, commit, onOpen, notify, button, cove
     duplicates,
     transfer,
     removeTracks,
+    /** Adds a song to a playlist without the picker; false when it is not there or already holds the song. */
+    addTo(id, item) {
+      const playlist = find(id);
+      if (!playlist || !item || playlist.items.some(track => track.id === item.id)) return false;
+      if (
+        !update(
+          saved.playlists.map(value =>
+            value.id === id ? { ...value, items: tracks([...value.items, item]) } : value,
+          ),
+        )
+      )
+        return false;
+      notify(t("Added to playlist: {name}", { name: playlist.name }));
+      return true;
+    },
     create: () => edit(),
     createFrom: (items, name) => edit(null, items, name),
     rename: id => edit(id),

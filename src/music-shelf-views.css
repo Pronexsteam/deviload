@@ -1,0 +1,95 @@
+/* The two ways to see a home shelf (music-shelf-views.js): a row and a grid. */
+/* The switch beside the shelf's name: two small marks in one pill, with a pane that slides to the chosen one. */
+.music-shelf-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.music-shelf-views {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+  margin-left: auto;
+  padding: 3px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.05);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1);
+}
+.music-shelf-views::before {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 30px;
+  height: 28px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.16);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.35);
+  transform: translateX(calc(var(--at, 0) * 32px));
+  transition: transform 0.38s cubic-bezier(0.2, 1.15, 0.32, 1);
+  pointer-events: none;
+}
+.music-shelf-view {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--theme-muted, #9aa3ae);
+  cursor: pointer;
+  transition: color 0.2s;
+}
+.music-shelf-view .icon {
+  width: 15px;
+  height: 15px;
+}
+.music-shelf-view:hover,
+.music-shelf-view[aria-pressed="true"] {
+  color: var(--theme-text, #fff);
+}
+.music-shelf-view:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 1px;
+}
+/* The switch is drawn in its own style: its marks are not the app's glass buttons, the sliding pane is the glass. */
+:root.liquid-lens body .music-shelf-view.is-lens {
+  background: transparent !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+}
+:root.liquid-lens:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"])
+  body
+  .music-shelf-views {
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.07), rgb(255 255 255 / 0.03));
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.3),
+    inset 0 0 0 1px rgb(255 255 255 / 0.09);
+}
+:root.liquid-lens:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"])
+  body
+  .music-shelf-views::before {
+  background:
+    radial-gradient(130% 90% at 28% -12%, rgb(255 255 255 / 0.34), transparent 58%), rgb(255 255 255 / 0.14);
+  box-shadow:
+    inset 1px 1px 0 rgb(255 255 255 / 0.55),
+    inset -1px -1px 0 rgb(255 255 255 / 0.16);
+}
+
+/* Only the lane scrolls sideways, so only it has scroll arrows. */
+.music-shelf[data-view]:not([data-view="lane"]) .music-shelf-arrow {
+  display: none !important;
+}
+/* Grid: every card at once. */
+:root body #devil-music .music-shelf[data-view="grid"] .music-card-grid {
+  grid-auto-flow: row !important;
+  grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)) !important;
+  grid-auto-columns: auto !important;
+  gap: 6px 14px;
+  padding-bottom: 0;
+  overflow: visible !important;
+}

@@ -31,7 +31,9 @@ export function paintPlaybackRange(input) {
 }
 const paint = paintPlaybackRange;
 document.addEventListener("input", event => {
-  if (event.target.matches(selector)) paint(event.target);
+  if (!event.target.matches(selector)) return;
+  shownAt.delete(event.target);
+  paint(event.target);
 });
 document.addEventListener("pointerdown", event => {
   if (event.target.matches(selector)) {
@@ -60,6 +62,34 @@ const observer = new MutationObserver(records => {
   }
 });
 observer.observe(document.documentElement, { childList: true, subtree: true });
+// A playing timeline is written only when it has moved by half a screen pixel. Written on every frame it cost a
+// style pass of the whole page each time (about 200 a second with two players), which made scrolling stutter
+// while music played; the bar looks the same either way. A timeline out of sight (width 0) waits until it shows.
+const widths = new WeakMap(),
+  shownAt = new WeakMap();
+const sizes = new ResizeObserver(entries => {
+  for (const entry of entries) {
+    widths.set(entry.target, entry.contentRect.width);
+    shownAt.delete(entry.target);
+  }
+  wake();
+});
+function moved(input, value) {
+  if (!widths.has(input)) {
+    widths.set(input, 0);
+    sizes.observe(input);
+  }
+  const last = shownAt.get(input);
+  if (last === undefined) {
+    shownAt.set(input, value);
+    return true;
+  }
+  const width = widths.get(input) * (globalThis.devicePixelRatio || 1),
+    span = (Number(input.max) || 100) - (Number(input.min) || 0);
+  if (!(width > 0) || Math.abs(value - last) < span / width / 2) return false;
+  shownAt.set(input, value);
+  return true;
+}
 function tick() {
   frame = 0;
   if (document.hidden) return;
@@ -72,7 +102,8 @@ function tick() {
     const read = clocks.get(input);
     if (read && !dragging.has(input)) {
       const value = read();
-      if (Number.isFinite(value)) input.value = String(value);
+      if (!Number.isFinite(value) || !moved(input, value)) return;
+      input.value = String(value);
     }
     paint(input);
   });

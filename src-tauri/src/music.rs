@@ -20,12 +20,20 @@ pub struct Item {
     image: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     duration: Option<u32>,
+    // The song's official music video, when YouTube Music pairs the two (see counterpart_video).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    video: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
 pub struct BrowseTarget { id: String, params: String }
 #[derive(Clone, Debug, Serialize)]
-pub struct Section { title: String, items: Vec<Item>, #[serde(skip_serializing_if = "Option::is_none")] more: Option<BrowseTarget> }
+pub struct Section {
+    title: String, items: Vec<Item>,
+    #[serde(skip_serializing_if = "Option::is_none")] more: Option<BrowseTarget>,
+    // The small line YouTube Music prints above some shelf names ("SIMILAR TO" above an artist's name).
+    #[serde(skip_serializing_if = "Option::is_none")] strapline: Option<String>,
+}
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Catalog {
@@ -124,11 +132,18 @@ fn find<'a>(value: &'a Value, key: &str) -> Option<&'a Value> {
 fn valid_id(id: &str) -> bool { !id.is_empty() && id.len() <= 160 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') }
 fn video_id(id: &str) -> bool { id.len() == 11 && valid_id(id) }
 
+// Where YouTube Music keeps its pictures: video and album covers, artist photos and playlist covers (yt3.ggpht.com),
+// the collages of the signed-in listener's own mixes (music.youtube.com/image/) and the Recap covers (gstatic).
+// Anything else is dropped, so a card can never load from an arbitrary address. Kept in step with music-artwork.js
+// and the img-src of the window's content security policy.
+fn image_url(raw: &str) -> bool {
+    raw.len() <= 2048 && url::Url::parse(raw).ok().is_some_and(|u| u.scheme() == "https" && u.username().is_empty() && u.password().is_none() && u.port().is_none() && u.host_str().is_some_and(|h|
+        matches!(h, "i.ytimg.com" | "lh3.googleusercontent.com" | "yt3.googleusercontent.com" | "yt3.ggpht.com")
+            || (h == "music.youtube.com" && u.path().starts_with("/image/"))
+            || (h == "www.gstatic.com" && ["/youtube/", "/music/"].iter().any(|path| u.path().starts_with(path)))))
+}
 fn image(value: &Value) -> String {
-    find(value, "thumbnails").and_then(Value::as_array).and_then(|items| items.iter().rev().filter_map(|v| v["url"].as_str()).find(|raw| {
-            raw.len() <= 2048 && url::Url::parse(raw).ok().is_some_and(|u| u.scheme() == "https" && u.username().is_empty() && u.password().is_none() && u.port().is_none() && u.host_str().is_some_and(|h|
-                h == "i.ytimg.com" || h == "lh3.googleusercontent.com" || h == "yt3.googleusercontent.com"))
-        })).unwrap_or("").to_owned()
+    find(value, "thumbnails").and_then(Value::as_array).and_then(|items| items.iter().rev().filter_map(|v| v["url"].as_str()).find(|raw| image_url(raw))).unwrap_or("").to_owned()
 }
 
 fn artists(value: &Value) -> Vec<String> {
@@ -221,19 +236,50 @@ fn item(value: &Value) -> Option<Item> {
         .filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ")).unwrap_or_else(|| text(&value["subtitle"]));
     let byline = if columns.is_some() { &value["flexColumns"] } else { &value["subtitle"] };
     Some(Item { id: id.into(), kind: kind.into(), title, subtitle, artists: artists(byline), image: image(value),
-        duration: if kind == "song" { item_duration(value) } else { None } })
+        duration: if kind == "song" { item_duration(value) } else { None }, video: None })
+}
+
+fn panel_item(v: &Value) -> Option<Item> {
+    v["videoId"].as_str().filter(|id| video_id(id)).map(|id| Item { id: id.into(), kind: "song".into(),
+        title: text(&v["title"]), subtitle: text(&v["longBylineText"]), artists: artists(&v["longBylineText"]), image: image(v),
+        duration: clock_seconds(&text(&v["lengthText"])), video: None })
+}
+
+// A queue entry may come as a pair (playlistPanelVideoWrapperRenderer): the song, and as its counterpart the same
+// recording's official music video. That video is the picture for the song, with no search needed. Only an official
+// video counts, and only one about as long as the song: the picture follows the song's clock, so a longer cut
+// (an intro, a story) would run out of step. A song that is itself the official video is its own picture.
+fn counterpart_video(wrapper: &Value) -> Option<String> {
+    const OFFICIAL: &str = "MUSIC_VIDEO_TYPE_OMV";
+    let kind = |renderer: &Value| find(&renderer["navigationEndpoint"], "musicVideoType").and_then(Value::as_str).unwrap_or("").to_owned();
+    let primary = &wrapper["primaryRenderer"]["playlistPanelVideoRenderer"];
+    let id = primary["videoId"].as_str().filter(|id| video_id(id))?;
+    if kind(primary) == OFFICIAL { return Some(id.into()); }
+    let length = clock_seconds(&text(&primary["lengthText"]));
+    wrapper["counterpart"].as_array()?.iter().take(4).find_map(|entry| {
+        let other = &entry["counterpartRenderer"]["playlistPanelVideoRenderer"];
+        let video = other["videoId"].as_str().filter(|video| video_id(video) && *video != id)?;
+        if kind(other) != OFFICIAL { return None; }
+        let fits = match (length, clock_seconds(&text(&other["lengthText"]))) {
+            (Some(song), Some(picture)) => picture <= song + 20 && song <= picture + 5,
+            _ => true,
+        };
+        fits.then(|| video.to_owned())
+    })
 }
 
 fn collect_items(value: &Value, items: &mut Vec<Item>) {
     if items.len() >= 100 { return; }
     match value {
         Value::Object(map) => for (key, v) in map {
-            if matches!(key.as_str(), "musicCardShelfRenderer" | "musicTwoRowItemRenderer" | "musicResponsiveListItemRenderer" | "playlistPanelVideoRenderer") {
-                let parsed = if key == "playlistPanelVideoRenderer" {
-                    v["videoId"].as_str().filter(|id| video_id(id)).map(|id| Item { id: id.into(), kind: "song".into(),
-                        title: text(&v["title"]), subtitle: text(&v["longBylineText"]), artists: artists(&v["longBylineText"]), image: image(v),
-                        duration: clock_seconds(&text(&v["lengthText"])) })
-                } else { item(v) };
+            if key == "playlistPanelVideoWrapperRenderer" {
+                // One entry for the pair: the song, carrying its video. The counterpart is never a second song.
+                if let Some(mut entry) = panel_item(&v["primaryRenderer"]["playlistPanelVideoRenderer"]) {
+                    entry.video = counterpart_video(v);
+                    items.push(entry);
+                }
+            } else if matches!(key.as_str(), "musicCardShelfRenderer" | "musicTwoRowItemRenderer" | "musicResponsiveListItemRenderer" | "playlistPanelVideoRenderer") {
+                let parsed = if key == "playlistPanelVideoRenderer" { panel_item(v) } else { item(v) };
                 if let Some(item) = parsed { items.push(item); }
                 if key == "musicCardShelfRenderer" { collect_items(&v["contents"], items); }
             } else if !matches!(key.as_str(), "menu" | "header" | "trackingParams") { collect_items(v, items); }
@@ -265,7 +311,7 @@ fn shelves(value: &Value, sections: &mut Vec<Section>) {
                         (valid_id(id) && ["UC","VL","MPRE"].iter().any(|prefix|id.starts_with(prefix)) && params.len()<=8192 && !params.chars().any(char::is_control))
                             .then(|| BrowseTarget{id:id.into(),params:params.into()})
                     });
-                if !items.is_empty() { sections.push(Section { title, items, more }); }
+                if !items.is_empty() { sections.push(Section { title, items, more, strapline: None }); }
             } else if !matches!(key.as_str(), "menu" | "header") { shelves(v, sections); }
         },
         Value::Array(values) => for v in values { shelves(v, sections); },
@@ -280,12 +326,97 @@ fn parse(value: &Value, grouped: bool) -> Catalog {
         let mut items = Vec::new();
         collect_items(value, &mut items);
         unique(&mut items);
-        if !items.is_empty() { sections.push(Section { title: String::new(), items, more: None }); }
+        if !items.is_empty() { sections.push(Section { title: String::new(), items, more: None, strapline: None }); }
     }
-    let continuation = find(value, "nextContinuationData").and_then(|v| v["continuation"].as_str())
+    Catalog { sections, continuation: next_page(value), artwork: None }
+}
+fn next_page(value: &Value) -> Option<String> {
+    find(value, "nextContinuationData").and_then(|v| v["continuation"].as_str())
         .or_else(|| find(value, "continuationCommand").and_then(|v| v["token"].as_str()))
-        .filter(|v| v.len() <= 8192).map(str::to_owned);
-    Catalog { sections, continuation, artwork: None }
+        .filter(|v| v.len() <= 8192).map(str::to_owned)
+}
+
+// YouTube Music's own storefront pages. The music home shows their shelves below the listener's own; they are
+// only ever displayed, never used as listening evidence.
+const FEED_PAGES: [&str; 6] = ["FEmusic_explore", "FEmusic_charts", "FEmusic_new_releases_albums", "FEmusic_new_releases_videos", "FEmusic_moods_and_genres", "FEmusic_moods_and_genres_category"];
+fn feed_page(id: &str) -> bool { FEED_PAGES.contains(&id) }
+fn valid_params(params: &str) -> bool { params.len() <= 8192 && !params.chars().any(char::is_control) }
+
+fn feed_target(target: &Value) -> Option<BrowseTarget> {
+    let id = target["browseId"].as_str()?;
+    let params = target["params"].as_str().unwrap_or("");
+    (valid_id(id) && (feed_page(id) || ["UC", "VL", "MPRE"].iter().any(|prefix| id.starts_with(prefix))) && valid_params(params))
+        .then(|| BrowseTarget { id: id.into(), params: params.into() })
+}
+
+// A card that starts a list instead of opening a page: an endless mix or radio station ("RD…") is a "mix",
+// any other list opens as the playlist it is.
+fn list_item(value: &Value) -> Option<Item> {
+    let nav = value.get("navigationEndpoint")?;
+    let list = nav["watchPlaylistEndpoint"]["playlistId"].as_str().or_else(|| nav["watchEndpoint"]["playlistId"].as_str()).filter(|id| valid_id(id))?;
+    let columns = value["flexColumns"].as_array();
+    let title = text(columns.and_then(|columns| columns.first()).map(|column| &column["musicResponsiveListItemFlexColumnRenderer"]["text"]).unwrap_or(&value["title"]));
+    if title.is_empty() { return None; }
+    let (id, kind) = if list.starts_with("RD") { (list.to_owned(), "mix") } else { (format!("VL{list}"), "playlist") };
+    Some(Item { id, kind: kind.into(), title, subtitle: text(&value["subtitle"]), artists: Vec::new(), image: image(value), duration: None, video: None })
+}
+
+// A mood or genre button: its id is the page's params, opened as FEmusic_moods_and_genres_category.
+fn category_item(value: &Value) -> Option<Item> {
+    let target = &value["clickCommand"]["browseEndpoint"];
+    if target["browseId"].as_str() != Some("FEmusic_moods_and_genres_category") { return None; }
+    let id = target["params"].as_str().filter(|id| valid_id(id))?;
+    let title = text(&value["buttonText"]);
+    (!title.is_empty()).then(|| Item { id: id.into(), kind: "category".into(), title, subtitle: String::new(), artists: Vec::new(), image: String::new(), duration: None, video: None })
+}
+
+fn feed_items(value: &Value, items: &mut Vec<Item>) {
+    if items.len() >= 100 { return; }
+    match value {
+        Value::Object(map) => for (key, v) in map {
+            match key.as_str() {
+                "musicTwoRowItemRenderer" | "musicResponsiveListItemRenderer" => if let Some(found) = item(v).or_else(|| list_item(v)) { items.push(found); },
+                "musicNavigationButtonRenderer" => if let Some(found) = category_item(v) { items.push(found); },
+                "musicCardShelfRenderer" => { if let Some(found) = item(v) { items.push(found); } feed_items(&v["contents"], items); },
+                "menu" | "header" | "trackingParams" => (),
+                _ => feed_items(v, items),
+            }
+        },
+        Value::Array(values) => for v in values { feed_items(v, items); },
+        _ => (),
+    }
+}
+
+// Every kind of shelf a storefront page is built from, each with its own name and its "more" page when it has one.
+fn feed_shelves(value: &Value, sections: &mut Vec<Section>) {
+    if sections.len() >= 60 { return; }
+    match value {
+        Value::Object(map) => for (key, v) in map {
+            if matches!(key.as_str(), "musicCarouselShelfRenderer" | "musicImmersiveCarouselShelfRenderer" | "musicShelfRenderer" | "musicCardShelfRenderer" | "gridRenderer") {
+                let header = &v["header"];
+                let card = key == "musicCardShelfRenderer";
+                let title = text(find(header, "title").or_else(|| v.get("title").filter(|_| !card)).unwrap_or(&Value::Null));
+                let strapline = find(header, "strapline").map(text).filter(|line| !line.is_empty() && line.chars().count() <= 120);
+                let mut items = Vec::new();
+                if card { if let Some(found) = item(v) { items.push(found); } }
+                feed_items(&v["contents"], &mut items);
+                feed_items(&v["items"], &mut items);
+                unique(&mut items);
+                let more = find(&v["bottomEndpoint"], "browseEndpoint")
+                    .or_else(|| find(header, "moreContentButton").and_then(|button| find(button, "browseEndpoint")))
+                    .and_then(feed_target);
+                if !items.is_empty() { sections.push(Section { title, items, more, strapline }); }
+            } else if !matches!(key.as_str(), "menu" | "header") { feed_shelves(v, sections); }
+        },
+        Value::Array(values) => for v in values { feed_shelves(v, sections); },
+        _ => (),
+    }
+}
+
+fn parse_feed(value: &Value) -> Catalog {
+    let mut sections = Vec::new();
+    feed_shelves(value, &mut sections);
+    Catalog { sections, continuation: next_page(value), artwork: None }
 }
 
 // Only primary page headers can provide collection artwork. Never pick a
@@ -313,9 +444,16 @@ fn mix_body(value: &str) -> Result<Value, String> {
     let data: Value = serde_json::from_str(value).map_err(|_| "Invalid music request")?;
     let playlist = data["playlistId"].as_str().unwrap_or("");
     let video = data["videoId"].as_str().unwrap_or("");
-    if !playlist.starts_with("RD") || playlist.len() < 13 || playlist.len() > 150 || !valid_id(playlist) || !video_id(video) { return Err("Invalid music request".into()); }
+    if !playlist.starts_with("RD") || playlist.len() < 13 || playlist.len() > 150 || !valid_id(playlist) || !(video.is_empty() || video_id(video)) { return Err("Invalid music request".into()); }
+    // A mix card from the home feed names only its list: YouTube Music starts it from the list's first song.
+    if video.is_empty() { return Ok(json!({"playlistId":playlist,"isAudioOnly":true})); }
     Ok(json!({"videoId":video,"playlistId":playlist,"isAudioOnly":true}))
 }
+
+// The charts on the home are the big international hits, not the listener's country: without a choice YouTube
+// picks the country of the connection. The charts page's own picker is set to the United States, whose chart is
+// the one of worldwide hits; its "Global" entry is mostly the largest single audience, India.
+fn global_chart(kind: &str, value: &str) -> bool { kind == "browse" && value == "FEmusic_charts" }
 
 pub fn catalog_page(kind: &str, value: &str, language: &str, proxy: &str, filter: &str, continuation: &str) -> Result<Catalog, String> {
     catalog_page_with_params(kind,value,language,proxy,filter,continuation,"")
@@ -324,10 +462,14 @@ fn catalog_page_with_params(kind: &str, value: &str, language: &str, proxy: &str
     catalog_page_for_recovery(kind,value,language,proxy,filter,continuation,params,None)
 }
 pub fn catalog_page_for_recovery(kind:&str,value:&str,language:&str,proxy:&str,filter:&str,continuation:&str,params:&str,original_id:Option<&str>)->Result<Catalog,String>{
+    catalog_page_as(kind,value,language,proxy,filter,continuation,params,original_id,None)
+}
+// [session] is the listener's saved YouTube sign-in, given only for a personal mix that a guest cannot open.
+fn catalog_page_as(kind:&str,value:&str,language:&str,proxy:&str,filter:&str,continuation:&str,params:&str,original_id:Option<&str>,session:Option<&std::path::Path>)->Result<Catalog,String>{
     let (endpoint, mut body) = match kind {
         "home" => ("browse", json!({"browseId":"FEmusic_home"})),
         "search" if !value.trim().is_empty() && value.chars().count() <= 120 => ("search", json!({"query":value.trim()})),
-        "browse" if valid_id(value) && ["MPRE", "UC", "VL"].iter().any(|p| value.starts_with(p)) => ("browse", json!({"browseId":value})),
+        "browse" if feed_page(value) || (valid_id(value) && ["MPRE", "UC", "VL"].iter().any(|p| value.starts_with(p))) => ("browse", json!({"browseId":value})),
         "radio" if video_id(value) => ("next", json!({"videoId":value,"playlistId":format!("RDAMVM{value}"),"isAudioOnly":true})),
         "mix" => ("next", mix_body(value)?),
         _ => return Err("Invalid music request".into()),
@@ -339,25 +481,146 @@ pub fn catalog_page_for_recovery(kind:&str,value:&str,language:&str,proxy:&str,f
         let code = match filter { "all" => None, "songs" => Some("II"), "albums" => Some("IY"), "artists" => Some("Ig"), "videos" => Some("IQ"), _ => return Err("Invalid music request".into()) };
         if let Some(code) = code { body["params"] = json!(format!("EgWKAQ{code}AWoMEA4QChADEAQQCRAF")); }
     }
+    if global_chart(kind, value) && continuation.is_empty() { body["formData"] = json!({"selectedValues":["US"]}); }
+    let response_value = innertube(endpoint, body, language, proxy, continuation, if kind == "mix" { session } else { None }, original_id)?;
+    if kind == "browse" && feed_page(value) { return Ok(parse_feed(&response_value)); }
+    let mut catalog = parse(&response_value, kind == "home" || kind == "browse");
+    if kind == "browse" && continuation.is_empty() { catalog.artwork = browse_artwork(&response_value, value); }
+    Ok(catalog)
+}
+
+// One request to YouTube Music. With [session] it goes out as the signed-in listener; without, as a guest.
+fn innertube(endpoint:&str,mut body:Value,language:&str,proxy:&str,continuation:&str,session:Option<&std::path::Path>,original_id:Option<&str>)->Result<Value,String>{
     let client = client(proxy)?;
     let version = client_version_for_recovery(&client,original_id)?;
     let language = if ["en", "ru", "es"].contains(&language) { language } else { "en" };
     body["context"] = json!({"client":{"clientName":"WEB_REMIX","clientVersion":version,"hl":language}});
     let mut address = url::Url::parse(&format!("{ORIGIN}/youtubei/v1/{endpoint}?prettyPrint=false")).map_err(|_| CATALOG_ERROR)?;
     if !continuation.is_empty() { address.query_pairs_mut().append_pair("continuation", continuation).append_pair("ctoken", continuation); }
-    let request = client.post(address);
-    let bytes = catalog_bytes(request.header("Origin", ORIGIN).json(&body),original_id)?;
+    let mut request = client.post(address).header("Origin", ORIGIN);
+    if let Some(path) = session {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        let (cookie, authorization) = account_headers(path, now).ok_or(CATALOG_ERROR)?;
+        request = request.header("Cookie", cookie).header("Authorization", authorization).header("X-Origin", ORIGIN).header("X-Goog-AuthUser", "0");
+    }
+    let bytes = catalog_bytes(request.json(&body),original_id)?;
     let response_value: Value = serde_json::from_slice(&bytes).map_err(|_| CATALOG_ERROR)?;
     if response_value.get("error").is_some() { return Err(CATALOG_ERROR.into()); }
-    let mut catalog = parse(&response_value, kind == "home" || kind == "browse");
-    if kind == "browse" && continuation.is_empty() { catalog.artwork = browse_artwork(&response_value, value); }
-    Ok(catalog)
+    Ok(response_value)
+}
+
+fn sha1_hex(data: &[u8]) -> String {
+    let mut state: [u32; 5] = [0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0];
+    let mut message = data.to_vec();
+    message.push(0x80);
+    while message.len() % 64 != 56 { message.push(0); }
+    message.extend_from_slice(&((data.len() as u64) * 8).to_be_bytes());
+    for block in message.chunks(64) {
+        let mut w = [0u32; 80];
+        for (i, word) in block.chunks(4).enumerate() { w[i] = u32::from_be_bytes([word[0], word[1], word[2], word[3]]); }
+        for i in 16..80 { w[i] = (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]).rotate_left(1); }
+        let [mut a, mut b, mut c, mut d, mut e] = state;
+        for (i, word) in w.iter().enumerate() {
+            let (f, k) = match i / 20 { 0 => ((b & c) | (!b & d), 0x5A827999u32), 1 => (b ^ c ^ d, 0x6ED9EBA1), 2 => ((b & c) | (b & d) | (c & d), 0x8F1BBCDC), _ => (b ^ c ^ d, 0xCA62C1D6) };
+            let next = a.rotate_left(5).wrapping_add(f).wrapping_add(e).wrapping_add(k).wrapping_add(*word);
+            e = d; d = c; c = b.rotate_left(30); b = a; a = next;
+        }
+        for (slot, value) in state.iter_mut().zip([a, b, c, d, e]) { *slot = slot.wrapping_add(value); }
+    }
+    state.iter().map(|word| format!("{word:08x}")).collect()
+}
+
+// The headers YouTube Music's own page sends for a signed-in listener, from the saved sign-in: its cookies for
+// music.youtube.com and the SAPISIDHASH made from one of them. They go to music.youtube.com alone and are never logged.
+fn account_headers(path: &std::path::Path, now: u64) -> Option<(String, String)> {
+    if std::fs::metadata(path).ok()?.len() > 5 * 1024 * 1024 { return None; }
+    account_headers_from(&std::fs::read_to_string(path).ok()?, now)
+}
+fn account_headers_from(text: &str, now: u64) -> Option<(String, String)> {
+    let plain = |value: &str| value.bytes().all(|b| (0x21..=0x7e).contains(&b) && b != b';' && b != b',');
+    let mut cookies: Vec<(&str, &str)> = Vec::new();
+    for line in text.lines() {
+        let line = line.strip_prefix("#HttpOnly_").unwrap_or(line);
+        if line.starts_with('#') { continue; }
+        let fields: Vec<&str> = line.split('\t').collect();
+        if fields.len() != 7 { continue; }
+        let host = fields[0].trim_start_matches('.').to_ascii_lowercase();
+        if host != "youtube.com" && host != "music.youtube.com" { continue; }
+        if fields[2] != "/" || !fields[4].parse::<u64>().is_ok_and(|expiry| expiry == 0 || expiry > now) { continue; }
+        let (name, value) = (fields[5], fields[6].trim());
+        if name.is_empty() || value.is_empty() || !plain(name) || name.contains('=') || !plain(value) { continue; }
+        cookies.retain(|(known, _)| *known != name);
+        cookies.push((name, value));
+    }
+    let secret = ["SAPISID", "__Secure-3PAPISID"].iter().find_map(|name| cookies.iter().find(|(known, _)| known == name).map(|(_, value)| *value))?;
+    let hash = sha1_hex(format!("{now} {secret} {ORIGIN}").as_bytes());
+    let cookie = cookies.iter().map(|(name, value)| format!("{name}={value}")).collect::<Vec<_>>().join("; ");
+    Some((cookie, format!("SAPISIDHASH {now}_{hash}")))
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HomeFeed { sections: Vec<Section>, signed_in: bool }
+
+fn signed_in(value: &Value) -> bool {
+    value["responseContext"]["serviceTrackingParams"].as_array().is_some_and(|services| services.iter().any(|service|
+        service["params"].as_array().is_some_and(|params| params.iter().any(|param| param["key"] == "logged_in" && param["value"] == "1"))))
+}
+
+// A page that repeats shelves already read adds nothing: only shelves not seen before are kept.
+fn add_new_shelves(sections: &mut Vec<Section>, page: Vec<Section>) -> usize {
+    let key = |section: &Section| (section.title.clone(), section.items.first().map(|item| item.id.clone()));
+    let mut seen: HashSet<_> = sections.iter().map(key).collect();
+    let before = sections.len();
+    for section in page { if seen.insert(key(&section)) { sections.push(section); } }
+    sections.len() - before
+}
+
+// YouTube Music's home: its first page and, for a signed-in listener, the pages after it.
+fn home_pages(language: &str, proxy: &str, session: Option<&std::path::Path>, more: usize) -> Result<HomeFeed, String> {
+    let body = || json!({"browseId":"FEmusic_home"});
+    let first = innertube("browse", body(), language, proxy, "", session, None)?;
+    let signed = signed_in(&first);
+    // A sign-in YouTube no longer accepts answers as a guest: that is not the listener's home.
+    if session.is_some() && !signed { return Err(CATALOG_ERROR.into()); }
+    let page = parse_feed(&first);
+    let (mut sections, mut next) = (Vec::new(), page.continuation);
+    add_new_shelves(&mut sections, page.sections);
+    for _ in 0..more {
+        let Some(token) = next.take() else { break };
+        std::thread::sleep(Duration::from_millis(120));
+        let Ok(value) = innertube("browse", body(), language, proxy, &token, session, None) else { break };
+        let page = parse_feed(&value);
+        if add_new_shelves(&mut sections, page.sections) == 0 { break; }
+        next = page.continuation;
+    }
+    Ok(HomeFeed { sections, signed_in: signed })
+}
+
+const HOME_PAGES_AFTER_FIRST: usize = 4;
+fn home_feed(language: &str, proxy: &str, session: Option<std::path::PathBuf>) -> Result<HomeFeed, String> {
+    if let Some(path) = session {
+        if let Ok(feed) = home_pages(language, proxy, Some(&path), HOME_PAGES_AFTER_FIRST) { if !feed.sections.is_empty() { return Ok(feed); } }
+    }
+    home_pages(language, proxy, None, 0)
+}
+
+/// YouTube Music's home shelves for the music home. With [account] and a saved YouTube sign-in they are the
+/// listener's own (several pages); otherwise, or when the sign-in is refused, the guest home.
+#[tauri::command]
+pub async fn music_home_feed(window: tauri::WebviewWindow, language: String, account: Option<bool>, engine: tauri::State<'_, crate::Engine>) -> Result<HomeFeed, String> {
+    if window.label() != "main" { return Err(CATALOG_ERROR.into()); }
+    let proxy = crate::stored_proxy(&engine.dir);
+    let session = if account.unwrap_or(false) { account_session() } else { None };
+    tauri::async_runtime::spawn_blocking(move || home_feed(&language, &proxy, session)).await.map_err(|_| CATALOG_ERROR.to_owned())?
 }
 
 #[tauri::command]
-pub async fn music_catalog(kind: String, value: String, language: String, filter: Option<String>, continuation: Option<String>, params: Option<String>, original_id: Option<String>, engine: tauri::State<'_, crate::Engine>) -> Result<Catalog, String> {
+pub async fn music_catalog(kind: String, value: String, language: String, filter: Option<String>, continuation: Option<String>, params: Option<String>, original_id: Option<String>, account: Option<bool>, engine: tauri::State<'_, crate::Engine>) -> Result<Catalog, String> {
     let proxy = crate::stored_proxy(&engine.dir);
-    tauri::async_runtime::spawn_blocking(move || catalog_page_for_recovery(&kind, &value, &language, &proxy, filter.as_deref().unwrap_or("all"), continuation.as_deref().unwrap_or(""), params.as_deref().unwrap_or(""),original_id.as_deref())).await.map_err(|_| CATALOG_ERROR.to_owned())?
+    // Only a mix opened from the signed-in home asks for the account: a personal mix is empty for a guest.
+    let session = if account.unwrap_or(false) && kind == "mix" { account_session() } else { None };
+    tauri::async_runtime::spawn_blocking(move || catalog_page_as(&kind, &value, &language, &proxy, filter.as_deref().unwrap_or("all"), continuation.as_deref().unwrap_or(""), params.as_deref().unwrap_or(""),original_id.as_deref(),session.as_deref())).await.map_err(|_| CATALOG_ERROR.to_owned())?
 }
 
 fn suggestion_texts(value:&Value)->Vec<String>{
@@ -417,7 +680,8 @@ struct ResolveFailure { message: String, retry: bool }
 
 // The person's own YouTube sign-in (the one Deviload saves for downloads). Music uses it only when YouTube
 // limits or refuses guest playback, so the account is not worn out by every song. It is read by the local
-// yt-dlp alone: never sent to listening rooms, the phone remote, settings backups or diagnostics.
+// yt-dlp and, for the listener's own YouTube Music home, sent to music.youtube.com itself (account_headers):
+// never to listening rooms, the phone remote, settings backups or diagnostics.
 static ACCOUNT_SESSION: OnceLock<std::path::PathBuf> = OnceLock::new();
 pub(crate) fn set_account_session(path: std::path::PathBuf) { let _ = ACCOUNT_SESSION.set(path); }
 pub(crate) fn account_session() -> Option<std::path::PathBuf> {
@@ -830,6 +1094,11 @@ pub async fn music_stream(id: String, refresh: Option<bool>, preload: Option<boo
 mod tests {
     use super::*;
     #[test]
+    fn pictures_come_only_from_youtube_music_picture_hosts() {
+        for ok in ["https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg", "https://yt3.ggpht.com/a=s576", "https://music.youtube.com/image/mixart?r=abc", "https://www.gstatic.com/youtube/media/ytm/images/recap.png", "https://www.gstatic.com/music/listening_review/SUMMER_2026_544x544.png", "https://lh3.googleusercontent.com/x=w544-h544"] { assert!(image_url(ok), "{ok}"); }
+        for bad in ["https://music.youtube.com/watch?v=abcdefghijk", "https://www.gstatic.com/other.png", "http://yt3.ggpht.com/a", "https://user@yt3.ggpht.com/a", "https://evil.test/image/x", "https://yt3.ggpht.com:444/a"] { assert!(!image_url(bad), "{bad}"); }
+    }
+    #[test]
     fn artwork_comes_only_from_primary_header_and_valid_thumbnail() {
         let image_url = "https://lh3.googleusercontent.com/album=w600-h600";
         let header = json!({"musicResponsiveHeaderRenderer":{"thumbnail":{"thumbnails":[{"url":image_url},{"url":"https://evil.test/image"}]}}});
@@ -995,6 +1264,34 @@ mod tests {
         let album = json!({"musicTwoRowItemRenderer":{"title":{"simpleText":"Album"},"subtitle":{"simpleText":"2024 • 42:00"},
             "navigationEndpoint":{"browseEndpoint":{"browseId":"MPREalbum"}}}});
         assert!(serde_json::to_value(&parse(&album, false).sections[0].items[0]).unwrap().get("duration").is_none());
+    }
+
+    #[test]
+    fn a_paired_queue_entry_is_one_song_that_carries_its_official_video() {
+        let renderer = |id: &str, title: &str, length: &str, kind: &str| json!({"playlistPanelVideoRenderer":{"videoId":id,"title":{"runs":[{"text":title}]},"longBylineText":{"runs":[{"text":"Artist"}]},"lengthText":{"runs":[{"text":length}]},
+            "navigationEndpoint":{"watchEndpoint":{"videoId":id,"watchEndpointMusicSupportedConfigs":{"watchEndpointMusicConfig":{"musicVideoType":kind}}}}}});
+        let pair = |song: Value, others: Vec<Value>| json!({"playlistPanelVideoWrapperRenderer":{"primaryRenderer":song,
+            "counterpart":others.into_iter().map(|other|json!({"counterpartRenderer":other,"segmentMap":{"segment":[]}})).collect::<Vec<_>>()}});
+        let song = || renderer("songsongson", "Song", "3:30", "MUSIC_VIDEO_TYPE_ATV");
+        let parsed = |value: Value| { let mut items = Vec::new(); collect_items(&json!({"contents":[value]}), &mut items); items };
+        // The official video of about the same length is the song's picture, and the pair is a single entry.
+        let items = parsed(pair(song(), vec![renderer("videovideov", "Song (Official Video)", "3:41", "MUSIC_VIDEO_TYPE_OMV")]));
+        assert_eq!(items.len(), 1); assert_eq!(items[0].id, "songsongson"); assert_eq!(items[0].video.as_deref(), Some("videovideov")); assert_eq!(items[0].duration, Some(210));
+        assert_eq!(serde_json::to_value(&items[0]).unwrap()["video"], "videovideov");
+        // A fan upload, a much longer cut or a shorter one is not; the song stays, without a video.
+        for other in [renderer("videovideov", "Song", "3:30", "MUSIC_VIDEO_TYPE_UGC"), renderer("videovideov", "Song (Film)", "5:10", "MUSIC_VIDEO_TYPE_OMV"),
+            renderer("videovideov", "Song (Edit)", "3:10", "MUSIC_VIDEO_TYPE_OMV"), renderer("not-an-id", "Song", "3:30", "MUSIC_VIDEO_TYPE_OMV")] {
+            let items = parsed(pair(song(), vec![other]));
+            assert_eq!(items.len(), 1); assert_eq!(items[0].video, None);
+        }
+        // The first fitting counterpart wins, and an entry that is the official video itself is its own picture.
+        let items = parsed(pair(song(), vec![renderer("fanfanfanfa", "Song", "3:30", "MUSIC_VIDEO_TYPE_UGC"), renderer("videovideov", "Song", "3:31", "MUSIC_VIDEO_TYPE_OMV")]));
+        assert_eq!(items[0].video.as_deref(), Some("videovideov"));
+        let items = parsed(pair(renderer("videovideov", "Song", "3:41", "MUSIC_VIDEO_TYPE_OMV"), vec![song()]));
+        assert_eq!(items.len(), 1); assert_eq!(items[0].video.as_deref(), Some("videovideov"));
+        // A plain entry is unchanged and names no video.
+        let items = parsed(song());
+        assert_eq!(items.len(), 1); assert_eq!(items[0].video, None); assert!(serde_json::to_value(&items[0]).unwrap().get("video").is_none());
     }
 
     #[test]
@@ -1164,6 +1461,92 @@ mod tests {
         assert_eq!(suggestion_texts(&json!(many)).len(),8);
         for status in [401,403,404,429]{assert!(!transient_catalog_status(status));}
         for status in [500,502,503,504]{assert!(transient_catalog_status(status));}
+    }
+}
+
+#[cfg(test)]
+mod feed_tests {
+    use super::*;
+    fn two_row(title: &str, nav: Value) -> Value { json!({"musicTwoRowItemRenderer":{"title":{"runs":[{"text":title}]},"subtitle":{"runs":[{"text":"Line"}]},"navigationEndpoint":nav}}) }
+    fn browse(id: &str) -> Value { json!({"browseEndpoint":{"browseId":id}}) }
+    fn header(title: &str) -> Value { json!({"musicCarouselShelfBasicHeaderRenderer":{"title":{"runs":[{"text":title}]}}}) }
+    #[test]
+    fn every_kind_of_home_shelf_is_read_with_its_own_title_and_more_page() {
+        let similar = json!({"musicCarouselShelfBasicHeaderRenderer":{"strapline":{"runs":[{"text":"SIMILAR TO"}]},"title":{"runs":[{"text":"Artist"}]},
+            "moreContentButton":{"buttonRenderer":{"navigationEndpoint":{"browseEndpoint":{"browseId":"FEmusic_new_releases_albums","params":"ggM%3D"}}}}}});
+        let page = json!({"contents":{"sectionListRenderer":{"contents":[
+            {"musicCarouselShelfRenderer":{"header":header("New releases"),"contents":[two_row("Album",browse("MPREalbum")),two_row("List",browse("VLRDCLAK5uy_list"))]}},
+            {"musicCarouselShelfRenderer":{"header":similar,"contents":[two_row("Other",browse("UCother"))]}},
+            {"musicCarouselShelfRenderer":{"header":header("Mixed for you"),"contents":[
+                two_row("My Supermix",json!({"watchPlaylistEndpoint":{"playlistId":"RDTMAK5uy_supermix01"}})),
+                two_row("Saved list",json!({"watchPlaylistEndpoint":{"playlistId":"PLsavedlist"}})),
+                two_row("Podcast",json!({"browseEndpoint":{"browseId":"MPSPshow","browseEndpointContextSupportedConfigs":{"browseEndpointContextMusicConfig":{"pageType":"MUSIC_PAGE_TYPE_PODCAST_SHOW_DETAIL_PAGE"}}}}))]}},
+            {"musicCarouselShelfRenderer":{"header":header("Quick picks"),"contents":[{"musicResponsiveListItemRenderer":{
+                "flexColumns":[{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Song","navigationEndpoint":{"watchEndpoint":{"videoId":"aaaaaaaaaaa"}}}]}}},
+                    {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Singer"}]}}}]}}]}},
+            {"musicImmersiveCarouselShelfRenderer":{"header":header("Celebrating a soundtrack"),"backgroundImage":{},"contents":[two_row("Theme",json!({"watchEndpoint":{"videoId":"bbbbbbbbbbb"}}))]}},
+            {"musicCardShelfRenderer":{"header":{"musicCardShelfHeaderBasicRenderer":{"title":{"runs":[{"text":"From your library"}]}}},
+                "title":{"runs":[{"text":"Card song","navigationEndpoint":{"watchEndpoint":{"videoId":"ccccccccccc"}}}]},"contents":[two_row("Beside",json!({"watchEndpoint":{"videoId":"ddddddddddd"}}))]}},
+            {"gridRenderer":{"header":{"gridHeaderRenderer":{"title":{"runs":[{"text":"Genres"}]}}},"items":[
+                {"musicNavigationButtonRenderer":{"buttonText":{"runs":[{"text":"Pop"}]},"clickCommand":{"browseEndpoint":{"browseId":"FEmusic_moods_and_genres_category","params":"ggMPpop"}}}},
+                {"musicNavigationButtonRenderer":{"buttonText":{"runs":[{"text":"Charts"}]},"clickCommand":{"browseEndpoint":{"browseId":"FEmusic_charts"}}}}]}},
+            {"musicTastebuilderShelfRenderer":{"primaryText":{"runs":[{"text":"Tell us"}]}}},
+            {"musicCarouselShelfRenderer":{"header":header("Empty"),"contents":[]}}
+        ]}},"continuationContents":{"x":{"nextContinuationData":{"continuation":"token"}}}});
+        let feed = parse_feed(&page);
+        let shape: Vec<(String, Vec<(String, String)>)> = feed.sections.iter().map(|section| (section.title.clone(), section.items.iter().map(|item| (item.kind.clone(), item.id.clone())).collect())).collect();
+        let pair = |kind: &str, id: &str| (kind.to_owned(), id.to_owned());
+        assert_eq!(shape, vec![
+            ("New releases".to_owned(), vec![pair("album","MPREalbum"), pair("playlist","VLRDCLAK5uy_list")]),
+            ("Artist".to_owned(), vec![pair("artist","UCother")]),
+            ("Mixed for you".to_owned(), vec![pair("mix","RDTMAK5uy_supermix01"), pair("playlist","VLPLsavedlist")]),
+            ("Quick picks".to_owned(), vec![pair("song","aaaaaaaaaaa")]),
+            ("Celebrating a soundtrack".to_owned(), vec![pair("song","bbbbbbbbbbb")]),
+            ("From your library".to_owned(), vec![pair("song","ccccccccccc"), pair("song","ddddddddddd")]),
+            ("Genres".to_owned(), vec![pair("category","ggMPpop")]),
+        ]);
+        assert_eq!(feed.sections[1].strapline.as_deref(), Some("SIMILAR TO"));
+        let more = feed.sections[1].more.as_ref().unwrap();
+        assert_eq!((more.id.as_str(), more.params.as_str()), ("FEmusic_new_releases_albums", "ggM%3D"));
+        assert!(feed.sections[0].more.is_none() && feed.sections[0].strapline.is_none());
+        assert_eq!(feed.continuation.as_deref(), Some("token"));
+        // The ordinary catalog parser is unchanged: it knows no mixes or genre buttons.
+        assert!(parse(&page, true).sections.iter().flat_map(|section| &section.items).all(|item| !matches!(item.kind.as_str(), "mix" | "category")));
+    }
+    #[test]
+    fn a_more_page_outside_the_known_ones_is_dropped_and_repeated_pages_add_nothing() {
+        for id in ["FEmusic_listen_again", "FEmusic_home", "SPunlimited", "bad id"] { assert!(feed_target(&json!({"browseId":id})).is_none(), "{id}"); }
+        assert!(feed_target(&json!({"browseId":"FEmusic_charts","params":"a\u{7}b"})).is_none());
+        for id in FEED_PAGES { assert!(feed_target(&json!({"browseId":id})).is_some() && feed_page(id)); }
+        assert!(global_chart("browse", "FEmusic_charts"));
+        assert!(!global_chart("home", "") && !global_chart("browse", "FEmusic_explore") && !global_chart("search", "FEmusic_charts"));
+        let shelf = |title: &str, id: &str| Section { title: title.into(), items: vec![Item { id: id.into(), kind: "song".into(), title: "T".into(), subtitle: String::new(), artists: vec![], image: String::new(), duration: None, video: None }], more: None, strapline: None };
+        let mut sections = vec![shelf("A", "1")];
+        assert_eq!(add_new_shelves(&mut sections, vec![shelf("A", "1"), shelf("B", "2")]), 1);
+        assert_eq!(add_new_shelves(&mut sections, vec![shelf("A", "1"), shelf("B", "2")]), 0);
+        assert_eq!(sections.len(), 2);
+    }
+    #[test]
+    fn a_home_mix_may_name_only_its_list() {
+        assert_eq!(mix_body(r#"{"playlistId":"RDTMAK5uy_supermix01"}"#).unwrap(), json!({"playlistId":"RDTMAK5uy_supermix01","isAudioOnly":true}));
+        assert_eq!(mix_body(r#"{"playlistId":"RDAMVMaaaaaaaaaaa","videoId":"aaaaaaaaaaa"}"#).unwrap()["videoId"], "aaaaaaaaaaa");
+        for bad in [r#"{"playlistId":"PLnotamixlist00"}"#, r#"{"playlistId":"RDTMAK5uy_supermix01","videoId":"short"}"#, r#"{"playlistId":"RD"}"#] { assert!(mix_body(bad).is_err(), "{bad}"); }
+    }
+    #[test]
+    fn the_signed_in_headers_carry_only_youtube_cookies_and_a_valid_hash() {
+        assert_eq!(sha1_hex(b"abc"), "a9993e364706816aba3e25717850c26c9cd0d89d");
+        assert_eq!(sha1_hex(b""), "da39a3ee5e6b4b0d3255bfef95601890afd80709");
+        assert_eq!(sha1_hex(&[b'a'; 119]).len(), 40);
+        let file = "# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t0\tSAPISID\tsecret-one\n#HttpOnly_.youtube.com\tTRUE\t/\tTRUE\t4102444800\tLOGIN_INFO\tinfo\n\
+.google.com\tTRUE\t/\tTRUE\t0\tSID\tgoogle-only\nwww.youtube.com\tFALSE\t/\tTRUE\t0\tHOSTONLY\twww\n.youtube.com\tTRUE\t/\tTRUE\t10\tOLD\texpired\n\
+.youtube.com\tTRUE\t/\tTRUE\t0\tBAD\tva;lue\n.youtube.com\tTRUE\t/other\tTRUE\t0\tPATH\televated\n";
+        let (cookie, authorization) = account_headers_from(file, 1_700_000_000).unwrap();
+        assert_eq!(cookie, "SAPISID=secret-one; LOGIN_INFO=info");
+        assert_eq!(authorization, format!("SAPISIDHASH 1700000000_{}", sha1_hex(b"1700000000 secret-one https://music.youtube.com")));
+        // No SAPISID, no signed-in request: the caller falls back to the guest home.
+        assert!(account_headers_from("# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t0\tLOGIN_INFO\tinfo\n", 1).is_none());
+        assert!(signed_in(&json!({"responseContext":{"serviceTrackingParams":[{"params":[{"key":"logged_in","value":"1"}]}]}})));
+        assert!(!signed_in(&json!({"responseContext":{"serviceTrackingParams":[{"params":[{"key":"logged_in","value":"0"}]}]}})));
     }
 }
 

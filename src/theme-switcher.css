@@ -137,3 +137,69 @@
     min-height: 42px;
   }
 }
+
+/* The theme menu at a glance: the themes as a grid of preview tiles, each a large swatch with its name under it,
+   the chosen one ringed; below them the buttons and switches, each on its own full row. */
+.quick-theme-menu:is(:popover-open, [data-open="true"]) {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  padding: 10px;
+  width: 312px;
+}
+.quick-theme-menu > :not([data-theme-choice]) {
+  grid-column: 1 / -1;
+}
+.quick-theme-menu > [data-theme-choice] {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  min-height: 0;
+  padding: 6px;
+  border-radius: 12px;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 650;
+}
+.quick-theme-menu > [data-theme-choice] .quick-theme-swatch {
+  width: 100%;
+  height: 42px;
+  border-radius: 9px;
+  transition:
+    scale 0.3s cubic-bezier(0.2, 1.3, 0.32, 1),
+    box-shadow 0.2s;
+}
+.quick-theme-menu > [data-theme-choice]:hover .quick-theme-swatch {
+  scale: 1.04;
+}
+.quick-theme-menu > [data-theme-choice] [data-theme-label] {
+  display: -webkit-box;
+  overflow: hidden;
+  min-height: 2.3em;
+  line-height: 1.15;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+.quick-theme-menu > [data-theme-choice][aria-checked="true"] {
+  background: var(--theme-selected, #ffffff14);
+}
+.quick-theme-menu > [data-theme-choice][aria-checked="true"]::after {
+  content: none;
+}
+.quick-theme-menu > [data-theme-choice][aria-checked="true"] .quick-theme-swatch {
+  box-shadow:
+    0 0 0 2px var(--theme-text, #ecf0f6),
+    0 0 14px #ffffff40;
+}
+.quick-theme-menu > .quick-theme-customize {
+  width: 100%;
+  margin: 2px 0 0;
+}
+.quick-theme-menu > .quick-theme-customize + .quick-theme-customize {
+  margin-top: 0;
+}
+.quick-theme-menu > .quick-theme-glass {
+  width: 100%;
+  margin: 4px 0 0;
+}

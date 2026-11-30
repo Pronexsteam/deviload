@@ -582,30 +582,73 @@
 }
 
 /* A new feature behind this control: a small dot until its tip has been shown once. */
+/* Something new behind a control. A small icon button gets a glowing dot that sends out ripples; a wider control
+   a capsule saying "New" (its text comes from data-news) with light running across it. */
 [data-news] {
   position: relative;
 }
 [data-news]::after {
   content: "";
   position: absolute;
-  top: 3px;
-  right: 3px;
-  width: 8px;
-  height: 8px;
+  top: 2px;
+  right: 2px;
+  z-index: 5;
+  width: 9px;
+  height: 9px;
   border-radius: 50%;
-  background: var(--player-primary, #ff4d5e);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--workspace-bg, #111) 80%, transparent);
+  background: radial-gradient(circle at 35% 30%, #fff, var(--player-primary, #ff4d5e) 62%);
   pointer-events: none;
-  animation: music-news-pulse 2.4s ease-in-out infinite;
+  animation: music-news-ripple 1.9s ease-out infinite;
 }
-@keyframes music-news-pulse {
-  50% {
-    transform: scale(1.25);
-    opacity: 0.75;
+[data-news][data-news-kind="pill"]::after {
+  content: attr(data-news);
+  top: -7px;
+  right: -6px;
+  width: auto;
+  height: auto;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background:
+    linear-gradient(110deg, transparent 0 38%, rgb(255 255 255 / 0.75) 50%, transparent 62%) 0 0 / 260% 100%,
+    var(--player-primary, #ff4d5e);
+  color: #0c0d12;
+  font:
+    800 9px/1.3 system-ui,
+    sans-serif;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  animation:
+    music-news-shine 2.8s ease-in-out infinite,
+    music-news-ripple 1.9s ease-out infinite;
+}
+@keyframes music-news-ripple {
+  0% {
+    box-shadow:
+      0 0 0 2px color-mix(in srgb, var(--workspace-bg, #111) 85%, transparent),
+      0 0 0 2px color-mix(in srgb, var(--player-primary, #ff4d5e) 70%, transparent);
+  }
+  100% {
+    box-shadow:
+      0 0 0 2px color-mix(in srgb, var(--workspace-bg, #111) 85%, transparent),
+      0 0 0 11px transparent;
+  }
+}
+@keyframes music-news-shine {
+  0% {
+    background-position:
+      120% 0,
+      0 0;
+  }
+  55%,
+  100% {
+    background-position:
+      -30% 0,
+      0 0;
   }
 }
 @media (prefers-reduced-motion: reduce) {
   [data-news]::after {
-    animation: none;
+    animation: none !important;
   }
 }

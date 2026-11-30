@@ -12,7 +12,7 @@ import { stallClock } from './stall.ts';
 import { Ranges } from './ranges.ts';
 import { continueFromReserve, mayRetryContinuation, continueDelay, type Transfer } from './reserve.ts';
 import { segmentIndex, sessionStart, SegmentPlacer, type SegmentIndex } from './segments.ts';
-import { clipFormat, clipHeights } from './clip.ts';
+import { clipFormat, clipHeights, clipHead, clipOffset, clipSlot, clipReach, linkSpeed, CLIP_OPENING } from './clip.ts';
 
 const SEEK_AHEAD = 524288, SEEK_SPACING = 300, SEEK_LIMIT = 24;
 // A SABR session that delivers nothing for this long hands the song to the reserve.
@@ -21,8 +21,10 @@ const SABR_IDLE_MS = 8000;
 // one asks YouTube once instead of twice; then SABR is tried again.
 const SABR_MISSES = 2, SABR_REST_MS = 10 * 60000;
 let sabrMisses = 0, sabrRestUntil = 0;
-// A music video is fetched about a minute ahead of what is watched, not to the end; the last two stay for a reopen.
-const CLIP_AHEAD_S = 75, CLIP_RESUME_S = 40, CLIPS_KEPT = 2;
+// A music video is fetched about a minute ahead of what is watched, not to the end; the last few stay for a reopen.
+const CLIP_AHEAD_S = 75, CLIP_RESUME_S = 40, CLIPS_KEPT = 4;
+// A video's player answer serves every stream of it opened soon after: another quality, Canvas, the mini player.
+const CLIP_INFO_MS = 10 * 60000, CLIP_INFOS = 6;
 const emit = (message: unknown) => console.log(JSON.stringify(message));
 const cache = new AudioCache('./audio');
 await cache.open();
@@ -33,9 +35,18 @@ const sessions = new Map<string, Track>();
 // Songs YouTube refused or limited in this run. Automatic recovery never retries them; a person's own
 // choice of the song does.
 const refused = new Map<string, 'restricted' | 'limited'>();
-// A song's music video plays muted beside the audio; only one is kept at a time.
-let clip: Track | undefined;
+// A song's music video plays muted beside the audio. Each place that shows one (the music video, the mini player,
+// Canvas) has its own stream, so they never stop one another; videos put aside wait in keptClips.
+const clips = new Map<string, Track>();
 const keptClips: Track[] = [];
+// The video opened ahead for the song after this one, and the opening still under way, one per place at most.
+const aheadClips = new Map<string, Track>(), aheadOpening = new Map<string, Track>();
+const speed = linkSpeed();
+// A player request for a video belongs to the one opening of it under way; with two at once neither may stop it.
+function clipSignal(id: string) {
+  const holders = [...clips.values(), ...aheadOpening.values()].filter(track => track.id === id && !track.size);
+  return holders.length === 1 ? holders[0].control.signal : undefined;
+}
 const pending = new Map<number,{resolve:(data:any)=>void;reject:(error:Error)=>void;timer:ReturnType<typeof setTimeout>}>();
 const inflight = new Map<string,Promise<Track>>();
 const resolving = new Map<string,AbortController>();
@@ -47,7 +58,7 @@ async function network(input: RequestInfo | URL, init?: RequestInit) {
   const url = new URL(input instanceof Request ? input.url : String(input));
   let selectionSignal: AbortSignal | undefined;
   if(url.pathname.endsWith('/player')){
-    try{const payload=JSON.parse(typeof init?.body==='string'?init.body:input instanceof Request?await input.clone().text():'{}');selectionSignal=openingDeadlines.get(payload.videoId)||sessions.get(payload.videoId)?.control.signal||(clip?.id===payload.videoId?clip?.control.signal:undefined);}catch{}
+    try{const payload=JSON.parse(typeof init?.body==='string'?init.body:input instanceof Request?await input.clone().text():'{}');selectionSignal=openingDeadlines.get(payload.videoId)||sessions.get(payload.videoId)?.control.signal||clipSignal(payload.videoId);}catch{}
   }
   const response = await fetch(input, { ...init, signal: AbortSignal.any([...(init?.signal?[init.signal]:[]),...(selectionSignal?[selectionSignal]:[]),AbortSignal.timeout(url.hostname.endsWith('.googlevideo.com')?60000:12000)]) });
   if (response.status === 429) { limitedUntil=Date.now()+Math.max(60,Math.min(86400,Number(response.headers.get('retry-after'))||60))*1000; await response.body?.cancel(); throw Error('429 Playback temporarily limited'); }
@@ -60,6 +71,21 @@ let fullClient:Promise<Innertube>|undefined;
 function fullSession(){
   if(!fullClient){const attempt=Innertube.create({cache:new UniversalCache(true,'./session'),fetch:network,lang:'en',location:'US',enable_session_cache:true});fullClient=attempt;attempt.catch(()=>{if(fullClient===attempt)fullClient=undefined;});}
   return fullClient;
+}
+// A music video opens through the visionOS client, whose streams need no token: any part of the file is one
+// plain range request away. YouTube answers that client only for a session it issued itself, so this one asks
+// for a real visitor (kept on disk between runs) but never for the player script.
+let clipClient:Promise<Innertube>|undefined,clipRenewedAt=0;
+const clipCache=new UniversalCache(true,'./session');
+function clipSession(){
+  if(!clipClient){const attempt=Innertube.create({cache:clipCache,fetch:network,lang:'en',location:'US',enable_session_cache:true,retrieve_player:false});clipClient=attempt;attempt.catch(()=>{if(clipClient===attempt)clipClient=undefined;});}
+  return clipClient;
+}
+// A kept visitor can go stale, and YouTube then asks that client to sign in. The next video asks for a fresh
+// visitor, at most once in ten minutes; this one falls back to the IOS client meanwhile.
+function renewClipSession(){
+  if(Date.now()-clipRenewedAt<10*60000)return;
+  clipRenewedAt=Date.now();clipClient=undefined;void clipCache.remove('innertube_session_data').catch(()=>{});
 }
 let po: Worker | undefined, poAt = 0, poPromise: Promise<void> | undefined;
 const guestIdle=idleRelease(()=>{if(tokens.size){guestIdle.arm();return;}po?.terminate();po=undefined;poPromise=undefined;poAt=0;});
@@ -90,12 +116,21 @@ class Track {
   failures=0;retryable=false;reserveOnly=false;reserve:Transfer|undefined;selectedAt=Date.now();startTimer:ReturnType<typeof setTimeout>|undefined;
   readAt=0;parked=false;choice={height:0,wanted:0,heights:[] as number[]};loudness:number|undefined;
   index:SegmentIndex|undefined;want:number|undefined;claim=0;sessionAt=0;starts=0;session:{from:number;control:AbortController}|undefined;
+  // A video only: its direct address, the piece being fetched from it, and how far ahead of the viewer it goes.
+  // idle: opened ahead of need, so only its opening is fetched until someone watches.
+  direct:{url:URL;cpn:string}|undefined;directOff=false;directMisses=0;piece:{from:number;to:number;control:AbortController}|undefined;
+  idle=false;aheadS=CLIP_AHEAD_S;resumeS=CLIP_RESUME_S;born=performance.now();opened=false;client='';
+  // Until this time a reader behind the place the video was pointed at cannot pull the download back there: a
+  // player reads a little from the start of the file before it jumps to its position.
+  aimedUntil=0;
   constructor(readonly id:string,readonly size:number,readonly itag=140,readonly video=false){}
   async read(offset:number,length:number,reader=0,gone=()=>false,seek=false) {
-    if(this.video)this.readAt=offset;
+    if(this.video){this.readAt=offset;this.idle=false;}
     if(offset<this.prefix.length)return this.prefix.slice(offset,Math.min(this.prefix.length,offset+length));
     const end=Math.min(this.size,offset+length),stalled=stallClock(65000);
     while(!this.ranges.covers(offset,end)){
+      // A video hands on what it has: the first frame needs the beginning of a stretch, not all of it.
+      if(this.video){const have=this.ranges.gap(offset,this.size)??this.size;if(have>offset)return readBytes(cache.path(this.file),offset,Math.min(have,end)-offset);}
       if(!this.started)this.continueLater(seek);
       if(this.error&&!this.revive())throw Error(this.error);if(this.control.signal.aborted||gone())throw Error('Cancelled');
       this.request(offset,reader);
@@ -114,7 +149,19 @@ class Track {
       if(missing>=reserve.from&&missing<=reserve.at()+SEEK_AHEAD)return;
       this.claim=reader;this.want=missing;this.sessionAt=Date.now();reserve.jump();return;
     }
-    const session=this.session;if(!session||session.control.signal.aborted||!this.index||reader<this.claim||this.starts>=SEEK_LIMIT)return;
+    if(this.direct&&!this.directOff){
+      // The direct download follows the newest viewer: a piece already on its way there is left to finish,
+      // anything else gives way at once.
+      const missing=this.ranges.gap(offset,this.size),piece=this.piece;
+      if(missing===undefined||reader<this.claim)return;
+      if(this.want!==undefined&&missing<this.want&&Date.now()<this.aimedUntil)return;
+      if(piece&&(missing>=piece.from&&missing<piece.to+SEEK_AHEAD||Date.now()-this.sessionAt<SEEK_SPACING))return;
+      this.claim=reader;this.want=missing;piece?.control.abort();return;
+    }
+    const session=this.session;
+    // A video waiting between sessions is told where its viewer went, so the next session starts there.
+    if(this.video&&!session&&this.index&&reader>=this.claim){this.claim=reader;this.want=offset;return;}
+    if(!session||session.control.signal.aborted||!this.index||reader<this.claim||this.starts>=SEEK_LIMIT)return;
     const head=this.ranges.gap(session.from,this.size)??this.size;
     if(offset>=session.from&&offset<=head+SEEK_AHEAD||Date.now()-this.sessionAt<SEEK_SPACING)return;
     this.claim=reader;this.want=offset;session.control.abort();
@@ -154,7 +201,14 @@ class Track {
       if(this.prefix.length)await this.place(file,0,this.prefix);
       this.index=segmentIndex(this.prefix);if(this.index?.end!==this.size)this.index=undefined;
       // After one failed SABR attempt a retry goes straight to the reserve.
-      try{if(this.reserveOnly||(!this.video&&Date.now()<sabrRestUntil))throw Error('Continuing from the reserve');await this.stream(file);}catch(error){
+      try{
+        if(this.reserveOnly||(!this.video&&Date.now()<sabrRestUntil))throw Error('Continuing from the reserve');
+        // A video comes by direct requests while its address allows them; a full session takes over only when
+        // YouTube refuses one (it does for the addresses of clients that need a token).
+        // Audio from visionOS comes the same way, so it never waits on a session that may stall.
+        if(this.direct&&!this.directOff)await this.fill(file);
+        if(!this.ranges.covers(0,this.size))await this.stream(file);
+      }catch(error){
         // The reserve is another route with its own checks, so a SABR refusal or mismatch still tries it.
         // A rate limit does not: asking YouTube again only prolongs it.
         if(this.video||this.control.signal.aborted||aborted(error)||/429|rate limit/i.test(safe(error)))throw error;
@@ -170,6 +224,33 @@ class Track {
     this.complete=true;this.prefix=new Uint8Array();
     if(this.video)return;
     await cache.commit({id:this.id,file:this.file,size:this.size,at:Date.now(),...(validLoudness(this.loudness)?{loudness:this.loudness}:{})},this.epoch);
+  }
+  // The video by plain range requests: first where the viewer is, then on from there, a piece at a time.
+  async fill(file:Deno.FsFile){
+    const {url,cpn}=this.direct!;
+    for(let from=this.next();from!==undefined;from=this.next()){
+      if(this.control.signal.aborted)throw Error('Cancelled');
+      // A video is fetched just ahead of its viewer; a song is fetched whole, as the session would.
+      if(this.video){await this.pace(from,this.aheadS);from=this.next();if(from===undefined)break;}
+      if(this.control.signal.aborted)throw Error('Cancelled');
+      const control=new AbortController(),piece={from,to:this.ranges.reach(from,Math.min(this.size,from+CLIP_OPENING)),control};
+      this.piece=piece;this.sessionAt=Date.now();
+      try{
+        await videoBytes(url,cpn,piece.from,piece.to,AbortSignal.any([this.control.signal,control.signal]),async(at,bytes)=>{
+          await this.place(file,at,bytes);
+          if(!this.opened){this.opened=true;clipStep(this,'opening','direct');}
+        });
+        this.directMisses=0;
+      }catch(error){
+        if(this.control.signal.aborted)throw Error('Cancelled');
+        // A piece given up for a viewer who moved is not a failure; a refusal ends direct requests for this video,
+        // and a broken connection is tried once more first.
+        if(!control.signal.aborted){
+          if(/429|rate limit/i.test(safe(error)))throw error;
+          if(/Video HTTP|differ|too large/.test(safe(error))||++this.directMisses>1){this.directOff=true;clipStep(this,'direct_failed');return;}
+        }
+      }finally{if(this.piece===piece)this.piece=undefined;}
+    }
   }
   async stream(file:Deno.FsFile){
     // Only uncached foreground audio needs the heavier guest session.
@@ -195,7 +276,7 @@ class Track {
     const clientInfo={clientName:Number(Constants.CLIENT_NAME_IDS[client.session.context.client.clientName as keyof typeof Constants.CLIENT_NAME_IDS]),clientVersion:client.session.context.client.clientVersion};
     for(let from=this.next();from!==undefined;from=this.next()){
       if(this.control.signal.aborted)throw Error('Cancelled');
-      if(this.video){await this.pace(from);from=this.next();if(from===undefined)break;}
+      if(this.video){await this.pace(from,this.resumeS);from=this.next();if(from===undefined)break;}
       const start=sessionStart(this.index,from);
       const exact=(list:SabrFormat[])=>list.find(f=>f.itag===this.itag&&!f.isDrc&&Number(f.contentLength)===this.size);
       const control=new AbortController(),signal=AbortSignal.any([this.control.signal,control.signal]);
@@ -225,7 +306,7 @@ class Track {
             for(const [offset,part]of placer.push(bytes)){
               // Only new audio counts as progress: while its token check is pending the server repeats the
               // opening, which must not keep a session that never gets further alive.
-              if(await this.place(file,offset,part)){fresh=added=true;quiet();if(this.video&&offset-this.readAt>this.byteRate()*CLIP_AHEAD_S){control.abort();break reading;}}
+              if(await this.place(file,offset,part)){fresh=added=true;quiet();if(this.video&&!this.opened){this.opened=true;clipStep(this,'opening','sabr');}if(this.video&&(offset-this.readAt>this.byteRate()*this.aheadS||(this.idle&&offset-this.readAt>=CLIP_OPENING))){control.abort();break reading;}}
               // Stop once this session reaches audio another session already wrote.
               else if(fresh&&this.index&&offset>=media){control.abort();break reading;}
             }
@@ -239,10 +320,12 @@ class Track {
     }
   }
   byteRate(){const seconds=(this.index?.times.at(-1)||0)/1000;return seconds>0?this.size/seconds:Infinity;}
-  // A video waits while it is far enough ahead of the viewer, or while it is put aside.
-  async pace(from:number){
-    while(!this.control.signal.aborted&&(this.parked||from-this.readAt>this.byteRate()*CLIP_RESUME_S)){
-      await new Promise(resolve=>setTimeout(resolve,200));from=this.next()??from;
+  // A video waits while it is far enough ahead of the viewer, while it is put aside, or, opened ahead of need,
+  // once its opening is here. What lies behind the viewer is not fetched either: a video opened in the middle of
+  // the song never goes back for its beginning unless someone seeks there.
+  async pace(from:number,seconds:number){
+    while(!this.control.signal.aborted&&(this.parked||(this.idle&&from-this.readAt>=CLIP_OPENING)||from-this.readAt>this.byteRate()*seconds||from+CLIP_OPENING<this.readAt)){
+      await new Promise(resolve=>setTimeout(resolve,this.parked?200:50));from=this.next()??from;
     }
   }
   async remove(){if(this.video||!cache.entries.some(e=>e.file===this.file))await Deno.remove(cache.path(this.file)).catch(()=>{});}
@@ -259,33 +342,138 @@ async function openingBytes(url:URL,cpn:string,size:number,signal:AbortSignal){
   if(prefix.length!==Math.min(size,1048576))throw Error('Incomplete opening audio');
   return prefix;
 }
+// A stretch of a video file by a plain range request; each part is handed on as it arrives.
+async function videoBytes(source:URL,cpn:string,from:number,to:number,signal:AbortSignal,take:(at:number,bytes:Uint8Array)=>unknown){
+  const url=new URL(source);url.searchParams.set('cpn',cpn);url.searchParams.set('range',`${from}-${to-1}`);
+  // A connection that delivers nothing for a while is given up, so the next attempt or route can start.
+  const quiet=new AbortController();let timer:ReturnType<typeof setTimeout>|undefined;
+  const alive=()=>{clearTimeout(timer);timer=setTimeout(()=>quiet.abort(),SABR_IDLE_MS);};
+  let at=from,began=0;
+  try{
+    alive();
+    const response=await network(url,{signal:AbortSignal.any([signal,quiet.signal])});
+    if(!response.ok){await response.body?.cancel();throw Error('Video HTTP '+response.status);}
+    began=performance.now();
+    const reader=response.body!.getReader();
+    try{while(true){const {value,done}=await reader.read();if(done)break;alive();if(at+value.length>to)throw Error('Video range too large');await take(at,value);at+=value.length;}}finally{await reader.cancel().catch(()=>{});}
+  }catch(error){if(quiet.signal.aborted&&!signal.aborted)throw Error('Video connection stalled');throw error;}finally{clearTimeout(timer);}
+  if(at!==to)throw Error('Incomplete video range');
+  speed.note(to-from,performance.now()-began);
+}
+// How long each step of opening a video took, for the host's log. Step names and times only: no video is named.
+function clipStep(track:Track,step:string,route=''){emit({event:'diagnostic',stage:'clip',step,...(route?{route}:{}),client:track.client,ms:Math.round(performance.now()-track.born)});}
+type ClipInfo={at:number;client:string;cpn:string;formats:any[];player:any;ms:{session:number;player:number}};
+const clipInfos=new Map<string,ClipInfo>();
+// The video's formats and addresses: from the visionOS client, or from the IOS client when that one is refused
+// (its addresses serve only the beginning of the file directly; the rest then comes through a full session).
+async function clipInfo(id:string,holder:Track):Promise<ClipInfo>{
+  const known=clipInfos.get(id);
+  if(known&&Date.now()-known.at<CLIP_INFO_MS)return {...known,ms:{session:0,player:0}};
+  clipInfos.delete(id);
+  const began=performance.now();let found:ClipInfo|undefined,opened=began;
+  const usable=(info:any)=>info.playability_status?.status==='OK'&&clipHeights(info.streaming_data?.adaptive_formats||[]).length>0;
+  try{
+    const session=await clipSession();opened=performance.now();
+    if(holder.control.signal.aborted)throw Error('Cancelled');
+    const info=await session.getBasicInfo(id,{client:'VISIONOS'});
+    if(usable(info))found={at:Date.now(),client:'VISIONOS',cpn:info.cpn,formats:info.streaming_data!.adaptive_formats,player:session.session.player,ms:{session:Math.round(opened-began),player:Math.round(performance.now()-opened)}};
+    else if(info.playability_status?.status==='LOGIN_REQUIRED'&&/bot/i.test(String(info.playability_status?.reason||'')))renewClipSession();
+  }catch(error){if(holder.control.signal.aborted||/429|rate limit/i.test(safe(error)))throw error;}
+  if(!found){
+    const from=performance.now(),info=await client.getBasicInfo(id,{client:'IOS'});
+    if(info.playability_status?.status!=='OK')throw Error(info.playability_status?.status||'Unplayable');
+    found={at:Date.now(),client:'IOS',cpn:info.cpn,formats:info.streaming_data?.adaptive_formats||[],player:client.session.player,ms:{session:Math.round(opened-began),player:Math.round(performance.now()-from)}};
+  }
+  clipInfos.set(id,found);
+  while(clipInfos.size>CLIP_INFOS)clipInfos.delete(clipInfos.keys().next().value!);
+  return found;
+}
+type ClipRequest={id:string;height:number;slot:string;at:number;idle:boolean;ahead:boolean;span:number};
+type ClipOpening={track:Track;reused:boolean;buffered:boolean;timing:{session:number;player:number;head:number;total:number}};
+// Openings under way, by their placeholder: a second request for the same video joins the first instead of
+// starting over (a pointer rests on the button, then presses it).
+const clipOpenings=new Map<Track,Promise<ClipOpening>>();
 function dropClip(track:Track){track.cancel();void track.remove();}
-// The current video is put aside rather than thrown away, so going back to it costs nothing.
-function stopClip(){
-  if(!clip)return;const old=clip;clip=undefined;
+// The current video of a place is put aside rather than thrown away, so going back to it costs nothing.
+function stopClip(slot:string){
+  const old=clips.get(slot);if(!old)return;clips.delete(slot);
   if(old.error||!old.size||old.control.signal.aborted){dropClip(old);return;}
-  old.parked=true;old.session?.control.abort();keptClips.unshift(old);
+  old.parked=true;old.session?.control.abort();old.piece?.control.abort();keep(old);
+}
+function keep(track:Track){
+  keptClips.unshift(track);
   while(keptClips.length>CLIPS_KEPT)dropClip(keptClips.pop()!);
 }
-async function openClip(id:string,height:number){
-  if(clip?.id===id&&clip.choice.wanted===height&&!clip.error&&!clip.control.signal.aborted)return clip;
-  stopClip();
-  const kept=keptClips.findIndex(track=>track.id===id&&track.choice.wanted===height&&!track.error);
-  if(kept>=0){const track=keptClips.splice(kept,1)[0];track.parked=false;clip=track;return track;}
-  // The video continues through a full session; it warms up while the opening fragment loads.
-  void guest()?.catch(()=>{});void fullSession().catch(()=>{});
-  const control=new AbortController(),signal=AbortSignal.any([control.signal,AbortSignal.timeout(12000)]);
-  const holder=new Track(id,0,0,true);holder.control=control;clip=holder;
-  const info=await client.getBasicInfo(id,{client:'IOS'});
-  if(info.playability_status?.status!=='OK')throw Error(info.playability_status?.status||'Unplayable');
-  const formats=info.streaming_data?.adaptive_formats||[],format=clipFormat(formats,height);
+// Points a video at the moment about to be watched. One nobody is reading yet starts its download there; a
+// reader, once there is one, moves it by itself.
+function aim(track:Track,request:ClipRequest){
+  if(!request.idle)track.idle=false;
+  const reach=clipReach(request.span,CLIP_AHEAD_S,CLIP_RESUME_S);track.aheadS=reach.ahead;track.resumeS=reach.resume;
+  const start=clipOffset(track.index,request.at),here=Math.max(start,track.prefix.length);
+  const buffered=start<track.prefix.length||track.complete||track.ranges.covers(start,Math.min(track.size,start+262144));
+  if(track.readers===0){
+    track.readAt=start;
+    if(!buffered&&track.ranges.gap(here,track.size)===here&&track.want!==here){track.want=here;track.aimedUntil=Date.now()+2500;track.piece?.control.abort();track.session?.control.abort();}
+  }
+  return buffered;
+}
+async function createClip(request:ClipRequest,holder:Track,current:()=>boolean):Promise<ClipOpening>{
+  const began=performance.now(),signal=AbortSignal.any([holder.control.signal,AbortSignal.timeout(12000)]);
+  const info=await clipInfo(request.id,holder);
+  if(!current())throw Error('Cancelled');
+  const format=clipFormat(info.formats,request.height);
   if(!format)throw Error('Unsupported video format');
-  const url=new URL(await format.decipher(client.session.player));
+  const url=new URL(await format.decipher(info.player)),size=Number(format.content_length);
   if(url.protocol!=='https:'||!url.hostname.endsWith('.googlevideo.com'))throw Error('Invalid video source');
-  const prefix=await openingBytes(url,info.cpn,Number(format.content_length),signal);
-  if(clip!==holder)throw Error('Cancelled');
-  const track=new Track(id,Number(format.content_length),format.itag,true);track.prefix=prefix;
-  track.choice={height:Number(format.height),wanted:height,heights:clipHeights(formats)};clip=track;track.start();return track;
+  // Only the head of the file is waited for: it holds the index that says where the wanted moment is. The
+  // picture itself follows through the download, so the player is already loading while it arrives.
+  const length=clipHead(format,size),head=new Uint8Array(length),from=performance.now();
+  await videoBytes(url,info.cpn,0,length,signal,(at,bytes)=>head.set(bytes,at));
+  if(!current())throw Error('Cancelled');
+  const track=new Track(request.id,size,format.itag,true);track.prefix=head;track.direct={url,cpn:info.cpn};track.client=info.client;track.born=began;
+  track.choice={height:Number(format.height),wanted:request.height,heights:clipHeights(info.formats)};
+  track.index=segmentIndex(head);if(track.index?.end!==size)track.index=undefined;
+  track.idle=request.idle;aim(track,request);
+  // Without direct addresses for the whole file the rest needs a full session; it warms up meanwhile.
+  if(info.client!=='VISIONOS'){void guest()?.catch(()=>{});void fullSession().catch(()=>{});}
+  track.start();
+  return {track,reused:false,buffered:false,timing:{...info.ms,head:Math.round(performance.now()-from),total:Math.round(performance.now()-began)}};
+}
+async function openClip(request:ClipRequest):Promise<ClipOpening|undefined>{
+  const fits=(track:Track|undefined)=>!!track&&track.id===request.id&&track.choice.wanted===request.height&&!!track.size&&!track.error&&!track.control.signal.aborted;
+  const reuse=(track:Track):ClipOpening=>({track,reused:true,buffered:aim(track,request),timing:{session:0,player:0,head:0,total:0}});
+  if(request.ahead){
+    // The song after this one: its video is opened beside the current one, never in its place, and only its
+    // opening is fetched. A newer choice of next song replaces an older one nobody watched.
+    if([...clips.values(),...keptClips].some(fits))return undefined;
+    aheadOpening.get(request.slot)?.control.abort();
+    const old=aheadClips.get(request.slot),at=old?keptClips.indexOf(old):-1;
+    if(at>=0&&old!.idle){keptClips.splice(at,1);dropClip(old!);}
+    aheadClips.delete(request.slot);
+    const holder=new Track(request.id,0,0,true);aheadOpening.set(request.slot,holder);
+    try{
+      const opening=await createClip({...request,idle:true},holder,()=>aheadOpening.get(request.slot)===holder&&!holder.control.signal.aborted);
+      aheadClips.set(request.slot,opening.track);keep(opening.track);return opening;
+    }finally{if(aheadOpening.get(request.slot)===holder)aheadOpening.delete(request.slot);}
+  }
+  const live=clips.get(request.slot);
+  if(fits(live))return reuse(live!);
+  const pending=live&&!live.size&&live.id===request.id&&live.choice.wanted===request.height?clipOpenings.get(live):undefined;
+  if(pending){
+    const opening=await pending;
+    if(clips.get(request.slot)!==opening.track)throw Error('Cancelled');
+    return {...opening,buffered:aim(opening.track,request)};
+  }
+  stopClip(request.slot);
+  const kept=keptClips.findIndex(fits);
+  if(kept>=0){const track=keptClips.splice(kept,1)[0];track.parked=false;clips.set(request.slot,track);return reuse(track);}
+  const holder=new Track(request.id,0,0,true);holder.choice.wanted=request.height;clips.set(request.slot,holder);
+  const job=createClip(request,holder,()=>clips.get(request.slot)===holder).then(opening=>{
+    if(clips.get(request.slot)!==holder){dropClip(opening.track);throw Error('Cancelled');}
+    clips.set(request.slot,opening.track);return opening;
+  });
+  clipOpenings.set(holder,job);
+  try{return await job;}finally{clipOpenings.delete(holder);}
 }
 async function getTrack(id:string,preload:boolean,refresh:boolean,generation:number):Promise<Track>{
   let track=sessions.get(id);
@@ -303,16 +491,28 @@ async function getTrack(id:string,preload:boolean,refresh:boolean,generation:num
     if(cached){track=new Track(id,cached.size);track.file=cached.file;track.ranges.add(0,cached.size);track.complete=true;track.loudness=cached.loudness;}
     else{
       if(preload&&[...sessions.values()].some(t=>!t.complete&&t.id!==selected&&t.id!==id&&!t.control.signal.aborted))throw Error('Preload busy');
-      const info=await client.getBasicInfo(id,{client:'IOS'});
+      // The visionOS client first: its addresses serve the whole file by plain range requests, also for the label
+      // videos whose IOS addresses stop after two megabytes and whose full session then stalls (songs stuck on
+      // "Buffering audio", then skipped). IOS stays the fallback when visionOS refuses.
+      let info:any,player=client.session.player,direct=false;
+      try{
+        const session=await clipSession();
+        if(control.signal.aborted)throw Error('Cancelled');
+        const vision=await session.getBasicInfo(id,{client:'VISIONOS'});
+        if(vision.playability_status?.status==='OK'&&vision.streaming_data?.adaptive_formats?.some((f:any)=>f.itag===140&&!f.is_drc)){info=vision;player=session.session.player;direct=true;}
+        else if(vision.playability_status?.status==='LOGIN_REQUIRED'&&/bot/i.test(String(vision.playability_status?.reason||'')))renewClipSession();
+      }catch(error){if(control.signal.aborted||/429|rate limit/i.test(safe(error)))throw error;}
+      if(!info)info=await client.getBasicInfo(id,{client:'IOS'});
       if(info.playability_status?.status!=='OK')throw Error(info.playability_status?.status||'Unplayable');
-      const format=info.streaming_data?.adaptive_formats.find(f=>f.itag===140&&!f.is_drc);
+      const format=info.streaming_data?.adaptive_formats.find((f:any)=>f.itag===140&&!f.is_drc);
       const size=Number(format?.content_length);if(!format||!Number.isSafeInteger(size)||size<=0||size>TRACK_LIMIT)throw Error('Unsupported audio format');
       if(control.signal.aborted)throw Error('Cancelled');
       const reserved=size+[...sessions.values()].filter(t=>!t.complete&&!t.control.signal.aborted).reduce((n,t)=>n+t.size,0);
       await cache.makeSpace(reserved,protectedFiles());
-      const url=new URL(await format.decipher(client.session.player));
+      const url=new URL(await format.decipher(player));
       if(url.protocol!=='https:'||!url.hostname.endsWith('.googlevideo.com'))throw Error('Invalid audio source');
       track=new Track(id,size);const loudness=Number(format.loudness_db);if(validLoudness(loudness))track.loudness=loudness;track.prefix=await openingBytes(url,info.cpn,size,openingSignal);
+      if(direct){track.direct={url,cpn:info.cpn};track.client='VISIONOS';}
     }
     if(control.signal.aborted||(generation!==selection&&selected!==id))throw Error('Cancelled');
     sessions.get(id)?.cancel();sessions.set(id,track!);
@@ -335,7 +535,7 @@ const server=Deno.serve({hostname:'127.0.0.1',port:0,onListen:()=>{}},request=>{
   const url=new URL(request.url);
   if(url.hostname!=='127.0.0.1'||url.port!==String(server.addr.port))return new Response(null,{status:403});
   if(!['GET','HEAD'].includes(request.method))return new Response(null,{status:405});
-  const track=[...sessions.values(),...(clip?[clip]:[])].find(t=>'/'+t.token===url.pathname);
+  const track=[...sessions.values(),...clips.values()].find(t=>'/'+t.token===url.pathname);
   if(!track)return new Response(null,{status:404});
   let start:number,end:number;try{[start,end]=byteRange(request.headers.get('range'),track.size);}catch{return new Response(null,{status:416,headers:{'Content-Range':`bytes */${track.size}`}});}
   const headers:HeadersInit={'Content-Type':track.video?'video/mp4':'audio/mp4','Content-Length':String(end-start+1),'Accept-Ranges':'bytes','Cache-Control':'no-store','Access-Control-Allow-Origin':'*'};
@@ -373,11 +573,16 @@ async function command(cmd:any){
       emit({key:cmd.key,data:{bytes:cache.entries.reduce((n,e)=>n+e.size,0),limit:cache.limit}});return;
     }
     if(cmd.action==='clip'){
-      // No video: stop the current one, or only warm the session up for a music video soon.
-      if(!cmd.id){if(cmd.warm){void guest()?.catch(()=>{});void fullSession().catch(()=>{});}else stopClip();emit({key:cmd.key,data:null});return;}
+      const slot=clipSlot(cmd.slot);
+      // No video: stop the one this place shows, or only get the session ready for a music video soon.
+      if(!cmd.id){if(cmd.warm)void clipSession().catch(()=>{});else stopClip(slot);emit({key:cmd.key,data:null});return;}
       if(!validId(cmd.id))throw Error('Invalid music request');
-      const track=await openClip(cmd.id,Math.max(144,Math.min(2160,Number(cmd.height)||720)));
-      emit({key:cmd.key,data:{url:`http://127.0.0.1:${server.addr.port}/${track.token}`,height:track.choice.height,heights:track.choice.heights}});return;
+      // at: the second of the song about to be shown. warm: opened ahead of need, so only the opening is fetched.
+      // ahead: for the song after this one. span: how many seconds are ever shown (a short loop).
+      const opening=await openClip({id:cmd.id,height:Math.max(144,Math.min(2160,Number(cmd.height)||720)),slot,at:Math.max(0,Math.min(86400,Number(cmd.at)||0)),idle:!!cmd.warm,ahead:!!cmd.ahead,span:Number(cmd.span)||0});
+      if(!opening){emit({key:cmd.key,data:null});return;}
+      const {track}=opening;
+      emit({key:cmd.key,data:{url:`http://127.0.0.1:${server.addr.port}/${track.token}`,height:track.choice.height,heights:track.choice.heights,client:track.client,reused:opening.reused,buffered:opening.buffered,speed:speed.value,timing:opening.timing}});return;
     }
     if(cmd.action!=='play'||!validId(cmd.id))throw Error('Invalid music request');
     if(Number(cmd.generation)<foregroundGeneration)throw Error('Cancelled');
@@ -399,4 +604,4 @@ for await(const chunk of Deno.stdin.readable.pipeThrough(new TextDecoderStream()
   buffer+=chunk;if(buffer.length>65536)break;
   let index;while((index=buffer.indexOf('\n'))>=0){const line=buffer.slice(0,index);buffer=buffer.slice(index+1);try{void command(JSON.parse(line));}catch{}}
 }
-stopped=true;guestIdle.hold();for(const track of sessions.values())track.cancel();stopClip();for(const track of keptClips)track.cancel();po?.terminate();await server.shutdown();
+stopped=true;guestIdle.hold();for(const track of sessions.values())track.cancel();for(const slot of [...clips.keys()])stopClip(slot);for(const track of keptClips)track.cancel();po?.terminate();await server.shutdown();

@@ -523,13 +523,31 @@ export function createLyricCard({ invoke, button, lyrics, getSong, getAudio = ()
   });
   return {
     open,
+    // The card was easy to miss behind a bare picture icon: the button says "Story", and the first time lyrics
+    // with lines show up a one-time hint tells that a right click on a line starts the card from it.
     button: (() => {
       const node = button(t("Share a line"), "image", () => open());
       node.classList.add("music-lyric-card-open");
+      const label = document.createElement("span");
+      label.className = "music-lyric-card-label";
+      label.textContent = t("Story");
+      node.append(label);
       onLanguageChange(() => {
         node.title = node.ariaLabel = t("Share a line");
+        label.textContent = t("Story");
       });
       return node;
     })(),
+    /** Says once, ever, that a lyric line can be shared; true when it did. */
+    hint(notify, storage = globalThis.localStorage) {
+      try {
+        if (storage?.getItem("deviload-lyric-story-hint")) return false;
+        storage?.setItem("deviload-lyric-story-hint", "1");
+      } catch {
+        return false;
+      }
+      notify(t("Right-click a line of the lyrics to make a story card from it."));
+      return true;
+    },
   };
 }

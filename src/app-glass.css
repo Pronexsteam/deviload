@@ -245,6 +245,16 @@
   :is(#open-youtube-view, #notice-button, #music-settings-top, #open-folder, #phone-open):hover {
   background-color: color-mix(in srgb, var(--glass-ink) 10%, transparent);
 }
+/* Where the top bar is wide enough, the YouTube button also says "Sign in" or the account name, so it is a
+   capsule as wide as its words rather than a circle the words spill out of. */
+@media (min-width: 1401px) {
+  :root[data-theme] body .topbar-actions #open-youtube-view {
+    width: auto;
+    padding: 0 15px 0 13px;
+    gap: 8px;
+    border-radius: 999px;
+  }
+}
 :root[data-theme] body .topbar-actions #open-folder .icon {
   margin: 0 !important;
 }

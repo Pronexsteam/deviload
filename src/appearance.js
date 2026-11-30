@@ -102,6 +102,17 @@ export function applyTheme(
   }
   if (motionChanged) root.dataset.motion = "reduced";
   const select = document.getElementById("appearance-theme");
+  // "Your own" lives in the theme menu; Settings gains it when it is the theme, instead of showing a blank box.
+  if (
+    select?.options &&
+    typeof document.createElement === "function" &&
+    !Array.from(select.options).some(option => option.value === theme)
+  ) {
+    const option = document.createElement("option");
+    option.value = theme;
+    option.textContent = t(themeLabels[theme] || theme);
+    select.append(option);
+  }
   if (select) select.value = theme;
   for (const item of document.querySelectorAll?.("[data-theme-choice]") || []) {
     const selected = item.dataset.themeChoice === theme;

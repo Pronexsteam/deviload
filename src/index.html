@@ -17,7 +17,7 @@
   <link rel="stylesheet" href="music-connect.css">
   <link rel="stylesheet" href="music-glass.css">
   <link rel="stylesheet" href="app-mode.css">
-  <link rel="stylesheet" href="ui-motion.css"><link rel="stylesheet" href="library-files.css"><link rel="stylesheet" href="music-wrapped.css"><link rel="stylesheet" href="app-glass.css"><script type="module" src="native-menu-guard.js"></script></head>
+  <link rel="stylesheet" href="ui-motion.css"><link rel="stylesheet" href="library-files.css"><link rel="stylesheet" href="music-wrapped.css"><link rel="stylesheet" href="app-glass.css"><link rel="stylesheet" href="music-smart-shuffle.css"><link rel="stylesheet" href="music-shelf-views.css"><link rel="stylesheet" href="liquid-lens.css"><link rel="stylesheet" href="music-ui-polish.css"><link rel="stylesheet" href="app-ui-polish.css"><script type="module" src="native-menu-guard.js"></script></head>
 <body>
 <div id="reaction-overlay" class="reaction-overlay" role="status" aria-live="polite" hidden><div class="reaction-burst" aria-hidden="true"></div><strong id="reaction-title"></strong><span id="reaction-detail"></span></div>
 <div class="window-drag-strip" aria-hidden="true"></div>
@@ -68,6 +68,7 @@
   <div class="music-preferences-head"><h2 id="music-preferences-title">Music settings</h2><button id="music-settings-close" type="button" class="music-icon-button" aria-label="Close" autofocus><span class="icon" data-icon="x-circle" aria-hidden="true"></span></button></div>
   <div class="music-catalog-context"><label><input id="music-public-discovery" type="checkbox" checked>Discover more music with ListenBrainz</label><p>No account needed. Artist and genre queries go to ListenBrainz and MusicBrainz; your listening history stays on this device. Disabled in private sessions.</p></div>
   <div class="music-catalog-context"><label><input id="music-hide-ai" type="checkbox">Hide AI-made artists</label><p id="music-hide-ai-note"></p></div>
+  <div class="music-catalog-context"><label><input id="music-smart-shuffle" type="checkbox" checked>Smart shuffle</label><p>The shuffle button gets a third step that mixes songs in the spirit of the playlist into it, plays songs you heard lately or often skip less often, and with DJ mix follows the tempo.</p></div>
   <div class="music-catalog-context"><label><input id="music-discord-presence" type="checkbox">Show music in Discord</label><p id="music-discord-notice"></p></div>
   <div class="music-catalog-context"><label><input id="music-private-session" type="checkbox">Do not learn from this session</label><p>Listening in this session will not affect history, recommendations or weekly statistics. Likes you add are still saved.</p><button id="music-choose-artists" class="outline small" type="button">Choose favorite artists</button></div>
   <p class="music-session-note"><strong>On this device</strong><span>Your likes, history and music preferences are saved on this computer. No account needed. Use export and import to move them to another device.</span></p>

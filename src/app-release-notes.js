@@ -79,6 +79,37 @@ export function wireReleaseNotes(workspace) {
     // Every release with its notes, newest first.
     const releases = [
       {
+        version: "2.19.0",
+        changes: [
+          t(
+            "Real liquid glass: the player, menus and dialogs bend what passes beneath them. A switch in the Themes menu turns it off.",
+          ),
+          t(
+            "Smart shuffle: songs in the spirit of the playlist join it, songs you played lately come up less, and with DJ mix the order follows the tempo.",
+          ),
+          t(
+            "More shelves on the home: listen again, forgotten favourites, mixes of your artists, top hits, a genre of the day and new releases from the artists you play, as a row or a grid.",
+          ),
+          t(
+            "Clips open where the song is and load much faster, in the full player and the mini player alike.",
+          ),
+          t(
+            "Any window closes with a click outside it, and a double click on the title bar maximizes the window.",
+          ),
+        ],
+        fixes: [
+          t(
+            'Songs no longer stop at "Buffering audio" and get skipped: the sound loads another way, with the old ways kept as a fallback.',
+          ),
+          t(
+            "When YouTube limits playback, the player tries again by itself after 15 seconds, 45 seconds and 2 minutes.",
+          ),
+          t(
+            "The home scrolls smoothly again, the YouTube sign-in button keeps its shape on wide windows, and the lyric story card is easy to find.",
+          ),
+        ],
+      },
+      {
         version: "2.18.0",
         changes: [
           t("DJ mix: the next song comes in on the beat at the same tempo and takes over the bass."),

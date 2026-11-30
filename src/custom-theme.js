@@ -126,7 +126,7 @@ export function wireCustomTheme({
     $("[data-reset]").textContent = t("Reset");
     $("[data-done]").textContent = t("Done");
     $("[data-accent]").setAttribute("aria-label", t("Accent colour"));
-    customize.textContent = t("Customize…");
+    customize.textContent = t("Customize your theme");
   }
   function sync() {
     for (const name of ["blur", "dim", "panels", "ambient"]) {

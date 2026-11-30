@@ -441,7 +441,8 @@
   }
   :root[data-theme] body.music-page .music-queue-panel {
     bottom: calc(var(--dock-height) + var(--dock-gap) * 2);
-    max-height: calc(100dvh - 140px);
+    /* It stops below the top bar instead of covering it and reaching the window's close button. */
+    max-height: calc(100dvh - var(--dock-height) - var(--dock-gap) * 2 - 96px);
   }
 }
 @media (min-width: 1180px) {
@@ -618,13 +619,13 @@
   display: none;
 }
 @container music-content (min-width:760px) {
-  #devil-music[data-view="search"] #music-shelves:has(> .music-best-result) {
+  #devil-music[data-view="search"] #music-shelves.has-best-result {
     display: grid;
     grid-template-columns: minmax(220px, 300px) minmax(0, 1fr);
     column-gap: 28px;
     align-items: start;
   }
-  #devil-music[data-view="search"] #music-shelves:has(> .music-best-result) > * {
+  #devil-music[data-view="search"] #music-shelves.has-best-result > * {
     grid-column: 2;
   }
   :root[data-theme] body #devil-music[data-view="search"] #music-shelves > .music-best-result {
@@ -724,6 +725,8 @@
   display: none;
 }
 :is(.music-settings-dialog, .music-library-dialog, .music-import-dialog)::-webkit-scrollbar-track {
+  /* Kept clear of the rounded corners. */
+  margin-block: 18px;
   background: transparent;
 }
 :is(.music-settings-dialog, .music-library-dialog, .music-import-dialog)::-webkit-scrollbar-thumb {

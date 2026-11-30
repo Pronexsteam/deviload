@@ -256,7 +256,13 @@ export function createNowPlaying({
       clipView.setState(state);
     },
   });
-  const canvasSources = createCanvasSources({ invoke, convertFileSrc, findClip: item => clip.find(item) });
+  const canvasSources = createCanvasSources({
+    invoke,
+    convertFileSrc,
+    findClip: item => clip.find(item),
+    // The private session switch of the music settings.
+    isPrivate: () => !!document.getElementById("music-private-session")?.checked,
+  });
   applyCanvasLook(readCanvasLook());
   const canvas = createMusicCanvas({
     host: canvasLayer,
@@ -293,6 +299,8 @@ export function createNowPlaying({
     clearTimeout(upcomingTimer);
     upcomingTimer = setTimeout(() => {
       if (upcoming && (canvas.enabled || liveTheme())) canvasSources.prepare(upcoming);
+      // While a music video is being watched, the next song's is opened beside it.
+      if (upcoming) clip.prepareNext(upcoming);
     }, 3000);
   }
   const pageCanvas = createMusicCanvas({

@@ -117,15 +117,24 @@ export function createMusicLibrarySidebar({
     chart = el("div", "music-sidebar-stats-chart");
   chart.setAttribute("aria-hidden", "true");
   stats.append(statsLabel, statsValue, statsNote, chart, statsDetail);
+  // The stats refresh while a song plays: text is written only when it changes, and the chart is rebuilt only
+  // when its days do, so a playing song does not keep replacing nodes in the page.
+  const write = (node, text) => {
+    if (node.textContent !== text) node.textContent = text;
+  };
+  let chartKey = "";
   function refreshStats() {
     if (!summary || destroyed) return;
     const value = summary();
-    statsLabel.textContent = t("Your last 7 days");
-    statsValue.textContent = t("{minutes} min", { minutes: value.totalMinutes });
+    write(statsLabel, t("Your last 7 days"));
+    write(statsValue, t("{minutes} min", { minutes: value.totalMinutes }));
     stats.hidden = !value.totalMinutes;
-    statsDetail.textContent = value.totalSeconds
-      ? t("{plays} listens · On this device", { plays: value.totalQualifiedPlays })
-      : t("Your next song starts the story.");
+    write(
+      statsDetail,
+      value.totalSeconds
+        ? t("{plays} listens · On this device", { plays: value.totalQualifiedPlays })
+        : t("Your next song starts the story."),
+    );
     stats.setAttribute("aria-label", t("Your last 7 days"));
     stats.title =
       statsDetail.textContent +
@@ -133,9 +142,16 @@ export function createMusicLibrarySidebar({
       t("Only listening on this device is counted. Private sessions are excluded.");
     const days = value.days || [],
       maximum = Math.max(1, ...days.map(day => day.seconds));
-    statsNote.textContent = value.topArtist
-      ? t("Mostly {artist}", { artist: value.topArtist })
-      : t("{plays} listens", { plays: value.totalQualifiedPlays });
+    write(
+      statsNote,
+      value.topArtist
+        ? t("Mostly {artist}", { artist: value.topArtist })
+        : t("{plays} listens", { plays: value.totalQualifiedPlays }),
+    );
+    // Bars move by whole minutes: a few seconds more do not redraw the chart.
+    const key = [locale(), ...days.map(day => `${day.date}:${Math.round(day.seconds / 60)}`)].join();
+    if (key === chartKey) return;
+    chartKey = key;
     const letter = new Intl.DateTimeFormat(locale(), { weekday: "narrow" }),
       dateLabel = new Intl.DateTimeFormat(locale(), { weekday: "short", day: "numeric", month: "short" });
     chart.replaceChildren(

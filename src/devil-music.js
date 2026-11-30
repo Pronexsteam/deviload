@@ -43,6 +43,12 @@ import { createNewReleases } from "./music-new-releases.js";
 import { wireMusicControlApi } from "./music-control-api.js";
 import { wireMusicRecognize } from "./music-recognize.js";
 import { createMusicCast, isCasting } from "./music-cast.js";
+import { createLiquidLens } from "./liquid-lens.js";
+import { createSmartShuffle } from "./music-smart-shuffle.js";
+import { personalShelves } from "./music-home-shelves.js";
+import { createHomeCatalog, topArtists } from "./music-home-catalog.js";
+import { createShelfViews } from "./music-shelf-views.js";
+import { repeatWeight, tempoWeight, SMART } from "./music-smart-shuffle-model.js";
 import { wireScrobbling } from "./music-scrobble.js";
 import { wireGlassOrb, wireGlassButtons } from "./music-glass.js";
 import { wireResultKeys } from "./music-results-keys.js";
@@ -263,6 +269,42 @@ export function createMusic({ invoke, onDownload, storage }) {
   saved.collections ??= [];
   saved.interestMixes ??= [];
   saved.sourceBindings ??= [];
+  // The catalog shelves under the listener's own (music-home-catalog.js): YouTube Music's home and public pages.
+  // They are shown only: never ranked, never candidates for "For you", never part of the listening history.
+  const homeCatalog = createHomeCatalog({
+    invoke,
+    loadArtist: loadArtistCatalog,
+    t,
+    storage,
+    allowed: () => navigator.onLine !== false && !navigator.connection?.saveData,
+    onUpdate: () => {
+      if (view !== "home" || lastQuery.kind !== "home") return;
+      const next = homeCatalogShelves(),
+        shown = sections.filter(section => section.catalog),
+        mark = list => list.map(section => `${section.title}:${section.items.length}`).join("|");
+      if (mark(next) === mark(shown)) return;
+      // The new shelves go under everything already on the page, which stays where the listener left it.
+      const pane = $("devil-music").querySelector(".music-main-content"),
+        top = pane?.scrollTop || 0;
+      sections = [...sections.filter(section => !section.catalog), ...next];
+      render();
+      if (pane && top) pane.scrollTop = top;
+    },
+  });
+  // A private session never asks for the signed-in home: it gets the guest shelves.
+  const homeCatalogRequest = () => ({
+    language: language(),
+    account: !privateSession,
+    artists: privateSession ? [] : topArtists(taste.entries, saved.collections),
+  });
+  const homeCatalogShelves = () => homeCatalog.shelves(homeCatalogRequest());
+  // Cheap to call on every visit: it fetches only when the kept shelves are old (and never while offline).
+  const refreshHomeCatalog = (force = false) => homeCatalog.refresh({ ...homeCatalogRequest(), force });
+  // Signing in to or out of YouTube changes whose home this is.
+  window.__TAURI__?.event?.listen?.("youtube-session", () => {
+    homeCatalog.clear();
+    if (view === "home" && lastQuery.kind === "home") refreshHomeCatalog();
+  });
   const resolveRecordingSource = createRecordingSourceResolver();
   const weekly = createWeeklyStats(storage);
   // Set once Devil Wrapped is ready; adds the banner of a finished week or month to the home.
@@ -276,6 +318,11 @@ export function createMusic({ invoke, onDownload, storage }) {
       Math.random,
       item => resolveRecordingSource(item, saved.sourceBindings)?.id || item.id,
     );
+  // Smart shuffle (music-smart-shuffle.js): the third step of the shuffle button.
+  const smartShuffle = createSmartShuffle({ storage });
+  // Each home shelf can be a row, a grid, a fan, a carousel or a vinyl showcase (music-shelf-views.js).
+  const shelfViews = createShelfViews({ storage, t });
+  let smartLoading = null;
   decks.setVolume(saved.volume);
   const clock = listeningClock(),
     radioCache = new Map();
@@ -299,7 +346,8 @@ export function createMusic({ invoke, onDownload, storage }) {
     loaded = false,
     loading = false,
     repeat = restored.repeat,
-    shuffle = restored.shuffle;
+    shuffle = restored.shuffle,
+    smart = restored.smart === true && smartShuffle.enabled;
   let lastQuery = { kind: "home", value: "" },
     homeCache = null,
     activeMood = "",
@@ -344,6 +392,19 @@ export function createMusic({ invoke, onDownload, storage }) {
     describe: reason => t("Would not play last time: {reason}", { reason: t(reason) }),
   });
   wireAiArtists({ invoke, storage });
+  // The Settings switch for smart shuffle: off, the shuffle button goes back to on and off.
+  const smartSwitch = $("music-smart-shuffle");
+  if (smartSwitch) {
+    smartSwitch.checked = smartShuffle.enabled;
+    smartSwitch.addEventListener("change", () => {
+      smartShuffle.setEnabled(smartSwitch.checked);
+      if (!smartSwitch.checked && smart) {
+        smart = false;
+        dropSmartPicks();
+        syncQueue();
+      }
+    });
+  }
   const publicDiscovery = createMusicDiscovery({ invoke });
   let publicGeneration = 0;
   const recommendationNodes = new Map(),
@@ -562,7 +623,33 @@ export function createMusic({ invoke, onDownload, storage }) {
     () => locatePlaying(),
     "music-icon-button music-locate",
   );
-  identity.append(artwork, info, like, locate);
+  // A smart shuffle recommendation playing says so beside the artist; + keeps it (in the playlist it joined, or in
+  // liked songs) and − turns it down and moves on. They stand where the like button is, as in Spotify.
+  const smartBadge = el("span", "music-smart-badge"),
+    smartBadgeLabel = el("span", "", t("Recommended"));
+  smartBadge.append(icon("sparkle"), smartBadgeLabel);
+  smartBadge.hidden = true;
+  artistLine.prepend(smartBadge);
+  const smartKeep = button(
+      t("Keep this song"),
+      "plus",
+      () => keepSmartPick(),
+      "music-icon-button music-smart-keep",
+    ),
+    smartDrop = button(
+      t("Not for this playlist"),
+      "minus",
+      () => dropSmartPick(),
+      "music-icon-button music-smart-drop",
+    );
+  smartKeep.hidden = smartDrop.hidden = true;
+  onLanguageChange(() => {
+    smartBadgeLabel.textContent = t("Recommended");
+    smartBadge.title = t("Smart shuffle added this song in the spirit of the playlist.");
+    smartKeep.title = smartKeep.ariaLabel = t("Keep this song");
+    smartDrop.title = smartDrop.ariaLabel = t("Not for this playlist");
+  });
+  identity.append(artwork, info, like, smartKeep, smartDrop, locate);
   const transport = el("div", "music-transport"),
     controls = el("div", "music-transport-buttons");
   const shuffleButton = button(t("Shuffle"), "shuffle", toggleShuffle);
@@ -683,6 +770,30 @@ export function createMusic({ invoke, onDownload, storage }) {
   extras.append(queueButton, downloadButton, volumeMark, volume);
   dock.append(identity, transport, extras);
   document.body.append(dock);
+  // Real glass where the page passes underneath: the player bar, and the menus, tips and notices that
+  // float over the music.
+  const lens = createLiquidLens();
+  lens.attach(dock);
+  // The library column beside the music is the same clear glass as the player, its buttons panes within it.
+  // Only a plain backdrop lies behind it, so it is not bent: that would cost frames and show nothing.
+  lens.watch(".music-library-sidebar", {
+    kind: "block",
+    refract: false,
+    frost: 2,
+    tint: "rgb(14 15 20 / 0.12)",
+  });
+  const glassMenu = { bezel: 18, strength: 70, frost: 7, tint: "rgb(16 17 22 / 0.5)" };
+  lens.watch(".music-context-menu", glassMenu);
+  lens.watch(".music-search-suggestions", glassMenu);
+  // The queue slides in over the page: bending it would cost every frame of the slide, so it is frosted glass.
+  lens.watch(".music-queue-panel", { refract: false, blur: 18, tint: "rgb(14 15 20 / 0.5)" });
+  lens.watch(".ui-tip", { bezel: 8, strength: 28, frost: 4, tint: "rgb(16 17 22 / 0.55)" });
+  lens.watch(".toast, .music-feedback-toast, .music-volume-bubble", {
+    bezel: 12,
+    strength: 44,
+    frost: 5,
+    tint: "rgb(16 17 22 / 0.55)",
+  });
   const queuePanel = el("section", "music-queue-panel");
   queuePanel.id = "music-play-queue";
   queuePanel.hidden = true;
@@ -819,7 +930,14 @@ export function createMusic({ invoke, onDownload, storage }) {
     invoke,
     canSkip: () => !musicRoom?.isGuest(),
   });
-  djMix = createDjMix({ invoke, sound });
+  djMix = createDjMix({ invoke, sound, storage });
+  // Shuffle draws a song heard lately or usually skipped less readily; with smart shuffle and DJ mix on, one near
+  // the current tempo more readily, so the playlist plays like a set (music-smart-shuffle-model.js).
+  order.weights(
+    item =>
+      repeatWeight(taste.entries?.[item.id]) *
+      (smart && sound.dj ? tempoWeight(djMix.tempoOf(current?.id), djMix.tempoOf(item.id)) : 1),
+  );
   const orb = wireGlassOrb(dock.querySelector(".music-play-button"));
   wireGlassButtons();
   const ambient = createMusicAmbient({
@@ -914,8 +1032,33 @@ export function createMusic({ invoke, onDownload, storage }) {
     getAudio: () => audio,
   });
   lyrics.addTool(lyricCard.button);
+  // The first time the full player shows lines of lyrics, a one-time note tells that a line can be shared.
+  let storyHinted = false;
+  new MutationObserver(() => {
+    if (storyHinted || !document.body.classList.contains("music-stage-open")) return;
+    setTimeout(() => {
+      if (storyHinted || !document.body.classList.contains("music-stage-open")) return;
+      if (!document.querySelector(".music-lyrics-scroll .music-lyric-line")) return;
+      storyHinted = true;
+      lyricCard.hint(flash, storage);
+    }, 2500);
+  }).observe(document.body, { attributes: true, attributeFilter: ["class"] });
   wireTimeline({ seek, elapsed, duration, getAudio: () => audio, lyrics, time });
   wireHoverLight($("devil-music"));
+  // Album, artist and playlist pages (and a search with a best result) are marked with a class, not a :has() rule:
+  // with :has(), every text change inside the page (the clock ticks four times a second) restyled all of it.
+  const markBanners = () => {
+    const page = $("devil-music"),
+      shelves = $("music-shelves");
+    page.classList.toggle("has-collection-banner", !!shelves.querySelector(":scope > .music-collection-banner"));
+    page.classList.toggle(
+      "has-feature-banner",
+      !!shelves.querySelector(":scope > :is(.music-collection-banner, .music-playlist-feature)"),
+    );
+    shelves.classList.toggle("has-best-result", !!shelves.querySelector(":scope > .music-best-result"));
+  };
+  new MutationObserver(markBanners).observe($("music-shelves"), { childList: true });
+  markBanners();
   const syncDesktop = ({ open }) => {
     desktopTool.setAttribute("aria-pressed", String(open));
     desktopItem?.setAttribute("aria-pressed", String(open));
@@ -1269,6 +1412,7 @@ export function createMusic({ invoke, onDownload, storage }) {
       sections = homeSections(homeCache.sections);
       render();
       personalize(request, homeCache.sections);
+      if (lastQuery.kind === "home") refreshHomeCatalog();
     } else if (view === "interest") showInterestMix(interestViewId);
   });
   function renderWeekly(root) {
@@ -1508,6 +1652,7 @@ export function createMusic({ invoke, onDownload, storage }) {
         duration: knownDuration,
         repeat,
         shuffle,
+        smart,
         autoplay,
         order: order.snapshot(queue),
       });
@@ -1893,6 +2038,18 @@ export function createMusic({ invoke, onDownload, storage }) {
     like.disabled = !current;
     downloadButton.disabled = !current || isLocalMusicId(current.id) || downloadsPending.has(current.id);
     shuffleButton.setAttribute("aria-pressed", String(shuffle));
+    shuffleButton.dataset.mode = smart ? "smart" : shuffle ? "on" : "off";
+    // Smart shuffle has its own glyph, the arrows with a sparkle drawn in, rather than a badge stuck on.
+    const shuffleGlyph = shuffleButton.querySelector(".icon");
+    if (shuffleGlyph) shuffleGlyph.dataset.icon = smart ? "shuffle-smart" : "shuffle";
+    shuffleButton.title = shuffleButton.ariaLabel = smart
+      ? t("Smart shuffle")
+      : shuffle && smartShuffle.enabled
+        ? t("Shuffle on. Press again for smart shuffle")
+        : t("Shuffle");
+    const smartPick = Boolean(current && smart && smartShuffle.has(current.id));
+    smartBadge.hidden = smartKeep.hidden = smartDrop.hidden = !smartPick;
+    like.hidden = locate.hidden = smartPick;
     repeatButton.setAttribute("aria-pressed", String(repeat !== "off"));
     repeatButton.title = repeatButton.ariaLabel =
       repeat === "one" ? t("Repeat one song") : repeat === "all" ? t("Repeat queue") : t("Repeat off");
@@ -2022,7 +2179,24 @@ export function createMusic({ invoke, onDownload, storage }) {
         }
     }
   }
+  // The shuffle button steps off, shuffle, smart shuffle, off. Smart shuffle mixes songs in the spirit of the
+  // playlist into it; leaving it takes those out again.
   function toggleShuffle() {
+    if (shuffle && !smart && smartShuffle.enabled && !musicRoom?.isGuest()) {
+      smart = true;
+      nextPlan = null;
+      flash(t("Smart shuffle: songs in the spirit of this playlist join it."));
+      fillSmartPicks();
+      renderQueue();
+      syncDock();
+      persistSession();
+      return;
+    }
+    if (smart) {
+      smart = false;
+      dropSmartPicks();
+      index = current ? queue.findIndex(item => item.id === current.id) : -1;
+    }
     if (shuffle && current) {
       const upcoming = order
           .preview(queue, index, repeat === "all", true, queue.length)
@@ -2039,6 +2213,73 @@ export function createMusic({ invoke, onDownload, storage }) {
     renderQueue();
     syncDock();
     persistSession();
+  }
+  function playlistSize() {
+    return queue.filter(item => !automaticQueueIds.has(item.id)).length;
+  }
+  // Recommendations for smart shuffle, seeded by a random song of the playlist, so they follow its spirit. The
+  // same ranking as radio: no hidden songs, no artists kept out, no AI artists when that filter is on.
+  function fillSmartPicks() {
+    if (smartLoading || !smart || playlistSize() < SMART.minimum) return smartLoading;
+    const base = queue.filter(item => !automaticQueueIds.has(item.id) && !isLocalMusicId(item.id));
+    if (!base.length) return null;
+    const seed = base[Math.floor(Math.random() * base.length)],
+      revision = contextRevision;
+    smartLoading = radioCandidates(seed)
+      .then(pool => {
+        if (revision !== contextRevision || !smart) return;
+        const inQueue = new Set(queue.map(item => item.id));
+        smartShuffle.offer(
+          rankRadioPool(pool, seed)
+            .filter(item => !inQueue.has(item.id))
+            .slice(0, 12),
+        );
+      })
+      .catch(() => {})
+      .finally(() => (smartLoading = null));
+    return smartLoading;
+  }
+  // A recommendation goes in to play next, after enough songs of the playlist.
+  async function insertSmartPick() {
+    if (!smartShuffle.waiting) await fillSmartPicks();
+    if (!shuffle || !smart || !current) return;
+    const inQueue = new Set(queue.map(item => item.id));
+    const item = smartShuffle.take(id => inQueue.has(id));
+    if (!item) return;
+    queue = [...queue, item];
+    automaticQueueIds.add(item.id);
+    order.enqueue(item.id);
+    syncQueue();
+  }
+  function smartStarted() {
+    if (!shuffle || !smart || !current || musicRoom?.isGuest()) return;
+    if (smartShuffle.started(current.id, playlistSize())) insertSmartPick();
+    else if (smartShuffle.waiting < 3) fillSmartPicks();
+  }
+  // Leaving smart shuffle (or turning it off in Settings) takes its recommendations out of the queue.
+  function dropSmartPicks() {
+    const taken = new Set(smartShuffle.reset());
+    if (taken.size) queue = queue.filter(item => !taken.has(item.id) || item.id === current?.id);
+  }
+  function keepSmartPick() {
+    const item = current;
+    if (!item || !smartShuffle.has(item.id)) return;
+    const source = playbackSourceContext;
+    if (!(source.kind === "playlist" && library.find(source.id) && library.addTo(source.id, item))) {
+      if (!saved.favorites.some(entry => entry.id === item.id)) toggleLike();
+    }
+    smartShuffle.forget(item.id);
+    automaticQueueIds.delete(item.id);
+    syncDock();
+    renderQueue();
+  }
+  function dropSmartPick() {
+    const item = current;
+    if (!item || !smartShuffle.has(item.id)) return;
+    smartShuffle.finished(item.id, true);
+    smartShuffle.forget(item.id);
+    feedback(false, item);
+    advance(true);
   }
   function displayedQueue() {
     if (!shuffle || !current) return queue;
@@ -2123,6 +2364,24 @@ export function createMusic({ invoke, onDownload, storage }) {
     });
     option.append(toggle, el("span", "", t("Keep playing similar music")));
     queuePanel.append(option);
+    // With smart shuffle on: how many new songs join, from familiar only to half new.
+    if (shuffle && smart) {
+      const mix = el("label", "music-smart-share"),
+        range = el("input", "");
+      range.type = "range";
+      range.min = "0";
+      range.max = "50";
+      range.step = "5";
+      range.value = String(Math.round(smartShuffle.share * 100));
+      range.setAttribute("aria-label", t("New songs in smart shuffle"));
+      const describe = () => range.setAttribute("aria-valuetext", `${range.value}%`);
+      describe();
+      range.addEventListener("input", describe);
+      range.addEventListener("change", () => smartShuffle.setShare(Number(range.value) / 100));
+      mix.append(icon("sparkle"), el("span", "", t("Familiar")), range, el("span", "", t("New")));
+      mix.title = t("How many new songs smart shuffle mixes in");
+      queuePanel.append(mix);
+    }
     if (removed) {
       const undo = button(
         t("Undo removal"),
@@ -2174,12 +2433,16 @@ export function createMusic({ invoke, onDownload, storage }) {
       select.replaceChildren(cover(item, "", 96), copy);
       if (item.id === current?.id) row.setAttribute("aria-current", "true");
       if (item.id === upcoming) row.dataset.next = t("Playing next");
+      const picked = smartShuffle.has(item.id);
+      row.classList.toggle("is-smart", picked);
       const category =
         item.id === current?.id
           ? t("Now playing")
-          : automaticQueueIds.has(item.id)
-            ? t("Recommendations")
-            : t("Added by you");
+          : picked
+            ? t("Smart shuffle")
+            : automaticQueueIds.has(item.id)
+              ? t("Recommendations")
+              : t("Added by you");
       row.dataset.category = category;
       row.setAttribute("aria-label", category + ": " + item.title);
       const note =
@@ -2191,6 +2454,7 @@ export function createMusic({ invoke, onDownload, storage }) {
       if (note) {
         const provenance = el("small", "music-queue-provenance", note);
         provenance.title = category;
+        if (picked) provenance.prepend(icon("sparkle"));
         copy.append(provenance);
       }
       const actions = el("div", "music-queue-actions");
@@ -2274,6 +2538,7 @@ export function createMusic({ invoke, onDownload, storage }) {
     cleared = [...queue];
     removed = null;
     queue = current ? [current] : [];
+    smartShuffle.reset();
     order.sequential();
     syncQueue();
     status(t("Queue cleared. The current song keeps playing."));
@@ -2904,6 +3169,7 @@ export function createMusic({ invoke, onDownload, storage }) {
       resumeSnapshot.position = resolvedTrack === current.id ? audio.currentTime : retryPosition;
     intent.leave();
     if (!recovery) {
+      if (current) smartShuffle.finished(current.id, skipped);
       captureListening(skipped, transitionIntent);
       clock.reset();
       session++;
@@ -2936,6 +3202,7 @@ export function createMusic({ invoke, onDownload, storage }) {
     index = position;
     current = queue[index];
     order.visit(current.id, queue);
+    if (!recovery) smartStarted();
     resolvedTrack = null;
     resolvedOffline = false;
     radioPending = false;
@@ -3158,6 +3425,7 @@ export function createMusic({ invoke, onDownload, storage }) {
       status(t(failure.message), true);
       changeSource.hidden = isLocalMusicId(current.id) || origin === "room" || failure.code === "cancelled";
       if (autoplay && error?.name !== "AbortError") skipUnplayable(current, failure);
+      if (failure.code === "limited") retryAfterLimit();
     } finally {
       if (token === playRequest) {
         streamLoading = false;
@@ -3165,10 +3433,38 @@ export function createMusic({ invoke, onDownload, storage }) {
       }
     }
   }
+  // When YouTube limits playback the song does not just stop: it is tried again by itself after 15 s, 45 s and
+  // 2 min, with the wait counted down under its name. Choosing another song or pressing play ends the wait.
+  let limitRetry = { id: null, attempt: 0, tick: 0 };
+  function retryAfterLimit() {
+    const item = current;
+    if (!item || musicRoom?.isGuest()) return;
+    if (limitRetry.id !== item.id) limitRetry = { id: item.id, attempt: 0, tick: 0 };
+    const waits = [15, 45, 120];
+    clearInterval(limitRetry.tick);
+    if (limitRetry.attempt >= waits.length) return;
+    let left = waits[limitRetry.attempt++];
+    const token = playRequest;
+    const show = () =>
+      (artist.textContent = t("YouTube is limiting playback. Trying again in {seconds} s.", {
+        seconds: left,
+      }));
+    show();
+    limitRetry.tick = setInterval(() => {
+      if (token !== playRequest || current?.id !== item.id || !audio.paused) {
+        clearInterval(limitRetry.tick);
+        return;
+      }
+      if (--left > 0) return show();
+      clearInterval(limitRetry.tick);
+      playAt(index, { refresh: true, recovery: true, resume: retryPosition, origin: playbackOrigin });
+    }, 1000);
+  }
   function playItems(items, startId, source = selectionContext(), contextItems = items) {
     if (roomControlsPlayback()) return;
     queue = playbackQueue(items, startId);
     automaticQueueIds.clear();
+    smartShuffle.reset();
     order.reset();
     const position = queue.findIndex(item => item.id === startId);
     if (queue.length) {
@@ -3190,6 +3486,7 @@ export function createMusic({ invoke, onDownload, storage }) {
     queue = tracks(snapshot.queue);
     if (!queue.some(item => item.id === snapshot.item.id)) queue = [snapshot.item, ...queue];
     automaticQueueIds.clear();
+    smartShuffle.reset();
     order.reset();
     const source = snapshot.sourceContext,
       validSource = source?.kind !== "interest" || saved.interestMixes.some(mix => mix.id === source.id);
@@ -3845,6 +4142,13 @@ export function createMusic({ invoke, onDownload, storage }) {
     if (endSource?.alternateRetry) endSource.alternateRetry.initialSeek = false;
     discordPresence.sync(true);
   });
+  // The clock changes once a second but is set four times: only a real change is written, and as the text of the
+  // node already there, so nothing is inserted into the page.
+  const setClock = (node, text) => {
+    if (node.textContent === text) return;
+    if (node.childNodes?.length === 1 && node.firstChild?.nodeType === 3) node.firstChild.data = text;
+    else node.textContent = text;
+  };
   let joinTimer = 0;
   decks.listen("timeupdate", () => {
     discordPresence.sync();
@@ -3860,9 +4164,9 @@ export function createMusic({ invoke, onDownload, storage }) {
       checkpoint = seconds;
       captureListening();
     }
-    elapsed.textContent = time(audio.currentTime);
-    duration.textContent = time(audio.duration);
-    duration.paintTime?.();
+    setClock(elapsed, time(audio.currentTime));
+    if (duration.paintTime) duration.paintTime();
+    else setClock(duration, time(audio.duration));
     seek.disabled = !Number.isFinite(audio.duration) || audio.duration <= 0;
     if (Number.isFinite(audio.duration) && audio.duration > 0 && !isRangeDragging(seek)) {
       seek.setAttribute("aria-valuetext", `${time(audio.currentTime)} / ${time(audio.duration)}`);
@@ -4011,6 +4315,22 @@ export function createMusic({ invoke, onDownload, storage }) {
       (next === "browse" && ["album", "artist"].includes(browseItem?.kind));
     $("music-library-filter").value = listFilter;
   }
+  // Opens what a card stands for: a page, a mix or radio, or a genre.
+  function openCard(item) {
+    if (item.kind === "radio") {
+      browseItem = null;
+      load("radio", item.id, t("{artist} mix", { artist: item.title }));
+    } else if (item.kind === "mix") {
+      browseItem = null;
+      load("mix", JSON.stringify({ playlistId: item.id }), item.title);
+    } else if (item.kind === "category") {
+      browseItem = null;
+      load("browse", "FEmusic_moods_and_genres_category", item.title, false, item.id);
+    } else {
+      browseItem = creditAlbumArtist(item, browseItem);
+      load("browse", item.id, item.title);
+    }
+  }
   function card(item, items, personal = false, contextItems = items) {
     const card = el("article", `music-card music-card-${item.kind}`);
     if (item.kind === "song") {
@@ -4022,14 +4342,7 @@ export function createMusic({ invoke, onDownload, storage }) {
       item.kind === "song"
         ? songActions(item)
         : [
-            [
-              t("Open {title}", { title: item.title }),
-              "arrow-right",
-              () => {
-                browseItem = creditAlbumArtist(item, browseItem);
-                load("browse", item.id, item.title);
-              },
-            ],
+            [t("Open {title}", { title: item.title }), "arrow-right", () => openCard(item)],
             ...(["album", "artist", "playlist"].includes(item.kind)
               ? [
                   [
@@ -4050,9 +4363,10 @@ export function createMusic({ invoke, onDownload, storage }) {
         if (item.kind === "song")
           playItems(items, item.id, personal ? { kind: "personal" } : selectionContext(), contextItems);
         else {
-          coverFlight = card.querySelector(".music-art")?.getBoundingClientRect() || null;
-          browseItem = creditAlbumArtist(item, browseItem);
-          load("browse", item.id, item.title);
+          coverFlight = ["radio", "mix", "category"].includes(item.kind)
+            ? null
+            : card.querySelector(".music-art")?.getBoundingClientRect() || null;
+          openCard(item);
         }
       },
       "music-card-main",
@@ -4061,7 +4375,15 @@ export function createMusic({ invoke, onDownload, storage }) {
     action.replaceChildren(
       art,
       el("strong", "music-card-title", item.title),
-      el("span", "music-card-subtitle", displaySubtitle(item)),
+      el(
+        "span",
+        "music-card-subtitle",
+        item.kind === "radio" || item.kind === "mix"
+          ? item.subtitle || t("Mix")
+          : item.kind === "category"
+            ? t("Genre")
+            : displaySubtitle(item),
+      ),
     );
     card.append(action);
     if (item.kind === "song") {
@@ -4546,7 +4868,8 @@ export function createMusic({ invoke, onDownload, storage }) {
         root.append(bar);
       }
     }
-    const all = sections.flatMap(section => section.items);
+    // Catalog shelves are not part of the listener's home queue: a song played from one continues with its shelf.
+    const all = sections.filter(section => !section.catalog).flatMap(section => section.items);
     visibleTrackIds = [];
     for (const section of sections) {
       const shelf = el("section", "music-shelf");
@@ -4603,8 +4926,12 @@ export function createMusic({ invoke, onDownload, storage }) {
       }
       const grid = el("div", "music-card-grid");
       for (const item of view === "home" ? items : others)
-        grid.append(card(item, all, view === "home" && section.title === t("For you"), items));
+        grid.append(
+          card(item, section.catalog ? items : all, view === "home" && section.title === t("For you"), items),
+        );
       if (grid.childElementCount) shelf.append(grid);
+      if (view === "home" && section.title && grid.childElementCount > 3)
+        shelfViews.mount(shelf, shelf.querySelector(".music-shelf-heading"), grid, section.title);
       if (!items.length) shelf.append(el("p", "music-empty-copy", t("No music found")));
       root.append(shelf);
     }
@@ -5248,6 +5575,8 @@ export function createMusic({ invoke, onDownload, storage }) {
                   params,
                   language: language(),
                   filter: searchFilter,
+                  // A personal mix from the signed-in home is empty for a guest.
+                  account: kind === "mix" && !privateSession,
                 });
       if (token !== request) return;
       if (kind === "home") homeCache = result;
@@ -5304,6 +5633,7 @@ export function createMusic({ invoke, onDownload, storage }) {
       if (kind === "home") {
         personalize(token, result.sections);
         readMoodsAhead();
+        refreshHomeCatalog(refresh);
       }
     } catch (error) {
       if (token !== request) return;
@@ -5523,7 +5853,8 @@ export function createMusic({ invoke, onDownload, storage }) {
   }
   function renderHomePool(base, pool, albums = [], personal = true) {
     const rows = rankMusicRecommendations(pool.items, saved, taste, {
-      ...recommendationOptions(current, 18),
+      // Long shelves: a grid shows them whole, a row scrolls through them.
+      ...recommendationOptions(current, 30),
       queue,
       exclude: current ? [current.id] : [],
       candidateScores: pool.scores,
@@ -5539,10 +5870,10 @@ export function createMusic({ invoke, onDownload, storage }) {
     sections = homeSections(base, items);
     if (!personal && items.length) sections[0].title = t("Explore with ListenBrainz");
     // Albums already on the new releases shelf are not repeated on the one after it.
-    const fresh = new Set(newReleases.cached(followedArtists(), language()).map(item => item.id)),
+    const fresh = new Set(newReleases.cached(releaseArtists(), language()).map(item => item.id)),
       older = albums.filter(item => !fresh.has(item.id));
     if (older.length) {
-      const releases = sections.findIndex(section => section.title === t("New from artists you follow"));
+      const releases = sections.findIndex(section => section.title === t("New from your artists"));
       sections.splice(releases >= 0 ? releases + 1 : items.length ? 1 : 0, 0, {
         title: t("Albums from artists you follow"),
         items: older.slice(0, 12),
@@ -5563,16 +5894,69 @@ export function createMusic({ invoke, onDownload, storage }) {
     if (first) intent.enter(first.id);
   }
   const followedArtists = () => (saved.collections || []).filter(item => item.kind === "artist");
+  // Artist pages of the artists played most, found once by name (songs name their artists, not their pages).
+  // An empty value is an artist the search did not find: they are not looked up again.
+  const ARTIST_PAGES = "deviload-music-artist-pages";
+  const artistPages = () => {
+    try {
+      const value = JSON.parse(storage.getItem(ARTIST_PAGES) || "{}");
+      return value && typeof value === "object" ? value : {};
+    } catch {
+      return {};
+    }
+  };
+  const listenedArtists = () => (privateSession ? [] : topArtists(taste.entries, saved.collections));
+  // Whose new releases the home shows: followed artists, then the ones played most.
+  function releaseArtists() {
+    const pages = artistPages(),
+      seen = new Set(),
+      list = [];
+    const add = (id, title) => {
+      if (!id || seen.has(id)) return;
+      seen.add(id);
+      list.push({ kind: "artist", id, title });
+    };
+    for (const artist of followedArtists()) add(artist.id, artist.title);
+    for (const artist of listenedArtists()) add(artist.id || pages[artist.name.toLowerCase()], artist.name);
+    return list.slice(0, 8);
+  }
+  async function findArtistPages() {
+    const pages = artistPages();
+    let changed = false;
+    for (const artist of listenedArtists()) {
+      const name = artist.name.toLowerCase();
+      if (artist.id || name in pages) continue;
+      try {
+        const result = await invoke("music_catalog", {
+          kind: "search",
+          value: artist.name,
+          filter: "artists",
+          language: language(),
+        });
+        const found = (result?.sections || [])
+          .flatMap(section => section.items || [])
+          .find(item => item.kind === "artist" && String(item.title).toLowerCase() === name);
+        pages[name] = found?.id || "";
+        changed = true;
+      } catch {
+        break;
+      }
+    }
+    if (changed) storage.setItem(ARTIST_PAGES, JSON.stringify(pages));
+  }
   let releasesLoading = false;
-  // New albums and singles from followed artists: the last shelf at once, a fresh one when it is ready.
+  // New albums and singles from the listener's artists: the last shelf at once, a fresh one when it is ready.
   function refreshReleases() {
-    if (releasesLoading || !followedArtists().length) return;
+    if (releasesLoading || (!followedArtists().length && !listenedArtists().length)) return;
     releasesLoading = true;
-    newReleases
-      .load(followedArtists(), language())
+    findArtistPages()
+      .then(() => {
+        const artists = releaseArtists();
+        return artists.length ? newReleases.load(artists, language()) : [];
+      })
       .then(items => {
         if (view !== "home") return;
-        const title = t("New from artists you follow"),
+        const title = t("New from your artists"),
           shelf = sections.find(section => section.title === title);
         if ((shelf?.items || []).map(item => item.id).join() === items.map(item => item.id).join()) return;
         const ids = new Set(items.map(item => item.id));
@@ -5596,11 +5980,28 @@ export function createMusic({ invoke, onDownload, storage }) {
   function homeSections(base, personal = []) {
     const result = [];
     if (personal.length) result.push({ title: t("For you"), items: personal });
-    const releases = newReleases.cached(followedArtists(), language());
-    if (releases.length) result.push({ title: t("New from artists you follow"), items: releases });
+    const releases = newReleases.cached(releaseArtists(), language());
+    if (releases.length) result.push({ title: t("New from your artists"), items: releases });
     Promise.resolve().then(refreshReleases);
-    if (saved.recent.length) result.push({ title: t("Recently played"), items: saved.recent.slice(0, 12) });
-    // Cached or imported regional catalog sections must never enter discovery.
+    if (saved.recent.length) result.push({ title: t("Recently played"), items: saved.recent.slice(0, 24) });
+    // More shelves from what this device knows: no request goes out for them (music-home-shelves.js).
+    const titles = {
+      again: t("Listen again"),
+      liked: t("Liked lately"),
+      forgotten: t("You haven't listened in a while"),
+      artists: t("Your artists"),
+      saved: t("Saved albums and playlists"),
+    };
+    const shown = new Set(result.flatMap(section => section.items.map(item => item.id)));
+    for (const shelf of personalShelves({
+      entries: taste.entries,
+      favorites: saved.favorites,
+      collections: saved.collections,
+      shown,
+    }))
+      result.push({ title: titles[shelf.key], items: shelf.items });
+    // Catalog shelves are for looking at: they come last and never enter discovery (see homeCatalog).
+    result.push(...homeCatalogShelves());
     return result;
   }
   function showLocal(kind) {

@@ -2,11 +2,15 @@ use serde_json::Value;
 use sha2::{Digest,Sha256};
 use std::{fs,io::Read,path::{Path,PathBuf},sync::{Mutex,OnceLock},time::{Duration,Instant}};
 use tauri::Manager;
+// Spotify Canvas and Apple Music's animated artwork, tried before this collection; they share its helpers.
+#[path="music_canvas_sources.rs"]
+pub mod sources;
 
 const HOST:&str="vivimusicanvas.mkmdevilmi.workers.dev";
 const CLIP_LIMIT:u64=24*1024*1024;
 const CACHE_LIMIT:u64=128*1024*1024;
-static LOOKUP:Mutex<()>=Mutex::new(());
+// One clip downloads at a time; looking a song up in the index never waits for a download.
+static DOWNLOAD:Mutex<()>=Mutex::new(());
 static INDEX:OnceLock<Mutex<Option<(Instant,Value)>>>=OnceLock::new();
 fn normalized(s:&str)->String{s.chars().filter(|c|c.is_alphanumeric()).flat_map(char::to_lowercase).collect()}
 fn clip_url(s:&str)->bool{
@@ -39,8 +43,6 @@ fn cache_files(dir:&Path)->Vec<(PathBuf,u64,std::time::SystemTime)>{
 }
 pub fn fetch(dir:&Path,title:&str,artist:&str,album:&str,proxy:&str)->Option<PathBuf>{
     if title.len()>1000||artist.len()>500||album.len()>1000||title.trim().is_empty()||artist.trim().is_empty(){return None;}
-    // Keep artwork work bounded and separate from audio/download workers.
-    let _lock=LOOKUP.try_lock().ok()?;
     let _=rustls::crypto::ring::default_provider().install_default();
     let mut builder=reqwest::blocking::Client::builder().timeout(Duration::from_secs(12)).connect_timeout(Duration::from_secs(3))
         .redirect(reqwest::redirect::Policy::none()).user_agent(concat!("Deviload/",env!("CARGO_PKG_VERSION")));
@@ -57,7 +59,12 @@ pub fn fetch(dir:&Path,title:&str,artist:&str,album:&str,proxy:&str)->Option<Pat
     let cache=dir.join("music-motion-v1");fs::create_dir_all(&cache).ok()?;
     if fs::symlink_metadata(&cache).ok()?.file_type().is_symlink(){return None;}
     let hash=format!("{:x}",Sha256::digest(url.as_bytes()));let file=cache.join(format!("{hash}.mp4"));
-    if let Ok(m)=fs::symlink_metadata(&file){if m.is_file()&&!m.file_type().is_symlink()&&m.len()>12&&m.len()<=CLIP_LIMIT{return Some(file);}else{return None;}}
+    let stored=|file:&Path|fs::symlink_metadata(file).ok().map(|m|m.is_file()&&!m.file_type().is_symlink()&&m.len()>12&&m.len()<=CLIP_LIMIT);
+    if let Some(usable)=stored(&file){return usable.then_some(file);}
+    // Keep artwork work bounded and separate from audio/download workers. The moving cover and Canvas ask for the
+    // same song at the same moment: the second waits for the first's download and then finds the file.
+    let _lock=DOWNLOAD.lock().ok()?;
+    if let Some(usable)=stored(&file){return usable.then_some(file);}
     let bytes=bounded(client.get(&url).send().ok()?,CLIP_LIMIT)?;
     if bytes.len()<12||&bytes[4..8]!=b"ftyp"{return None;}
     let mut files=cache_files(&cache);files.sort_by_key(|f|f.2);let mut total:u64=files.iter().map(|f|f.1).sum();

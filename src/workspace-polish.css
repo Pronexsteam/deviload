@@ -948,41 +948,38 @@ body.music-focus #devil-music {
   border-radius: 100px;
   font-size: 13px;
 }
-#devil-music:has(.music-collection-banner) .music-content-heading > div:first-child {
+#devil-music.has-collection-banner .music-content-heading > div:first-child {
   display: none;
 }
-#devil-music:has(.music-collection-banner) .music-content-heading {
+#devil-music.has-collection-banner .music-content-heading {
   justify-content: flex-end;
   margin-bottom: 0;
 }
 /* Place the collection before its filter without detaching the existing search
    inputs or changing their event handlers when a view re-renders. */
-#devil-music:has(.music-collection-banner, .music-playlist-feature) .music-main-content {
+#devil-music.has-feature-banner .music-main-content {
   display: flex;
   flex-direction: column;
 }
-#devil-music:has(.music-collection-banner, .music-playlist-feature) #music-shelves {
+#devil-music.has-feature-banner #music-shelves {
   display: contents;
 }
-#devil-music:has(.music-collection-banner, .music-playlist-feature) .music-toolbar {
+#devil-music.has-feature-banner .music-toolbar {
   order: 0;
 }
-#devil-music:has(.music-collection-banner, .music-playlist-feature)
-  :is(.music-collection-banner, .music-playlist-feature) {
+#devil-music.has-feature-banner :is(.music-collection-banner, .music-playlist-feature) {
   order: 1;
 }
-#devil-music:has(.music-collection-banner, .music-playlist-feature) .music-content-heading {
+#devil-music.has-feature-banner .music-content-heading {
   order: 2;
 }
-#devil-music:has(.music-collection-banner, .music-playlist-feature) :is(.music-library-tools, .music-status) {
+#devil-music.has-feature-banner :is(.music-library-tools, .music-status) {
   order: 3;
 }
-#devil-music:has(.music-collection-banner, .music-playlist-feature)
-  #music-shelves
-  > :not(.music-collection-banner):not(.music-playlist-feature) {
+#devil-music.has-feature-banner #music-shelves > :not(.music-collection-banner):not(.music-playlist-feature) {
   order: 4;
 }
-#devil-music:has(.music-collection-banner, .music-playlist-feature) .music-attribution {
+#devil-music.has-feature-banner .music-attribution {
   order: 5;
 }
 :root:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"])
@@ -1639,12 +1636,12 @@ body .music-now-art[role="button"]:focus-visible {
   #devil-music.has-playing-preview .music-library-sidebar-actions .music-icon-button {
     width: 28px;
   }
-  #devil-music.has-playing-preview:not(:has(.music-collection-banner)) .music-content-heading {
+  #devil-music.has-playing-preview:not(.has-collection-banner) .music-content-heading {
     align-items: flex-start;
     flex-direction: column;
     gap: 12px;
   }
-  #devil-music.has-playing-preview:not(:has(.music-collection-banner)) .music-heading-actions {
+  #devil-music.has-playing-preview:not(.has-collection-banner) .music-heading-actions {
     justify-content: flex-start;
   }
 }

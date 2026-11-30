@@ -67,6 +67,16 @@ import { downloadMusic } from "./music-download.js";
 import { wireDownloadDetails, inspectionKey, sourceEstimate } from "./download-options.js";
 import { wireAppGlass } from "./app-glass.js";
 import { readUiScale, applyUiScale, saveUiScale } from "./ui-scale.js";
+import {
+  lensSupported,
+  lensEnabled,
+  setLensEnabled,
+  createLiquidLens,
+  BLOCKS,
+  DIALOGS,
+  CONTROLS,
+  wantsGlass,
+} from "./liquid-lens.js";
 // A press near the edge of a shrinking player button still counts (see press-capture.js).
 keepPresses();
 
@@ -480,6 +490,49 @@ wireAppGlass();
     if (saveUiScale(value)) applyUiScale(value, invoke);
   });
 }
+// Real glass (liquid-lens.js) only runs where the web view can bend the backdrop, so only there does the
+// theme menu offer its switch.
+if (lensSupported()) {
+  const glassItem = document.createElement("button");
+  glassItem.type = "button";
+  glassItem.className = "quick-theme-glass";
+  glassItem.setAttribute("role", "menuitemcheckbox");
+  glassItem.tabIndex = -1;
+  const glassLabel = document.createElement("span");
+  const glassSwitch = document.createElement("span");
+  glassSwitch.className = "quick-theme-switch";
+  glassSwitch.setAttribute("aria-hidden", "true");
+  glassSwitch.append(document.createElement("span"));
+  glassItem.append(glassLabel, glassSwitch);
+  $("quick-theme-status").before(glassItem);
+  const labelGlass = () => {
+    glassLabel.textContent = t("Real glass");
+    glassItem.title = t("Panels and buttons bend what passes beneath them, like thick glass.");
+  };
+  labelGlass();
+  onLanguageChange(labelGlass);
+  glassItem.setAttribute("aria-checked", String(lensEnabled()));
+  glassItem.addEventListener("click", () => {
+    const on = !lensEnabled();
+    setLensEnabled(on);
+    glassItem.setAttribute("aria-checked", String(on));
+  });
+}
+// Panels, cards, windows, and every button, field and tab with a face of its own are glass too: windows bend
+// the page, buttons and cards are frosted (see liquid-lens.js for why).
+createLiquidLens().watch(BLOCKS, { kind: "block", rim: false, refract: false, frost: 2 });
+createLiquidLens().watch(".quick-theme-menu", {
+  bezel: 18,
+  strength: 70,
+  frost: 7,
+  tint: "rgb(16 17 22 / 0.5)",
+});
+// Windows open over a page that is already dimmed and blurred, where a bend cannot be seen but would cost
+// every frame of their opening, so they are glass without one.
+createLiquidLens().watch(DIALOGS, { kind: "window", rim: false, refract: false });
+createLiquidLens().watch(CONTROLS, { kind: "control", rim: false, refract: false, frost: 2 }, element =>
+  wantsGlass(element),
+);
 // The sidebar folds down to its icons for more room on small screens; the choice is remembered. Folded, each
 // section is named by its tooltip.
 const SIDEBAR_KEY = "deviload-sidebar-collapsed";
@@ -3814,19 +3867,18 @@ if (invoke && (navigator.userAgent.includes("Windows") || macWindow)) {
   }
   // Moving the window must not start a text selection: on macOS the page never sees the button
   // go up again, and the selection then runs over the whole page.
+  // The second press of a double click maximizes or restores here: once the first press has handed the mouse to
+  // the system for moving the window, the page never hears a double click of its own. macOS zooms by itself.
   const dragWindow = event => {
     if (event.button !== 0) return;
     event.preventDefault();
-    // macOS zooms on the double click itself.
-    if (macWindow && event.detail === 2) return;
+    if (event.detail === 2) {
+      if (!macWindow) invoke("window_action", { action: "toggle_maximize" }).catch(() => {});
+      return;
+    }
     invoke("window_action", { action: "start_dragging" }).catch(() => {});
   };
   document.querySelector(".window-drag-strip")?.addEventListener("mousedown", dragWindow);
-  document
-    .querySelector(".window-drag-strip")
-    ?.addEventListener("dblclick", () =>
-      invoke("window_action", { action: "toggle_maximize" }).catch(() => {}),
-    );
   // Any empty part of the top bar moves the window, not just the bar element itself.
   // Controls, the search field and menus that open from the bar keep their own clicks.
   const topbar = document.querySelector(".topbar");
@@ -3836,26 +3888,48 @@ if (invoke && (navigator.userAgent.includes("Windows") || macWindow)) {
   topbar.addEventListener("mousedown", event => {
     if (draggable(event)) dragWindow(event);
   });
-  topbar.addEventListener("dblclick", event => {
-    if (draggable(event)) invoke("window_action", { action: "toggle_maximize" }).catch(() => {});
-  });
-  // An open dialog covers the top bar; its header and the dimmed area around it move the window.
+  // An open dialog covers the top bar; its header moves the window (the dimmed area around it: below).
   document.addEventListener("mousedown", event => {
     const dialog = event.button === 0 ? event.target.closest?.("dialog[open]") : null;
     if (!dialog) return;
-    const box = dialog.getBoundingClientRect();
-    const outside =
-      event.target === dialog &&
-      (event.clientX < box.left ||
-        event.clientX > box.right ||
-        event.clientY < box.top ||
-        event.clientY > box.bottom);
     const header =
       event.target.closest(".dialog-head, .music-stage-header") &&
       !event.target.closest("button, input, select, textarea, a, summary, label");
-    if (outside || header) dragWindow(event);
+    if (header) dragWindow(event);
   });
 }
+// A click on the dimmed area around a window closes it, as Escape does: a long settings page scrolls its close
+// button away. Pressed and moved instead, the area still moves the app's window where the app draws its own frame.
+document.addEventListener("mousedown", event => {
+  const dialog = event.target;
+  if (event.button !== 0 || !(dialog instanceof HTMLDialogElement) || !dialog.open) return;
+  const box = dialog.getBoundingClientRect();
+  if (
+    event.clientX >= box.left &&
+    event.clientX <= box.right &&
+    event.clientY >= box.top &&
+    event.clientY <= box.bottom
+  )
+    return;
+  event.preventDefault();
+  const start = { x: event.clientX, y: event.clientY };
+  const stop = () => {
+    removeEventListener("mousemove", move, true);
+    removeEventListener("mouseup", up, true);
+  };
+  const move = moved => {
+    if (Math.hypot(moved.clientX - start.x, moved.clientY - start.y) < 5) return;
+    stop();
+    if (invoke && (navigator.userAgent.includes("Windows") || macWindow))
+      invoke("window_action", { action: "start_dragging" }).catch(() => {});
+  };
+  const up = () => {
+    stop();
+    if (dialog.open && dialog.dispatchEvent(new Event("cancel", { cancelable: true }))) dialog.close();
+  };
+  addEventListener("mousemove", move, true);
+  addEventListener("mouseup", up, true);
+});
 async function refresh() {
   if (!invoke) return;
   try {

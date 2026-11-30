@@ -26,12 +26,12 @@ const settle=()=>new Promise(resolve=>setImmediate(resolve));
 const response=items=>({recordings:items.map((item,index)=>({mbid:`00000000-0000-0000-0000-${String(index+1).padStart(12,"0")}`,title:item.title,artists:item.artists,duration:item.duration}))});
 
 function music({discovery=async()=>response([song(11)]),extra=[song(11)],radioItems=[song(2)]}={}){
-  const calls=[],renders=[],controls=new Map(),ctx={newReleases:{cached:()=>[],load:async()=>[]},isLocalMusicId,localPlaybackSource,
+  const calls=[],renders=[],controls=new Map(),ctx={personalShelves:()=>[],topArtists:()=>[],privateSession:false,newReleases:{cached:()=>[],load:async()=>[]},isLocalMusicId,localPlaybackSource,
     saved:{favorites:[song(1)],recent:[],collections:[],playlists:[],sourceBindings:[],interestMixes:[],publicDiscovery:true,showRegional:false},
     taste:readTaste(),queue:[],current:null,privateSession:false,navigator:{onLine:true},publicGeneration:0,sourceRevision:0,
     request:1,personalization:0,recommendationRevision:0,listeningRevision:0,homeListeningRevision:0,homeBuiltAt:0,distinctSongs,playRequest:1,contextRevision:0,homeSeedRotation:0,homeRefreshRevision:-1,nextHomeCandidates:[],
     view:"home",lastQuery:{kind:"home"},followedCursor:0,playbackContext:[],playbackSourceContext:{kind:"manual"},
-    recommendationSession:createRecommendationSession(),recommendationReasons:new Map(),radioCache:new Map(),discoveryCandidates:[],sections:[],
+    recommendationSession:createRecommendationSession(),recommendationReasons:new Map(),radioCache:new Map(),discoveryCandidates:[],homeCatalogShelves:()=>[],sections:[],
     interestViewId:null,interestPool:null,interestRotations:new Map(),activeMood:"",browseItem:null,continuation:null,morePending:false,listFilter:"",listSort:"original",loading:false,loaded:true,
     audio:{paused:false},intent:{enter(){}},captureListening(){},rememberNavigation(){},skeleton(){},status(){},selectView:value=>{ctx.view=value;},
     $:id=>{if(!controls.has(id))controls.set(id,{disabled:false,textContent:""});return controls.get(id);},
