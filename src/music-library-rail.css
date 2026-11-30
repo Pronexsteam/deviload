@@ -376,6 +376,14 @@
     opacity: 0;
   }
 }
+:root body main[data-page="music"] #devil-music > .music-library-sidebar.is-shutting > * {
+  animation: music-library-shut 0.1s linear forwards;
+}
+@keyframes music-library-shut {
+  to {
+    opacity: 0;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   :root body main[data-page="music"] #devil-music.music-library-animating {
     transition: none;

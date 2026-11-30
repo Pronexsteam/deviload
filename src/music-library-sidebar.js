@@ -209,11 +209,14 @@ export function createMusicLibrarySidebar({
       // Folding into the rail keeps the open look until the drawer has closed over it.
       if (!rail || value) look();
     };
+    // A shutting drawer fades its words out first, so no cut-off labels show while it closes.
+    aside.classList.toggle("is-shutting", gliding && rail && media.matches);
     if (gliding && media.matches)
       glide = glidePanels(workspace, apply, {
         side: aside,
         closed: rail
           ? () => {
+              aside.classList.remove("is-shutting");
               look();
               // The rail's icons fade in once the drawer has shut.
               aside.classList.add("is-folding");
