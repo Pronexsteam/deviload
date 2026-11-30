@@ -56,7 +56,7 @@ jobs:
           spec = open("project.yml").read()
           lines, out, skip = spec.split("\n"), [], False
           for line in lines:
-              if re.match(r"\s*script:\s*npm run", line):
+              if re.match(r"\s*(-\s*)?script:\s*npm run", line):
                   out.append(re.sub(r"script:.*", 'script: echo "The Rust library is built by the workflow"', line))
                   continue
               out.append(line)
