@@ -58,7 +58,8 @@ export function createMusicLibrarySidebar({
   let preference = null,
     active = null,
     destroyed = false,
-    animation = 0;
+    animation = 0,
+    glide = null;
   try {
     const value = localStorage.getItem(STORAGE_KEY);
     if (value === "open" || value === "closed") preference = value;
@@ -176,31 +177,55 @@ export function createMusicLibrarySidebar({
     const rail = !value && media.matches;
     // Folding and unfolding glide; window resizes stay immediate.
     const gliding = value !== opened && workspace.isConnected;
-    if (gliding) {
-      workspace.classList.add("music-library-animating");
-      aside.classList.add("is-folding");
+    glide?.finish();
+    glide = null;
+    const settle = delay => {
       clearTimeout(animation);
       animation = setTimeout(() => {
         workspace.classList.remove("music-library-animating");
         aside.classList.remove("is-folding");
-      }, 620);
+      }, delay);
+    };
+    if (gliding) {
+      workspace.classList.add("music-library-animating");
+      aside.classList.add("is-folding");
+      settle(620);
     }
     opened = value;
+    // The same state on the column itself: the styles of what is inside it hang on these, so folding restyles
+    // the column only. Hung on the page, a rule ending in a tag (button, span) or * restyled every icon and cover.
+    const look = () => {
+      aside.classList.toggle("is-open", value);
+      aside.classList.toggle("is-rail", rail);
+    };
     const apply = () => {
       aside.hidden = !value && !rail;
       workspace.classList.toggle("library-panel-open", value);
       workspace.classList.toggle("music-library-rail", rail);
-      // The same state on the column itself: the styles of what is inside it hang on these, so folding restyles
-      // the column only. Hung on the page, a rule ending in a tag (button, span) or * restyled every icon and cover.
-      aside.classList.toggle("is-open", value);
-      aside.classList.toggle("is-rail", rail);
       document.body.classList.toggle(
         "music-rail-start",
         rail && !workspace.classList.contains("music-panels-swapped"),
       );
+      // Folding into the rail keeps the open look until the drawer has closed over it.
+      if (!rail || value) look();
     };
-    if (gliding) glidePanels(workspace, apply);
-    else apply();
+    if (gliding && media.matches)
+      glide = glidePanels(workspace, apply, {
+        side: aside,
+        closed: rail
+          ? () => {
+              look();
+              // The rail's icons fade in once the drawer has shut.
+              aside.classList.add("is-folding");
+              settle(320);
+            }
+          : null,
+      });
+    else if (gliding) glidePanels(workspace, apply);
+    else {
+      apply();
+      look();
+    }
     toggle.setAttribute("aria-expanded", String(value));
     closeLabel();
     if (remember) {

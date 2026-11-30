@@ -22,6 +22,9 @@ export function enhanceMusicShelves(root) {
     const plans = [];
     for (const [grid, row] of rows) {
       if (!root.contains(grid)) continue;
+      // A shelf scrolled out of sight is not drawn at all (content-visibility); measuring it would draw its
+      // every card at once. It is measured when it comes back into sight.
+      if (grid.checkVisibility && !grid.checkVisibility({ contentVisibilityAuto: true })) continue;
       const max = Math.max(0, grid.scrollWidth - grid.clientWidth),
         position = Math.max(0, Math.min(max, grid.scrollLeft)),
         horizontal = view.getComputedStyle(grid).gridAutoFlow.includes("column");
@@ -46,8 +49,10 @@ export function enhanceMusicShelves(root) {
       set(row.next, "hidden", next);
       if (row.wrapper.classList.contains("music-shelf-overflows") !== overflows)
         row.wrapper.classList.toggle("music-shelf-overflows", overflows);
-      if (y && row.wrapper.style.getPropertyValue("--music-shelf-control-y") !== y)
-        row.wrapper.style.setProperty("--music-shelf-control-y", y);
+      // Set on the arrows themselves: set on the shelf, the value was handed down to every card in it.
+      for (const arrow of [row.previous, row.next])
+        if (y && arrow.style.getPropertyValue("--music-shelf-control-y") !== y)
+          arrow.style.setProperty("--music-shelf-control-y", y);
     }
   };
   // While a side panel glides open or shut the shelves change width every frame; the arrows are measured
@@ -153,9 +158,14 @@ export function enhanceMusicShelves(root) {
     frame = 0;
     observer?.disconnect();
     view.removeEventListener("resize", schedule);
+    root.removeEventListener("contentvisibilityautostatechange", shown, { capture: true });
     for (const [grid, row] of rows) detach(grid, row, true);
     controllers.delete(root);
   };
+  const shown = event => {
+    if (!event.skipped) schedule();
+  };
+  root.addEventListener("contentvisibilityautostatechange", shown, { capture: true });
   view.addEventListener("resize", schedule, { passive: true });
   const controller = { refresh, destroy };
   controllers.set(root, controller);

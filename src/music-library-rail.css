@@ -8,6 +8,15 @@
   syntax: "*";
   inherits: false;
 }
+/* The panel widths the page sets in music-workspace-tools.js; the Now Playing one changes as the library opens. */
+@property --music-library-width {
+  syntax: "*";
+  inherits: false;
+}
+@property --music-playing-width {
+  syntax: "*";
+  inherits: false;
+}
 /* A closed library on a wide window: a narrow rail with section icons, Create and playlist covers. */
 :root {
   --music-rail-width: 72px;
@@ -347,8 +356,9 @@
   min-width: 26px !important;
 }
 
-/* Folding the library: the column changes at once, the music slides over (music-panel-glide.js) and the new
-   contents fade in. No scroll bar shows for the moment the contents are still settling into the new width. */
+/* Folding the library: the column changes at once, the music slides over (music-panel-glide.js) and the library
+   opens and shuts over it like a drawer; the rail's icons fade in once it has shut. No scroll bar shows while
+   it moves. */
 :root body main[data-page="music"] #devil-music > .music-library-sidebar.is-folding,
 :root
   body
@@ -358,15 +368,11 @@
   .music-library-sidebar-list {
   scrollbar-width: none;
 }
-:root body main[data-page="music"] #devil-music > .music-library-sidebar.is-folding > * {
-  animation: music-library-fold var(--panel-time, 0.56s) var(--panel-ease, ease) both;
+:root body main[data-page="music"] #devil-music > .music-library-sidebar.is-folding.is-rail > * {
+  animation: music-library-fold 0.28s ease-out both;
 }
 @keyframes music-library-fold {
   from {
-    opacity: 0;
-    translate: calc(-14px * var(--panel-dir, 1)) 0;
-  }
-  30% {
     opacity: 0;
   }
 }

@@ -26,7 +26,11 @@ export function wireMusicDockMenu({ extras, button, workspace, items, direct = [
     workspace.classList.add("music-panel-animating");
     clearTimeout(panelGlide);
     clearTimeout(panelShut);
-    const place = () => glidePanels(workspace, () => workspace.classList.toggle("music-panel-shown", open));
+    // Opening, the panel unfolds from the window's edge like the library's drawer.
+    const place = () =>
+      glidePanels(workspace, () => workspace.classList.toggle("music-panel-shown", open), {
+        side: open ? workspace.querySelector(":scope > .music-playing-preview") : null,
+      });
     if (open) {
       workspace.classList.remove("music-panel-closing");
       place();
