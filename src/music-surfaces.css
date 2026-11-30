@@ -43,6 +43,10 @@
   background: var(--surf-fill);
   box-shadow: none;
 }
+/* The blurred cover behind the panels rounds like them, so no corner of it shows past a panel's corner. */
+:root[data-theme] body #devil-music > .music-scene-backdrop {
+  border-radius: var(--surf-radius-lg);
+}
 :root[data-theme] body #devil-music .music-card {
   border-radius: var(--surf-radius);
 }
@@ -167,6 +171,8 @@
   border-radius: var(--surf-radius-lg);
   box-shadow: none;
   overflow: hidden;
+  /* It never scrolls; a gutter kept for a scroll bar pushed everything 8px off centre, the corner button too. */
+  scrollbar-gutter: auto;
 }
 :root[data-theme] body #devil-music .music-preview-art,
 :root[data-theme] body #devil-music .is-immersive-preview .music-preview-art {
