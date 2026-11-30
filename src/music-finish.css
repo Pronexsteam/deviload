@@ -46,8 +46,8 @@
 :root
   body
   main[data-page="music"]
-  #devil-music.has-playing-preview.library-panel-open:not(.music-library-overlay)
-  > .music-library-sidebar {
+  #devil-music.has-playing-preview:not(.music-library-overlay)
+  > .music-library-sidebar.is-open {
   grid-column: 1;
   grid-row: 1;
   align-self: stretch;

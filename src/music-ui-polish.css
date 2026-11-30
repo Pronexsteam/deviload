@@ -13,22 +13,22 @@
 /* ---------- The library column ---------- */
 
 /* Sections, actions and playlists: one row style, evenly spaced. */
-:root body #devil-music.library-panel-open .music-library-sidebar .music-primary-nav {
+:root body #devil-music > .music-library-sidebar.is-open .music-primary-nav {
   align-items: center !important;
   gap: 6px !important;
   padding-bottom: 8px !important;
 }
 :root
   body
-  #devil-music.library-panel-open
-  .music-library-sidebar
+  #devil-music
+  > .music-library-sidebar.is-open
   :is(.music-sidebar-navigation, .music-heading-actions) {
   gap: 4px !important;
 }
 :root
   body
-  #devil-music.library-panel-open
-  .music-library-sidebar
+  #devil-music
+  > .music-library-sidebar.is-open
   :is(
     .music-primary-nav-link,
     .music-sidebar-navigation > button,
@@ -51,14 +51,14 @@
   letter-spacing: 0 !important;
   text-align: left !important;
 }
-:root body #devil-music.library-panel-open .music-library-sidebar .music-primary-nav-link {
+:root body #devil-music > .music-library-sidebar.is-open .music-primary-nav-link {
   flex: 1 1 auto !important;
   width: auto !important;
 }
 :root
   body
-  #devil-music.library-panel-open
-  .music-library-sidebar
+  #devil-music
+  > .music-library-sidebar.is-open
   :is(.music-primary-nav-link, .music-sidebar-navigation > button, .music-heading-actions > button)
   > .icon {
   flex: none !important;
@@ -69,8 +69,8 @@
 /* A long label ("Move music" in a narrow column) wraps onto a second line instead of losing its end. */
 :root
   body
-  #devil-music.library-panel-open
-  .music-library-sidebar
+  #devil-music
+  > .music-library-sidebar.is-open
   :is(.music-primary-nav-link, .music-sidebar-navigation > button, .music-heading-actions > button)
   > span:not(.icon) {
   flex: 1 1 auto !important;
@@ -80,14 +80,14 @@
   text-overflow: clip !important;
   white-space: normal !important;
 }
-:root body #devil-music.library-panel-open .music-library-sidebar .music-heading-actions {
+:root body #devil-music > .music-library-sidebar.is-open .music-heading-actions {
   margin-top: 0 !important;
   padding-top: 8px !important;
 }
 :root
   body
-  #devil-music.library-panel-open
-  .music-library-sidebar
+  #devil-music
+  .music-library-sidebar.is-open
   .music-heading-actions
   > button:not(.music-icon-button) {
   font-size: 12px !important;
@@ -97,8 +97,8 @@
 /* The fold button and the "+": round panes of one size. */
 :root
   body
-  #devil-music.library-panel-open
-  .music-library-sidebar
+  #devil-music
+  > .music-library-sidebar.is-open
   :is(.music-library-collapse, .music-library-sidebar-actions > button) {
   flex: none !important;
   width: 30px !important;
@@ -108,13 +108,13 @@
   padding: 0 !important;
   border-radius: var(--polish-round) !important;
 }
-:root body #devil-music.library-panel-open .music-library-sidebar .music-library-sidebar-head {
+:root body #devil-music > .music-library-sidebar.is-open .music-library-sidebar-head {
   align-items: center !important;
   min-height: 30px !important;
   margin-top: 6px !important;
   padding: 0 0 8px 2px !important;
 }
-:root body #devil-music.library-panel-open .music-library-sidebar .music-library-sidebar-search {
+:root body #devil-music > .music-library-sidebar.is-open .music-library-sidebar-search {
   box-sizing: border-box !important;
   width: 100% !important;
   min-height: var(--polish-s) !important;
@@ -123,7 +123,7 @@
   padding: 0 12px !important;
   border-radius: var(--polish-round) !important;
 }
-:root body #devil-music.library-panel-open .music-library-sidebar .music-library-sidebar-search input {
+:root body #devil-music .music-library-sidebar.is-open .music-library-sidebar-search input {
   height: 100% !important;
   padding-block: 0 !important;
 }

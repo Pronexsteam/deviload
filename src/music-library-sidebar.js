@@ -1,6 +1,7 @@
 import { t, onLanguageChange, locale } from "./i18n.js";
 import { playlistArtwork } from "./music-playlist-art.js";
 import { playlistFolders } from "./music-library-model.js";
+import { glidePanels } from "./music-panel-glide.js";
 
 const STORAGE_KEY = "deviload-music-library-panel";
 const FOLDERS_KEY = "deviload-music-folders-closed";
@@ -174,19 +175,32 @@ export function createMusicLibrarySidebar({
     // On a wide window a closed library folds into a rail of icons and covers instead of disappearing.
     const rail = !value && media.matches;
     // Folding and unfolding glide; window resizes stay immediate.
-    if (value !== opened && workspace.isConnected) {
+    const gliding = value !== opened && workspace.isConnected;
+    if (gliding) {
       workspace.classList.add("music-library-animating");
+      aside.classList.add("is-folding");
       clearTimeout(animation);
-      animation = setTimeout(() => workspace.classList.remove("music-library-animating"), 620);
+      animation = setTimeout(() => {
+        workspace.classList.remove("music-library-animating");
+        aside.classList.remove("is-folding");
+      }, 620);
     }
     opened = value;
-    aside.hidden = !value && !rail;
-    workspace.classList.toggle("library-panel-open", value);
-    workspace.classList.toggle("music-library-rail", rail);
-    document.body.classList.toggle(
-      "music-rail-start",
-      rail && !workspace.classList.contains("music-panels-swapped"),
-    );
+    const apply = () => {
+      aside.hidden = !value && !rail;
+      workspace.classList.toggle("library-panel-open", value);
+      workspace.classList.toggle("music-library-rail", rail);
+      // The same state on the column itself: the styles of what is inside it hang on these, so folding restyles
+      // the column only. Hung on the page, a rule ending in a tag (button, span) or * restyled every icon and cover.
+      aside.classList.toggle("is-open", value);
+      aside.classList.toggle("is-rail", rail);
+      document.body.classList.toggle(
+        "music-rail-start",
+        rail && !workspace.classList.contains("music-panels-swapped"),
+      );
+    };
+    if (gliding) glidePanels(workspace, apply);
+    else apply();
     toggle.setAttribute("aria-expanded", String(value));
     closeLabel();
     if (remember) {

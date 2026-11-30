@@ -11,7 +11,27 @@
 /* Buttons: a glass pill with a lit top edge, clearer text and icons, a lift on hover and a press. */
 :root[data-theme]
   body
-  :is(main .page-content:not(.page-music), dialog:not([class*="music"]), .cut-window, .convert-window)
+  :is(
+    main .page-content:not(.page-music),
+    dialog:not(
+      .music-settings-dialog,
+      .music-preferences-dialog,
+      .music-library-dialog,
+      .music-import-dialog,
+      .music-stage,
+      .music-lyric-card-dialog,
+      .music-stats-dialog,
+      .music-cast-dialog,
+      .music-lyrics-dialog,
+      .music-remote-dialog,
+      .music-room-dialog,
+      .music-wrapped-dialog,
+      .music-local-library,
+      .music-sound-panel
+    ),
+    .cut-window,
+    .convert-window
+  )
   :is(button.outline, button.quiet, summary.outline, .library-more > summary) {
   position: relative;
   isolation: isolate;
@@ -37,7 +57,27 @@
 }
 :root[data-theme]
   body
-  :is(main .page-content:not(.page-music), dialog:not([class*="music"]), .cut-window, .convert-window)
+  :is(
+    main .page-content:not(.page-music),
+    dialog:not(
+      .music-settings-dialog,
+      .music-preferences-dialog,
+      .music-library-dialog,
+      .music-import-dialog,
+      .music-stage,
+      .music-lyric-card-dialog,
+      .music-stats-dialog,
+      .music-cast-dialog,
+      .music-lyrics-dialog,
+      .music-remote-dialog,
+      .music-room-dialog,
+      .music-wrapped-dialog,
+      .music-local-library,
+      .music-sound-panel
+    ),
+    .cut-window,
+    .convert-window
+  )
   :is(button.outline, button.quiet, summary.outline, .library-more > summary)
   .icon {
   opacity: 1;
@@ -45,7 +85,27 @@
 /* The highlight under the pointer: a soft spot of light where the cursor is (set by app-glass.js). */
 :root[data-theme]
   body
-  :is(main .page-content:not(.page-music), dialog:not([class*="music"]), .cut-window, .convert-window)
+  :is(
+    main .page-content:not(.page-music),
+    dialog:not(
+      .music-settings-dialog,
+      .music-preferences-dialog,
+      .music-library-dialog,
+      .music-import-dialog,
+      .music-stage,
+      .music-lyric-card-dialog,
+      .music-stats-dialog,
+      .music-cast-dialog,
+      .music-lyrics-dialog,
+      .music-remote-dialog,
+      .music-room-dialog,
+      .music-wrapped-dialog,
+      .music-local-library,
+      .music-sound-panel
+    ),
+    .cut-window,
+    .convert-window
+  )
   :is(button.outline, button.quiet, summary.outline, .library-more > summary, button.primary):not(
     [data-news]
   )::after {
@@ -65,7 +125,27 @@
 }
 :root[data-theme]
   body
-  :is(main .page-content:not(.page-music), dialog:not([class*="music"]), .cut-window, .convert-window)
+  :is(
+    main .page-content:not(.page-music),
+    dialog:not(
+      .music-settings-dialog,
+      .music-preferences-dialog,
+      .music-library-dialog,
+      .music-import-dialog,
+      .music-stage,
+      .music-lyric-card-dialog,
+      .music-stats-dialog,
+      .music-cast-dialog,
+      .music-lyrics-dialog,
+      .music-remote-dialog,
+      .music-room-dialog,
+      .music-wrapped-dialog,
+      .music-local-library,
+      .music-sound-panel
+    ),
+    .cut-window,
+    .convert-window
+  )
   :is(button.outline, button.quiet, summary.outline, .library-more > summary):is(:hover, :focus-visible) {
   border-color: color-mix(in srgb, var(--glass-ink) 34%, transparent);
   background: linear-gradient(
@@ -82,7 +162,27 @@
 }
 :root[data-theme]
   body
-  :is(main .page-content:not(.page-music), dialog:not([class*="music"]), .cut-window, .convert-window)
+  :is(
+    main .page-content:not(.page-music),
+    dialog:not(
+      .music-settings-dialog,
+      .music-preferences-dialog,
+      .music-library-dialog,
+      .music-import-dialog,
+      .music-stage,
+      .music-lyric-card-dialog,
+      .music-stats-dialog,
+      .music-cast-dialog,
+      .music-lyrics-dialog,
+      .music-remote-dialog,
+      .music-room-dialog,
+      .music-wrapped-dialog,
+      .music-local-library,
+      .music-sound-panel
+    ),
+    .cut-window,
+    .convert-window
+  )
   :is(button.outline, button.quiet, summary.outline, .library-more > summary, button.primary):not(
     [data-news]
   ):hover::after {
@@ -90,21 +190,81 @@
 }
 :root[data-theme]
   body
-  :is(main .page-content:not(.page-music), dialog:not([class*="music"]), .cut-window, .convert-window)
+  :is(
+    main .page-content:not(.page-music),
+    dialog:not(
+      .music-settings-dialog,
+      .music-preferences-dialog,
+      .music-library-dialog,
+      .music-import-dialog,
+      .music-stage,
+      .music-lyric-card-dialog,
+      .music-stats-dialog,
+      .music-cast-dialog,
+      .music-lyrics-dialog,
+      .music-remote-dialog,
+      .music-room-dialog,
+      .music-wrapped-dialog,
+      .music-local-library,
+      .music-sound-panel
+    ),
+    .cut-window,
+    .convert-window
+  )
   :is(button.outline, button.quiet, summary.outline, button.primary):active {
   scale: 0.97;
   translate: 0 0;
 }
 :root[data-theme]
   body
-  :is(main .page-content:not(.page-music), dialog:not([class*="music"]), .cut-window, .convert-window)
+  :is(
+    main .page-content:not(.page-music),
+    dialog:not(
+      .music-settings-dialog,
+      .music-preferences-dialog,
+      .music-library-dialog,
+      .music-import-dialog,
+      .music-stage,
+      .music-lyric-card-dialog,
+      .music-stats-dialog,
+      .music-cast-dialog,
+      .music-lyrics-dialog,
+      .music-remote-dialog,
+      .music-room-dialog,
+      .music-wrapped-dialog,
+      .music-local-library,
+      .music-sound-panel
+    ),
+    .cut-window,
+    .convert-window
+  )
   :is(button, summary, input, select):focus-visible {
   outline: 2px solid var(--glass-accent);
   outline-offset: 2px;
 }
 :root[data-theme]
   body
-  :is(main .page-content:not(.page-music), dialog:not([class*="music"]), .cut-window, .convert-window)
+  :is(
+    main .page-content:not(.page-music),
+    dialog:not(
+      .music-settings-dialog,
+      .music-preferences-dialog,
+      .music-library-dialog,
+      .music-import-dialog,
+      .music-stage,
+      .music-lyric-card-dialog,
+      .music-stats-dialog,
+      .music-cast-dialog,
+      .music-lyrics-dialog,
+      .music-remote-dialog,
+      .music-room-dialog,
+      .music-wrapped-dialog,
+      .music-local-library,
+      .music-sound-panel
+    ),
+    .cut-window,
+    .convert-window
+  )
   button:disabled {
   opacity: 0.5;
   translate: none;
@@ -113,7 +273,27 @@
 /* Main actions keep their theme colour and gain a glass sheen. */
 :root[data-theme]
   body
-  :is(main .page-content:not(.page-music), dialog:not([class*="music"]), .cut-window, .convert-window)
+  :is(
+    main .page-content:not(.page-music),
+    dialog:not(
+      .music-settings-dialog,
+      .music-preferences-dialog,
+      .music-library-dialog,
+      .music-import-dialog,
+      .music-stage,
+      .music-lyric-card-dialog,
+      .music-stats-dialog,
+      .music-cast-dialog,
+      .music-lyrics-dialog,
+      .music-remote-dialog,
+      .music-room-dialog,
+      .music-wrapped-dialog,
+      .music-local-library,
+      .music-sound-panel
+    ),
+    .cut-window,
+    .convert-window
+  )
   button.primary {
   position: relative;
   isolation: isolate;
@@ -129,7 +309,27 @@
 }
 :root[data-theme]
   body
-  :is(main .page-content:not(.page-music), dialog:not([class*="music"]), .cut-window, .convert-window)
+  :is(
+    main .page-content:not(.page-music),
+    dialog:not(
+      .music-settings-dialog,
+      .music-preferences-dialog,
+      .music-library-dialog,
+      .music-import-dialog,
+      .music-stage,
+      .music-lyric-card-dialog,
+      .music-stats-dialog,
+      .music-cast-dialog,
+      .music-lyrics-dialog,
+      .music-remote-dialog,
+      .music-room-dialog,
+      .music-wrapped-dialog,
+      .music-local-library,
+      .music-sound-panel
+    ),
+    .cut-window,
+    .convert-window
+  )
   button.primary:hover {
   translate: 0 -1px;
 }
@@ -418,7 +618,24 @@
 
 /* Menus and windows: real frosted glass, since only one is open at a time. */
 :root[data-theme] body main:not([data-page="music"]) :is(.library-more-actions, .queue-tools-panel),
-:root[data-theme] body dialog:not([class*="music"], .music-wrapped-dialog) {
+:root[data-theme]
+  body
+  dialog:not(
+    .music-settings-dialog,
+    .music-preferences-dialog,
+    .music-library-dialog,
+    .music-import-dialog,
+    .music-stage,
+    .music-lyric-card-dialog,
+    .music-stats-dialog,
+    .music-cast-dialog,
+    .music-lyrics-dialog,
+    .music-remote-dialog,
+    .music-room-dialog,
+    .music-wrapped-dialog,
+    .music-local-library,
+    .music-sound-panel
+  ) {
   border: 1px solid color-mix(in srgb, var(--glass-ink) 18%, transparent);
   background: color-mix(in srgb, var(--theme-panel, #15171c) 92%, transparent);
   backdrop-filter: blur(22px) saturate(1.4);

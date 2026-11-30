@@ -1837,8 +1837,9 @@
 :root body main[data-page="music"] #devil-music .music-moods > button {
   flex: none;
 }
-/* Other pages keep their last rows clear of the player bar floating over them. */
-body:has(.music-dock:not([hidden])) main:not([data-page="music"]) {
+/* Other pages keep their last rows clear of the player bar floating over them. The class is set with the bar
+   (devil-music.js): a :has() on body made every hidden attribute that changed anywhere restyle the page. */
+body.has-music-player main:not([data-page="music"]) {
   padding-bottom: 176px !important;
 }
 

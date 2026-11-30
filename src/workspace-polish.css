@@ -1610,7 +1610,7 @@ body .music-now-art[role="button"]:focus-visible {
     grid-template-rows: auto minmax(0, 1fr);
     row-gap: 12px;
   }
-  :root body main[data-page="music"] #devil-music.library-panel-open > .music-library-sidebar {
+  :root body main[data-page="music"] #devil-music > .music-library-sidebar.is-open {
     height: auto;
     max-height: 180px;
     grid-row: 1;

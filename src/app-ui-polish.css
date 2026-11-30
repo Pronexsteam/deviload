@@ -17,14 +17,54 @@
    buttons were boxes beside "outline" pills in the same row of a dialog. */
 :root
   body
-  :is(main > :not(#devil-music), dialog:not([class*="music-"]))
+  :is(
+    main > :not(#devil-music),
+    dialog:not(
+      .music-settings-dialog,
+      .music-preferences-dialog,
+      .music-library-dialog,
+      .music-import-dialog,
+      .music-stage,
+      .music-lyric-card-dialog,
+      .music-stats-dialog,
+      .music-cast-dialog,
+      .music-lyrics-dialog,
+      .music-remote-dialog,
+      .music-room-dialog,
+      .music-wrapped-dialog,
+      .music-local-library,
+      .music-sound-panel
+    )
+  )
   button:is(.primary, .quiet, .outline):not(
     .icon-only,
     .transfer-button,
     .settings-nav > *,
     .library-more-actions > *
   ),
-:root body :is(main > :not(#devil-music), dialog:not([class*="music-"])) .library-more > summary,
+:root
+  body
+  :is(
+    main > :not(#devil-music),
+    dialog:not(
+      .music-settings-dialog,
+      .music-preferences-dialog,
+      .music-library-dialog,
+      .music-import-dialog,
+      .music-stage,
+      .music-lyric-card-dialog,
+      .music-stats-dialog,
+      .music-cast-dialog,
+      .music-lyrics-dialog,
+      .music-remote-dialog,
+      .music-room-dialog,
+      .music-wrapped-dialog,
+      .music-local-library,
+      .music-sound-panel
+    )
+  )
+  .library-more
+  > summary,
 :root body .queue-filters > button,
 :root body .media-library-filters > button,
 :root body .media-modes > button,
@@ -35,7 +75,25 @@
 /* A button never loses the end of its word to a narrow column ("Follow", "Save" beside a field). */
 :root
   body
-  :is(main > :not(#devil-music), dialog:not([class*="music-"]))
+  :is(
+    main > :not(#devil-music),
+    dialog:not(
+      .music-settings-dialog,
+      .music-preferences-dialog,
+      .music-library-dialog,
+      .music-import-dialog,
+      .music-stage,
+      .music-lyric-card-dialog,
+      .music-stats-dialog,
+      .music-cast-dialog,
+      .music-lyrics-dialog,
+      .music-remote-dialog,
+      .music-room-dialog,
+      .music-wrapped-dialog,
+      .music-local-library,
+      .music-sound-panel
+    )
+  )
   :is(.folder-input-row, .setting-row, .setting-actions, .server-form, .remove-actions, .audio-actions)
   > button:not(.switch, .dialog-close) {
   flex: none;
@@ -44,20 +102,96 @@
   white-space: nowrap;
 }
 /* Small buttons in the windows: one height, one type size, whatever their kind. */
-:root body dialog:not([class*="music-"], .player-dialog) button:is(.quiet, .outline, .primary).small {
+:root
+  body
+  dialog:not(
+    .music-settings-dialog,
+    .music-preferences-dialog,
+    .music-library-dialog,
+    .music-import-dialog,
+    .music-stage,
+    .music-lyric-card-dialog,
+    .music-stats-dialog,
+    .music-cast-dialog,
+    .music-lyrics-dialog,
+    .music-remote-dialog,
+    .music-room-dialog,
+    .music-wrapped-dialog,
+    .music-local-library,
+    .music-sound-panel,
+    .player-dialog
+  )
+  button:is(.quiet, .outline, .primary).small {
   min-height: var(--app-polish-s);
   padding: 0 14px;
   font-size: 12px;
   line-height: 1;
 }
-:root body dialog:not([class*="music-"], .player-dialog) button:is(.quiet, .outline).small {
+:root
+  body
+  dialog:not(
+    .music-settings-dialog,
+    .music-preferences-dialog,
+    .music-library-dialog,
+    .music-import-dialog,
+    .music-stage,
+    .music-lyric-card-dialog,
+    .music-stats-dialog,
+    .music-cast-dialog,
+    .music-lyrics-dialog,
+    .music-remote-dialog,
+    .music-room-dialog,
+    .music-wrapped-dialog,
+    .music-local-library,
+    .music-sound-panel,
+    .player-dialog
+  )
+  button:is(.quiet, .outline).small {
   font-weight: 600;
 }
-:root body dialog:not([class*="music-"], .player-dialog) button.primary.small {
+:root
+  body
+  dialog:not(
+    .music-settings-dialog,
+    .music-preferences-dialog,
+    .music-library-dialog,
+    .music-import-dialog,
+    .music-stage,
+    .music-lyric-card-dialog,
+    .music-stats-dialog,
+    .music-cast-dialog,
+    .music-lyrics-dialog,
+    .music-remote-dialog,
+    .music-room-dialog,
+    .music-wrapped-dialog,
+    .music-local-library,
+    .music-sound-panel,
+    .player-dialog
+  )
+  button.primary.small {
   font-weight: 700;
 }
 /* The main action of a window is as tall as the top bar's buttons, not taller than the field beside it. */
-:root body dialog:not([class*="music-"], .player-dialog) button.primary:not(.small) {
+:root
+  body
+  dialog:not(
+    .music-settings-dialog,
+    .music-preferences-dialog,
+    .music-library-dialog,
+    .music-import-dialog,
+    .music-stage,
+    .music-lyric-card-dialog,
+    .music-stats-dialog,
+    .music-cast-dialog,
+    .music-lyrics-dialog,
+    .music-remote-dialog,
+    .music-room-dialog,
+    .music-wrapped-dialog,
+    .music-local-library,
+    .music-sound-panel,
+    .player-dialog
+  )
+  button.primary:not(.small) {
   min-height: var(--app-polish-l);
   padding: 0 20px;
   font-size: 13px;
@@ -156,7 +290,25 @@
 /* Fields the glass skips (passwords, dates, files, long text) match the glass fields beside them. */
 :root.liquid-lens:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"])
   body
-  :is(main > :not(#devil-music), dialog:not([class*="music-"]))
+  :is(
+    main > :not(#devil-music),
+    dialog:not(
+      .music-settings-dialog,
+      .music-preferences-dialog,
+      .music-library-dialog,
+      .music-import-dialog,
+      .music-stage,
+      .music-lyric-card-dialog,
+      .music-stats-dialog,
+      .music-cast-dialog,
+      .music-lyrics-dialog,
+      .music-remote-dialog,
+      .music-room-dialog,
+      .music-wrapped-dialog,
+      .music-local-library,
+      .music-sound-panel
+    )
+  )
   :is(
     input:is([type="password"], [type="datetime-local"], [type="email"], [type="tel"], [type="file"]),
     textarea
