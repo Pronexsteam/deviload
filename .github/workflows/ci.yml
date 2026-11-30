@@ -98,6 +98,11 @@ jobs:
           for distro in debian:13 ubuntu:24.04; do
             docker run --rm -v "$PWD:/workspace:ro" "$distro" bash -c '
               set -euo pipefail
+              # Ubuntu fetches from the Azure mirror the runner itself uses; archive.ubuntu.com is often out of reach.
+              if [ -f /etc/apt/sources.list.d/ubuntu.sources ]; then
+                sed -i -E "s#http://(archive|security)\.ubuntu\.com/ubuntu#http://azure.archive.ubuntu.com/ubuntu#g" /etc/apt/sources.list.d/ubuntu.sources
+              fi
+              echo "Acquire::Retries \"5\";" > /etc/apt/apt.conf.d/80-retries
               apt-get update -qq
               DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3 squashfs-tools xvfb xauth xdotool dbus-x11 libwebkit2gtk-4.1-0 libayatana-appindicator3-1 libxdo3 libasound2t64 gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav
               useradd -m tester
