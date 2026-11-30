@@ -1,0 +1,3008 @@
+/* Devil Music on iPhone: a portrait phone (about 414 x 896 CSS px, iPhone XS Max), loaded after every desktop
+   stylesheet. The look is the native iPhone music one: flat calm surfaces that follow the system's light or
+   dark appearance, the system font, large titles, white rounded cards, a floating tab bar with a mini player
+   above it, and a full player tinted with the cover's colours. No wallpaper, cover wash or glow. Only the small
+   controls that float over the page are Liquid Glass, the iOS way (see "Liquid Glass" at the end); the page,
+   its cards and rows stay solid, since every blurred surface is repainted when what is under it scrolls and an
+   A12 pays for that on every frame. The one accent is the app's red. Everything hangs on :root.is-phone, set
+   by boot.js and the page template; phone-shell.js adds the tab bar. */
+
+/* ---- Colours and type ------------------------------------------------------------------------------------- */
+:root.is-phone {
+  --phone-top: env(safe-area-inset-top, 0px);
+  --phone-bottom: env(safe-area-inset-bottom, 0px);
+  --phone-left: env(safe-area-inset-left, 0px);
+  --phone-right: env(safe-area-inset-right, 0px);
+  --phone-edge: 16px;
+  --phone-font: -apple-system, "SF Pro Text", system-ui, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --phone-display: -apple-system, "SF Pro Display", system-ui, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  /* The tab bar and the mini player float above the home indicator, one over the other. */
+  --phone-tabbar-height: 62px;
+  --phone-tabbar-lift: max(8px, calc(var(--phone-bottom) - 10px));
+  --phone-mini-height: 62px;
+  --phone-mini-lift: calc(var(--phone-tabbar-lift) + var(--phone-tabbar-height) + 8px);
+  /* What the bottom of a scrolling page keeps free for both. */
+  --phone-dock-space: calc(var(--phone-mini-lift) + var(--phone-mini-height) + 28px);
+  --phone-bg: #f4f1ee;
+  --phone-card: #ffffff;
+  --phone-fill: #ebe6e1;
+  --phone-fill-strong: #e0d9d2;
+  --phone-ink: #1c1a19;
+  --phone-muted: #7b746e;
+  --phone-line: rgba(70, 50, 30, 0.11);
+  --phone-accent: #e5304f;
+  --phone-shadow: 0 1px 2px rgba(70, 45, 20, 0.05), 0 8px 24px rgba(70, 45, 20, 0.06);
+  --phone-float: 0 2px 6px rgba(70, 45, 20, 0.06), 0 14px 34px rgba(70, 45, 20, 0.12);
+  /* Liquid Glass: a translucent fill that blurs and saturates what is under it, a sheen over its top half and a
+     bright rim, brightest along the top edge. */
+  --glass-fill: rgba(255, 255, 255, 0.62);
+  --glass-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.5) 0%, rgba(255, 255, 255, 0.08) 50%, rgba(255, 255, 255, 0) 51%);
+  --glass-blur: blur(24px) saturate(180%);
+  --glass-rim: inset 0 1px 0.5px rgba(255, 255, 255, 0.95), inset 0 0 0 0.5px rgba(255, 255, 255, 0.55),
+    inset 0 -1px 1px rgba(255, 255, 255, 0.25);
+  --glass-shadow: 0 1px 3px rgba(60, 40, 20, 0.06), 0 10px 30px rgba(60, 40, 20, 0.12);
+  --glass-bubble: rgba(255, 255, 255, 0.78);
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+}
+@media (prefers-color-scheme: dark) {
+  :root.is-phone {
+    --phone-bg: #000000;
+    --phone-card: #1c1c1e;
+    --phone-fill: #2c2c2e;
+    --phone-fill-strong: #3a3a3c;
+    --phone-ink: #f5f5f7;
+    --phone-muted: #98989f;
+    --phone-line: rgba(255, 255, 255, 0.1);
+    --phone-accent: #ff3b5c;
+    --phone-shadow: none;
+    --phone-float: 0 10px 30px rgba(0, 0, 0, 0.55);
+    --glass-fill: rgba(34, 34, 38, 0.56);
+    --glass-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.02) 50%, rgba(255, 255, 255, 0) 51%);
+    --glass-rim: inset 0 1px 0.5px rgba(255, 255, 255, 0.22), inset 0 0 0 0.5px rgba(255, 255, 255, 0.1),
+      inset 0 -1px 1px rgba(255, 255, 255, 0.05);
+    --glass-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+    --glass-bubble: rgba(255, 255, 255, 0.14);
+  }
+}
+/* The desktop themes' colours, all from the phone palette, so every shared rule paints in it. */
+html:root.is-phone[data-theme] {
+  color-scheme: light;
+  --theme-bg: var(--phone-bg);
+  --theme-text: var(--phone-ink);
+  --theme-muted: var(--phone-muted);
+  --theme-line: var(--phone-line);
+  --theme-surface: var(--phone-card);
+  --theme-surface-strong: var(--phone-card);
+  --theme-input: var(--phone-fill);
+  --theme-accent: var(--phone-ink);
+  --theme-accent-text: var(--phone-card);
+  --theme-hover: var(--phone-fill);
+  --theme-selected: var(--phone-fill-strong);
+  --theme-shadow: none;
+  --workspace-panel: var(--phone-card);
+  --workspace-input: var(--phone-fill);
+  --workspace-ink: var(--phone-ink);
+  --workspace-muted: var(--phone-muted);
+  --workspace-line: var(--phone-line);
+  --workspace-hover: var(--phone-fill);
+  --workspace-accent: var(--phone-ink);
+  --ui-panel: var(--phone-card);
+  --ui-popup: var(--phone-card);
+  --ui-ink: var(--phone-ink);
+  --ui-muted: var(--phone-muted);
+  --ui-line: var(--phone-line);
+  --glass-ink: var(--phone-ink);
+  --player-ink: var(--phone-ink);
+  --player-muted: var(--phone-muted);
+  --player-hover: var(--phone-fill);
+  --player-primary: var(--phone-ink);
+  --player-on-primary: var(--phone-card);
+  --ink: var(--phone-ink);
+  --muted: var(--phone-muted);
+  --line: var(--phone-line);
+  --accent: var(--phone-ink);
+  --surface: var(--phone-card);
+  --surface-2: var(--phone-card);
+  --atmosphere-base: none;
+  --atmosphere-panel: var(--phone-card);
+  --atmosphere-dock: var(--phone-card);
+  background: var(--phone-bg) !important;
+  color: var(--phone-ink);
+  font-family: var(--phone-font);
+}
+@media (prefers-color-scheme: dark) {
+  html:root.is-phone[data-theme] {
+    color-scheme: dark;
+  }
+}
+:root.is-phone body {
+  display: block;
+  grid-template-columns: none;
+  overscroll-behavior: none;
+  background: var(--phone-bg) !important;
+  color: var(--phone-ink);
+  font-family: var(--phone-font) !important;
+  letter-spacing: normal;
+}
+:root.is-phone body :is(button, input, select, textarea, summary, h1, h2, h3, h4, strong, small, p, span) {
+  font-family: inherit;
+}
+:root.is-phone body :is(button, summary, [role="button"], .music-tabs, .music-moods, .music-dock, .phone-tabbar) {
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+/* iOS zooms into any focused field whose text is smaller than 16px. */
+:root.is-phone
+  body
+  :is(input:not([type="range"]):not([type="checkbox"]):not([type="radio"]), select, textarea) {
+  font-size: 16px !important;
+}
+
+/* ---- Features the phone does not have -------------------------------------------------------------------
+   Their commands answer "Unavailable on iPhone" in boot.js; here their entry points go away. */
+:root.is-phone
+  body
+  :is(
+    #music-mini-open,
+    .music-mini-launch,
+    #music-cast-open,
+    #music-cast-stop,
+    .music-cast-stop,
+    .music-cast-badge,
+    #music-room-open,
+    .music-room-badge,
+    #music-remote-open,
+    #music-clip-open,
+    .music-clip-toggle,
+    .music-canvas-toggle,
+    .music-canvas-settings,
+    .music-recognize-standalone,
+    .music-recognize-menu,
+    #music-search-shortcut,
+    .music-lighting,
+    .music-control-api,
+    .quick-theme-layout,
+    .quick-theme-switcher,
+    .music-panel-toggle,
+    .music-panel-resizer,
+    .music-layout-bar,
+    .music-layout-toggle,
+    .music-layout-marker,
+    .music-layout-ghost,
+    [data-update-engine],
+    [data-export-playback-report],
+    .phone-shell-stubs
+  ) {
+  display: none !important;
+}
+/* Unlabelled buttons, known by their symbol: lyrics on the desktop, keyboard shortcuts, downloads. */
+:root.is-phone
+  body
+  :is(.music-dock-menu, .music-page-menu, .music-context-menu, .music-dock-extras)
+  > button:has(> .icon:is([data-icon="monitor"], [data-icon="keyboard"])),
+:root.is-phone body .music-heading-actions > button:has(> .icon[data-icon="folder-open"]),
+:root.is-phone body .music-catalog-context:has(#music-discord-presence),
+:root.is-phone body .music-lyrics-desktop {
+  display: none !important;
+}
+/* A setting that only makes sense on the desktop: song notices while the app sits in the tray. */
+:root.is-phone body #music-preferences .music-song-notice {
+  display: none !important;
+}
+/* iOS sets the volume with the phone's buttons only: the page cannot change it. */
+:root.is-phone body :is(.music-volume-mark, .music-dock-extras > input[type="range"], .music-volume-bubble) {
+  display: none !important;
+}
+
+/* ---- No ambient: wallpapers, cover washes, glows and glass ----------------------------------------------- */
+:root.is-phone body :is(.ambient-scene, .music-page-canvas, .theme-glass-scene, .music-scene-backdrop),
+:root.is-phone body :is(.music-ambient-glow, .music-preview-ambient, .liquid-lens-rim, .music-character-halo),
+:root.is-phone body #music-now-playing :is(.music-stage-background, .music-stage-canvas) {
+  display: none !important;
+}
+:root.is-phone body::before,
+:root.is-phone body::after {
+  content: none !important;
+  display: none !important;
+}
+/* No blur anywhere but the glass controls at the end of this file. */
+:root.is-phone *,
+:root.is-phone *::before,
+:root.is-phone *::after {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+:root.is-phone body main[data-page="music"],
+:root.is-phone body main[data-page="music"] #devil-music,
+:root.is-phone body main[data-page="music"] #devil-music > .music-main-content {
+  background: var(--phone-bg) !important;
+  box-shadow: none !important;
+  border: 0 !important;
+}
+/* Covers are squares with soft corners everywhere: no picture discs turning, no spindles. */
+:root.is-phone body .picture-disc,
+:root.is-phone body .picture-disc-rotor,
+:root.is-phone body .picture-disc-rotor > img {
+  border-radius: inherit !important;
+  clip-path: none !important;
+  animation: none !important;
+  box-shadow: none !important;
+}
+:root.is-phone body .picture-disc-rotor {
+  inset: 0 !important;
+  background: var(--phone-fill) !important;
+}
+:root.is-phone body .picture-disc::before,
+:root.is-phone body .picture-disc::after,
+:root.is-phone body .picture-disc-rotor::before,
+:root.is-phone body .picture-disc-rotor::after {
+  content: none !important;
+  display: none !important;
+}
+:root.is-phone body .music-art {
+  background: var(--phone-fill);
+  box-shadow: none !important;
+}
+
+/* ---- Page frame ---------------------------------------------------------------------------------------------
+   The header holds only the back arrow (on pages that have one) and, on the Search tab, the search field. The
+   music workspace scrolls inside itself (the desktop app shell) and keeps room at its bottom for the bars. */
+:root.is-phone body main[data-page="music"] {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 0 calc(var(--phone-edge) + var(--phone-right)) 0 calc(var(--phone-edge) + var(--phone-left)) !important;
+}
+:root.is-phone body main[data-page="music"] > .topbar {
+  display: flex !important;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px !important;
+  min-height: 0 !important;
+  margin: 0;
+  padding: calc(var(--phone-top) + 4px) 0 4px !important;
+  grid-template-columns: none;
+  background: var(--phone-bg) !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+:root.is-phone body main[data-page="music"] > .topbar::before,
+:root.is-phone body main[data-page="music"] > .topbar::after {
+  display: none !important;
+}
+:root.is-phone body main[data-page="music"] > .topbar > :is(.workspace-breadcrumb, .topbar-actions) {
+  display: none !important;
+}
+:root.is-phone body main[data-page="music"] > .topbar > .music-navigation {
+  display: flex;
+  order: 1;
+  flex: none;
+  gap: 0;
+}
+:root.is-phone body main[data-page="music"] > .topbar .music-navigation-home,
+:root.is-phone body main[data-page="music"] > .topbar .music-navigation-back:disabled,
+:root.is-phone body:is([data-phone-view="home"], [data-phone-view="library"], [data-phone-view="favorites"], [data-phone-view="recent"])
+  main[data-page="music"]
+  > .topbar
+  .music-navigation-back {
+  display: none !important;
+}
+:root.is-phone body main[data-page="music"] > .topbar .music-navigation-back {
+  width: 44px !important;
+  min-width: 44px !important;
+  height: 44px !important;
+  min-height: 44px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 50% !important;
+  color: var(--phone-ink) !important;
+  background: var(--phone-card) !important;
+  box-shadow: var(--phone-shadow) !important;
+  font-size: 0 !important;
+}
+:root.is-phone body main[data-page="music"] > .topbar .music-navigation-back .icon {
+  width: 19px;
+  height: 19px;
+}
+/* The search field: the whole row on the Search tab, nowhere else. */
+:root.is-phone body main[data-page="music"] > .topbar > #music-search {
+  display: none !important;
+  order: 3;
+  flex: 1 1 0 !important;
+  width: auto !important;
+  min-width: 0;
+  min-height: 46px !important;
+  margin: 6px 0 4px !important;
+  padding: 0 6px 0 14px !important;
+  border: 0 !important;
+  border-radius: 14px !important;
+  background: var(--phone-card) !important;
+  box-shadow: var(--phone-shadow) !important;
+  color: var(--phone-ink);
+}
+:root.is-phone body[data-phone-tab="search"] main[data-page="music"] > .topbar > #music-search {
+  display: flex !important;
+}
+:root.is-phone body .topbar #music-search input {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  color: var(--phone-ink) !important;
+}
+:root.is-phone body .topbar #music-search input::placeholder {
+  color: var(--phone-muted);
+}
+:root.is-phone body .topbar #music-search .music-search-submit {
+  display: none !important;
+}
+:root.is-phone body .topbar #music-search > .icon {
+  color: var(--phone-muted);
+}
+/* The Search tab's large title over the field. */
+:root.is-phone body[data-phone-tab="search"] main[data-page="music"] > .topbar > .music-navigation {
+  min-height: 0;
+}
+
+:root.is-phone body main[data-page="music"] #devil-music {
+  padding-top: 0;
+}
+:root.is-phone body main[data-page="music"] #devil-music > .music-main-content {
+  padding: 8px 0 var(--phone-dock-space) !important;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+:root.is-phone body main[data-page="music"] #devil-music > .music-main-content::-webkit-scrollbar {
+  display: none;
+}
+:root.is-phone body.has-music-player main[data-page="music"],
+:root.is-phone body main[data-page="music"] {
+  padding-bottom: 0 !important;
+}
+
+/* Large titles and small captions, the way iPhone apps head a page. */
+:root.is-phone body #devil-music .music-content-heading {
+  display: block;
+  margin: 4px 0 14px !important;
+  padding: 0 !important;
+  text-align: left !important;
+}
+:root.is-phone body #devil-music .music-content-heading > div {
+  display: block;
+  text-align: left !important;
+}
+:root.is-phone body #devil-music .music-content-heading .music-eyebrow {
+  display: block;
+  margin: 0 0 2px;
+  color: var(--phone-muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+:root.is-phone body #devil-music .music-content-heading h3 {
+  margin: 0 !important;
+  color: var(--phone-ink);
+  font-family: var(--phone-display);
+  font-size: 32px !important;
+  font-weight: 700 !important;
+  line-height: 1.12 !important;
+  letter-spacing: -0.02em;
+  text-align: left !important;
+}
+:root.is-phone body #devil-music .music-eyebrow {
+  color: var(--phone-muted);
+  letter-spacing: 0.06em;
+}
+:root.is-phone body #devil-music :is(.music-status, .music-attribution) {
+  color: var(--phone-muted);
+}
+:root.is-phone body #devil-music .music-attribution {
+  margin-top: 24px;
+  font-size: 11px;
+  text-align: center;
+}
+
+/* The toolbar keeps only the home greeting; the library drawer and the desktop tools are the tab bar's now. */
+:root.is-phone body main[data-page="music"] #devil-music .music-toolbar {
+  display: block !important;
+  min-height: 0 !important;
+  height: auto !important;
+  position: static !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: none !important;
+  box-shadow: none !important;
+}
+:root.is-phone body main[data-page="music"] #devil-music .music-toolbar::before,
+:root.is-phone body main[data-page="music"] #devil-music .music-toolbar::after {
+  display: none !important;
+}
+:root.is-phone body #devil-music .music-toolbar > :is(.music-library-panel-toggle, .music-heading-actions) {
+  display: none !important;
+}
+:root.is-phone body #devil-music:not([data-view="home"]) .music-toolbar,
+:root.is-phone body[data-phone-tab="search"] #devil-music .music-toolbar {
+  display: none !important;
+}
+/* Library pages: Library, Liked songs and History as a row of pills; Discover is the Home tab. */
+:root.is-phone body #devil-music .music-tabs {
+  display: none !important;
+}
+:root.is-phone body #devil-music:is([data-view="library"], [data-view="favorites"], [data-view="recent"]) .music-tabs {
+  display: flex !important;
+  flex-direction: row !important;
+  gap: 8px !important;
+  margin: 2px calc(-1 * var(--phone-edge)) 14px !important;
+  padding: 4px var(--phone-edge) 8px !important;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border: 0 !important;
+  background: none !important;
+  /* If a language's labels run long the row scrolls, fading out at the edge. */
+  -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent);
+}
+:root.is-phone body #devil-music .music-tabs::-webkit-scrollbar {
+  display: none;
+}
+:root.is-phone body #devil-music .music-tabs > button {
+  display: inline-flex !important;
+  align-items: center;
+  gap: 7px;
+  width: auto !important;
+  flex: none;
+  min-height: 44px !important;
+  padding: 0 18px !important;
+  border: 0 !important;
+  border-radius: 999px !important;
+  color: var(--phone-ink) !important;
+  background: var(--phone-card) !important;
+  box-shadow: var(--phone-shadow) !important;
+  font-size: 14px !important;
+  font-weight: 600 !important;
+}
+:root.is-phone body #devil-music .music-tabs > button .icon {
+  display: none !important;
+}
+:root.is-phone body #devil-music .music-tabs > button:not([data-music-view]),
+:root.is-phone body #devil-music .music-tabs > button[data-music-view="home"] {
+  display: none !important;
+}
+:root.is-phone body #devil-music .music-tabs > button.selected {
+  color: var(--phone-card) !important;
+  background: var(--phone-ink) !important;
+}
+
+/* ---- Home ----------------------------------------------------------------------------------------------------
+   The date, a large light greeting with the round buttons beside it, the week as one big gradient card, the
+   quick tiles in two columns, then the shelves. */
+:root.is-phone body #devil-music .music-welcome {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "copy actions" "stats stats";
+  align-items: end;
+  gap: 18px 12px !important;
+  width: auto !important;
+  margin: 0 0 14px !important;
+  padding: 10px 0 0 !important;
+  border: 0 !important;
+  background: none !important;
+  box-shadow: none !important;
+}
+:root.is-phone body #devil-music:not([data-view="home"]) .music-welcome,
+:root.is-phone body[data-phone-tab="search"] #devil-music .music-welcome {
+  display: none !important;
+}
+:root.is-phone body #devil-music .music-welcome > :not(.music-welcome-copy, .topbar-actions, .music-sidebar-stats) {
+  display: none !important;
+}
+:root.is-phone body #devil-music .music-welcome-copy {
+  grid-area: copy;
+  display: flex !important;
+  flex-direction: column;
+  min-width: 0;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+:root.is-phone body #devil-music .music-welcome-copy .phone-date {
+  margin: 0 0 6px;
+  color: var(--phone-muted);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  line-height: 1.2;
+  text-transform: uppercase;
+}
+:root.is-phone body #devil-music .music-welcome-copy h2 {
+  margin: 0 !important;
+  color: var(--phone-ink) !important;
+  font-family: var(--phone-display);
+  font-size: 34px !important;
+  font-weight: 300 !important;
+  line-height: 1.08 !important;
+  letter-spacing: -0.02em !important;
+  white-space: normal;
+  background: none !important;
+  -webkit-text-fill-color: currentColor !important;
+}
+:root.is-phone body #devil-music .music-welcome-copy p {
+  margin: 4px 0 0 !important;
+  overflow: hidden;
+  color: var(--phone-muted) !important;
+  font-size: 15px !important;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The round buttons: language and settings. */
+:root.is-phone body #devil-music .music-welcome > .topbar-actions {
+  grid-area: actions;
+  display: flex !important;
+  align-items: center;
+  gap: 10px !important;
+  margin: 0 0 4px !important;
+}
+:root.is-phone body #devil-music .music-welcome > .topbar-actions > :not(.lang-menu, #music-settings-top) {
+  display: none !important;
+}
+:root.is-phone body #devil-music .music-welcome .lang-menu {
+  position: relative;
+}
+:root.is-phone body #devil-music .music-welcome :is(.lang-menu > summary, #music-settings-top) {
+  display: grid !important;
+  place-items: center;
+  width: 46px !important;
+  min-width: 46px !important;
+  height: 46px !important;
+  min-height: 46px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 50% !important;
+  color: var(--phone-ink) !important;
+  background: var(--phone-card) !important;
+  box-shadow: var(--phone-shadow) !important;
+  font-size: 13px !important;
+  font-weight: 700 !important;
+  list-style: none;
+}
+:root.is-phone body #devil-music .music-welcome .lang-menu > summary::-webkit-details-marker {
+  display: none;
+}
+:root.is-phone body #devil-music .music-welcome .lang-menu > summary::after {
+  display: none !important;
+}
+:root.is-phone body #devil-music .music-welcome #music-settings-top .icon {
+  width: 21px;
+  height: 21px;
+}
+:root.is-phone body #devil-music .music-welcome .lang-options {
+  position: absolute;
+  top: calc(100% + 8px) !important;
+  right: 0 !important;
+  left: auto !important;
+  z-index: 40;
+}
+
+/* The week: one big card in the app's colours. */
+:root.is-phone body #devil-music .music-welcome > .music-sidebar-stats {
+  grid-area: stats;
+  position: relative;
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto auto 1fr;
+  align-items: end;
+  gap: 0 12px !important;
+  min-height: 150px;
+  width: auto !important;
+  max-width: none !important;
+  margin: 0 !important;
+  padding: 20px 22px 20px !important;
+  box-sizing: border-box;
+  overflow: hidden;
+  border: 0 !important;
+  border-radius: 26px !important;
+  color: #fff !important;
+  background:
+    radial-gradient(120% 110% at 0% 100%, rgba(78, 46, 160, 0.85), transparent 60%),
+    radial-gradient(90% 120% at 100% 0%, rgba(240, 160, 70, 0.9), transparent 62%),
+    linear-gradient(120deg, #7a3fb8 0%, #d63a5f 50%, #e2774a 100%) !important;
+  box-shadow: none !important;
+  cursor: pointer;
+}
+:root.is-phone body #devil-music .music-welcome > .music-sidebar-stats::before {
+  content: none !important;
+}
+:root.is-phone body #devil-music .music-welcome > .music-sidebar-stats::after {
+  content: "" !important;
+  position: absolute;
+  top: 20px;
+  right: 18px;
+  width: 20px;
+  height: 20px;
+  background: rgba(255, 255, 255, 0.85);
+  -webkit-mask: url("assets/icons/caret-right.svg") center/contain no-repeat;
+  mask: url("assets/icons/caret-right.svg") center/contain no-repeat;
+}
+:root.is-phone body #devil-music .music-sidebar-stats-label {
+  grid-column: 1;
+  grid-row: 1;
+  align-self: start;
+  color: rgba(255, 255, 255, 0.86) !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.08em !important;
+  text-transform: uppercase;
+}
+:root.is-phone body #devil-music .music-welcome > .music-sidebar-stats > strong {
+  grid-column: 1;
+  grid-row: 2;
+  margin: 26px 0 2px !important;
+  color: #fff !important;
+  font-family: var(--phone-display);
+  font-size: 44px !important;
+  font-weight: 300 !important;
+  line-height: 1 !important;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+:root.is-phone body #devil-music .music-sidebar-stats-note {
+  max-width: none !important;
+  grid-column: 1;
+  grid-row: 3;
+  align-self: start;
+  margin-top: 6px;
+  overflow: hidden;
+  color: rgba(255, 255, 255, 0.92) !important;
+  font-size: 15px !important;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:root.is-phone body #devil-music .music-sidebar-stats-chart {
+  display: flex !important;
+  align-items: stretch;
+  gap: 5px;
+  grid-column: 2;
+  grid-row: 2 / 4;
+  align-self: end;
+  width: 112px !important;
+  height: 64px !important;
+  margin: 0 !important;
+}
+:root.is-phone body #devil-music .music-sidebar-stats-chart .music-stats-track {
+  background: rgba(255, 255, 255, 0.22) !important;
+}
+:root.is-phone body #devil-music .music-sidebar-stats-chart .music-stats-fill {
+  background: rgba(255, 255, 255, 0.92) !important;
+  box-shadow: none !important;
+}
+:root.is-phone body #devil-music .music-sidebar-stats-chart .music-stats-weekday {
+  color: rgba(255, 255, 255, 0.75) !important;
+}
+:root.is-phone body #devil-music .music-sidebar-stats-detail {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+
+/* Quick tiles: two columns of white cards, the cover flush on the left. The song to continue spans both. */
+:root.is-phone body #devil-music .music-quick-grid {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  grid-auto-rows: 58px !important;
+  gap: 10px !important;
+  margin: 0 0 30px !important;
+  padding: 0 !important;
+}
+:root.is-phone body #devil-music:not([data-view="home"]) .music-quick-grid,
+:root.is-phone body[data-phone-tab="search"] #devil-music .music-quick-grid {
+  display: none !important;
+}
+:root.is-phone body #devil-music .music-quick-grid > * {
+  position: relative;
+  display: flex !important;
+  align-items: center;
+  gap: 12px !important;
+  min-width: 0;
+  width: auto !important;
+  height: 58px !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 12px 0 0 !important;
+  overflow: hidden;
+  border: 0 !important;
+  border-radius: 14px !important;
+  color: var(--phone-ink) !important;
+  background: var(--phone-card) !important;
+  box-shadow: var(--phone-shadow) !important;
+  transform: none !important;
+  text-align: left;
+}
+:root.is-phone body #devil-music .music-quick-grid > *::before,
+:root.is-phone body #devil-music .music-quick-grid > *::after {
+  display: none !important;
+}
+:root.is-phone body #devil-music .music-quick-art {
+  display: grid !important;
+  place-items: center;
+  flex: none;
+  width: 58px !important;
+  height: 58px !important;
+  margin: 0 !important;
+  border-radius: 0 !important;
+  overflow: hidden;
+  color: var(--phone-ink);
+  background: var(--phone-fill) !important;
+  box-shadow: none !important;
+}
+:root.is-phone body #devil-music .music-quick-art .icon {
+  width: 22px !important;
+  height: 22px !important;
+}
+:root.is-phone body #devil-music .music-quick-art :is(img, .music-art) {
+  width: 100% !important;
+  height: 100% !important;
+  border-radius: 0 !important;
+  object-fit: cover;
+}
+:root.is-phone body #devil-music .music-quick-grid > * strong {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--phone-ink) !important;
+  font-size: 15px !important;
+  font-weight: 600 !important;
+  line-height: 1.2 !important;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Liked songs keeps a warm accent behind its heart. */
+:root.is-phone body #devil-music .music-quick-tile:has(.icon[data-icon^="heart"]) .music-quick-art {
+  color: #fff;
+  background: linear-gradient(135deg, #ff5f6d, #e5304f 55%, #b8306f) !important;
+}
+/* The song to continue. */
+:root.is-phone body #devil-music .music-quick-grid > .music-hero.has-track {
+  grid-column: 1 / -1;
+}
+:root.is-phone body #devil-music .music-hero.has-track .music-hero-cover {
+  flex: none;
+  width: 58px !important;
+  height: 58px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  overflow: hidden;
+  background: var(--phone-fill) !important;
+  box-shadow: none !important;
+  transform: none !important;
+}
+:root.is-phone body #devil-music .music-hero.has-track .music-hero-cover .picture-disc {
+  width: 100% !important;
+  height: 100% !important;
+  border-radius: 0 !important;
+}
+:root.is-phone body #devil-music .music-hero.has-track .music-hero-story {
+  display: flex !important;
+  flex-direction: column-reverse;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+:root.is-phone body #devil-music .music-hero.has-track .music-hero-story .music-eyebrow {
+  color: var(--phone-muted) !important;
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.06em;
+  line-height: 1.2 !important;
+}
+:root.is-phone body #devil-music .music-hero.has-track .music-hero-story h2 {
+  display: block !important;
+  margin: 0 !important;
+  overflow: hidden;
+  color: var(--phone-ink) !important;
+  font-size: 15px !important;
+  font-weight: 600 !important;
+  line-height: 1.25 !important;
+  letter-spacing: 0 !important;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  -webkit-line-clamp: unset !important;
+}
+:root.is-phone body #devil-music .music-hero.has-track > :not(.music-hero-cover, .music-hero-story) {
+  display: none !important;
+}
+/* Its Continue button covers the whole tile, unseen: a tap anywhere on it continues the song. */
+:root.is-phone body #devil-music .music-hero.has-track .music-hero-story > .music-primary {
+  position: absolute !important;
+  inset: 0 !important;
+  z-index: 1;
+  width: auto !important;
+  height: auto !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border-radius: inherit !important;
+  opacity: 0;
+  font-size: 0 !important;
+}
+:root.is-phone body #devil-music .music-hero.has-track .music-hero-story > :not(.music-primary, .music-eyebrow, h2) {
+  display: none !important;
+}
+/* A first visit has no song to continue: the welcome stays a plain card. */
+:root.is-phone body #devil-music .music-hero:not(.has-track) {
+  grid-column: 1 / -1;
+  grid-row: span 3;
+  height: auto !important;
+  padding: 22px !important;
+  align-items: flex-start;
+}
+:root.is-phone body #devil-music .music-hero:not(.has-track) :is(.music-character, .music-hero-number) {
+  display: none !important;
+}
+:root.is-phone body #devil-music .music-hero:not(.has-track) h2 {
+  color: var(--phone-ink) !important;
+  font-size: 28px !important;
+  font-weight: 700 !important;
+}
+
+/* Moods: hidden on the Home tab; on the Search tab, before a search, they are the page, as colour tiles. */
+:root.is-phone body #devil-music .music-moods {
+  display: none !important;
+}
+:root.is-phone body[data-phone-tab="search"] #devil-music[data-view="home"] .music-moods {
+  display: grid !important;
+  mask-image: none !important;
+  -webkit-mask-image: none !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px !important;
+  margin: 10px 0 0 !important;
+  padding: 0 !important;
+  overflow: visible !important;
+}
+:root.is-phone body[data-phone-tab="search"] #devil-music[data-view="home"] .music-moods::before {
+  content: "";
+  display: none;
+}
+:root.is-phone body[data-phone-tab="search"] #devil-music[data-view="home"] :is(#music-shelves, .music-content-heading, .music-attribution) {
+  display: none !important;
+}
+:root.is-phone body #devil-music .music-moods > .music-moods-arrow {
+  display: none !important;
+}
+:root.is-phone body #devil-music .music-moods > button[data-music-mood] {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  height: 92px;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 14px 12px !important;
+  overflow: hidden;
+  border: 0 !important;
+  border-radius: 16px !important;
+  color: #fff !important;
+  background: #6f5bd6 !important;
+  box-shadow: none !important;
+  font-size: 17px !important;
+  font-weight: 700 !important;
+  line-height: 1.15;
+  text-align: left;
+  white-space: normal;
+}
+:root.is-phone body #devil-music .music-moods > button[data-music-mood]:nth-of-type(8n + 1) {
+  background: linear-gradient(140deg, #e5304f, #f07a4a) !important;
+}
+:root.is-phone body #devil-music .music-moods > button[data-music-mood]:nth-of-type(8n + 2) {
+  background: linear-gradient(140deg, #3d8bd9, #6fc3d6) !important;
+}
+:root.is-phone body #devil-music .music-moods > button[data-music-mood]:nth-of-type(8n + 3) {
+  background: linear-gradient(140deg, #4f6b5a, #7fa36f) !important;
+}
+:root.is-phone body #devil-music .music-moods > button[data-music-mood]:nth-of-type(8n + 4) {
+  background: linear-gradient(140deg, #8a5a2b, #d19a4b) !important;
+}
+:root.is-phone body #devil-music .music-moods > button[data-music-mood]:nth-of-type(8n + 5) {
+  background: linear-gradient(140deg, #3a2f7a, #7a4fc0) !important;
+}
+:root.is-phone body #devil-music .music-moods > button[data-music-mood]:nth-of-type(8n + 6) {
+  background: linear-gradient(140deg, #b8306f, #e56b9a) !important;
+}
+:root.is-phone body #devil-music .music-moods > button[data-music-mood]:nth-of-type(8n + 7) {
+  background: linear-gradient(140deg, #20807a, #52c0a0) !important;
+}
+:root.is-phone body #devil-music .music-moods > button[data-music-mood]:nth-of-type(8n + 8) {
+  background: linear-gradient(140deg, #c2511f, #f0a640) !important;
+}
+
+
+/* ---- Shelves and cards ---------------------------------------------------------------------------------- */
+:root.is-phone body #devil-music .music-shelves {
+  gap: 0 !important;
+}
+:root.is-phone body #devil-music .music-shelf {
+  margin: 0 0 30px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: none !important;
+  box-shadow: none !important;
+}
+:root.is-phone body #devil-music .music-shelf-heading {
+  display: flex !important;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 0 !important;
+  margin: 0 0 12px !important;
+  padding: 0 !important;
+}
+:root.is-phone body #devil-music .music-shelf-heading :is(h3, h4) {
+  margin: 0 !important;
+  overflow: hidden;
+  color: var(--phone-ink) !important;
+  font-family: var(--phone-display);
+  font-size: 23px !important;
+  font-weight: 600 !important;
+  line-height: 1.15 !important;
+  letter-spacing: -0.01em !important;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:root.is-phone body #devil-music .music-shelf-heading :is(p, small, .music-eyebrow) {
+  color: var(--phone-muted) !important;
+  font-size: 13px !important;
+}
+:root.is-phone body #devil-music .music-shelf-views,
+:root.is-phone body #devil-music .music-shelf-arrow {
+  display: none !important;
+}
+:root.is-phone body #devil-music .music-shelf-heading > .music-filter-chip {
+  flex: none;
+  min-height: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  color: var(--phone-accent) !important;
+  background: none !important;
+  box-shadow: none !important;
+  font-size: 15px !important;
+  font-weight: 500 !important;
+}
+:root.is-phone body #devil-music .music-card-grid {
+  grid-auto-columns: 142px !important;
+  gap: 14px !important;
+  margin: 0 calc(-1 * var(--phone-edge)) !important;
+  padding: 0 var(--phone-edge) 2px !important;
+  scroll-padding-inline: var(--phone-edge);
+  scroll-snap-type: x proximity;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  mask-image: none !important;
+  -webkit-mask-image: none !important;
+}
+:root.is-phone body #devil-music .music-card-grid::-webkit-scrollbar {
+  display: none;
+}
+:root.is-phone body #devil-music .music-card-grid > * {
+  scroll-snap-align: start;
+}
+:root.is-phone body #devil-music .music-results .music-card-grid {
+  grid-auto-flow: row !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  grid-auto-columns: auto !important;
+  gap: 18px 14px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+:root.is-phone body #devil-music .music-card {
+  min-width: 0;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: none !important;
+  box-shadow: none !important;
+  transform: none !important;
+}
+:root.is-phone body #devil-music .music-card::before,
+:root.is-phone body #devil-music .music-card::after {
+  display: none !important;
+}
+:root.is-phone body #devil-music .music-card-main {
+  display: flex !important;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px !important;
+  width: 100% !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: none !important;
+  box-shadow: none !important;
+  text-align: left;
+}
+:root.is-phone body #devil-music .music-card-main > .music-art {
+  width: 100% !important;
+  height: auto !important;
+  aspect-ratio: 1;
+  border-radius: 16px !important;
+  overflow: hidden;
+}
+:root.is-phone body #devil-music .music-card-main > .music-art > img {
+  position: absolute !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  max-width: none !important;
+  border-radius: 0 !important;
+  object-fit: cover !important;
+  transform: none !important;
+}
+:root.is-phone body #devil-music .music-card-main > .music-art {
+  position: relative;
+}
+:root.is-phone body #devil-music .music-card :is(.music-cover-overlay, .music-cover-action) {
+  display: none !important;
+}
+:root.is-phone body #devil-music .music-card-title {
+  display: -webkit-box !important;
+  margin: 0 !important;
+  overflow: hidden;
+  color: var(--phone-ink) !important;
+  font-size: 14px !important;
+  font-weight: 600 !important;
+  line-height: 1.25 !important;
+  white-space: normal !important;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+:root.is-phone body #devil-music .music-card-subtitle {
+  display: block !important;
+  max-width: 100%;
+  margin: 2px 0 0 !important;
+  padding: 0 !important;
+  overflow: hidden;
+  border: 0 !important;
+  color: var(--phone-muted) !important;
+  background: none !important;
+  font-size: 13px !important;
+  font-weight: 400 !important;
+  line-height: 1.25;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:root.is-phone
+  body
+  #devil-music
+  .music-card
+  > :is(.music-card-add, .music-card-save-playlist, .music-card-next, .music-card-feedback, .music-recommendation-reason) {
+  display: none !important;
+}
+
+/* ---- Lists ------------------------------------------------------------------------------------------------
+   Songs as rows: a small square cover, the title over the artist, a hairline under the words. */
+:root.is-phone body #devil-music .music-track-list {
+  gap: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: none !important;
+}
+:root.is-phone body #devil-music .music-track-row {
+  position: relative;
+  display: flex !important;
+  align-items: center;
+  gap: 8px !important;
+  min-height: 64px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: none !important;
+  box-shadow: none !important;
+  transform: none !important;
+}
+:root.is-phone body #devil-music .music-track-row::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 62px;
+  height: 1px;
+  background: var(--phone-line);
+  transform: scaleY(0.6);
+  pointer-events: none;
+}
+:root.is-phone body #devil-music .music-track-row::before {
+  display: none !important;
+}
+:root.is-phone body #devil-music .music-track-row.active {
+  background: none !important;
+}
+:root.is-phone body #devil-music .music-track-row.active .music-track-copy strong {
+  color: var(--phone-accent) !important;
+}
+:root.is-phone body #devil-music .music-track-entry {
+  flex: 1;
+  min-width: 0;
+}
+:root.is-phone body #devil-music .music-track-select {
+  display: flex !important;
+  align-items: flex-start !important;
+  gap: 12px !important;
+  min-height: 64px;
+  padding: 8px 0 !important;
+  box-sizing: border-box;
+  border: 0 !important;
+  background: none !important;
+}
+:root.is-phone body #devil-music .music-track-number,
+:root.is-phone body #devil-music .music-track-duration,
+:root.is-phone body #devil-music .music-track-row :is(.music-cover-overlay, .music-equalizer) {
+  display: none !important;
+}
+:root.is-phone body #devil-music .music-track-select > .music-art {
+  flex: none;
+  width: 48px !important;
+  height: 48px !important;
+  border-radius: 8px !important;
+  overflow: hidden;
+}
+:root.is-phone body #devil-music .music-track-copy {
+  display: block !important;
+  min-width: 0;
+  padding-top: 5px;
+}
+:root.is-phone body #devil-music .music-track-copy strong {
+  display: block;
+  overflow: hidden;
+  color: var(--phone-ink) !important;
+  font-size: 16px !important;
+  font-weight: 500 !important;
+  line-height: 1.25 !important;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:root.is-phone body #devil-music .music-track-entry > .music-artist-link {
+  align-self: end;
+  max-width: calc(100% - 60px);
+  margin: 0 0 11px 60px !important;
+  padding: 0 !important;
+  overflow: hidden;
+  border: 0 !important;
+  color: var(--phone-muted) !important;
+  background: none !important;
+  font-size: 14px !important;
+  font-weight: 400 !important;
+  line-height: 1.2 !important;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:root.is-phone body #devil-music .music-track-actions {
+  display: flex !important;
+  align-items: center;
+  gap: 0 !important;
+  opacity: 1 !important;
+}
+:root.is-phone body #devil-music .music-track-actions > :not(.music-track-menu) {
+  display: none !important;
+}
+:root.is-phone body #devil-music .music-track-actions .music-icon-button {
+  width: 40px !important;
+  min-width: 40px !important;
+  height: 44px !important;
+  border: 0 !important;
+  color: var(--phone-muted) !important;
+  background: none !important;
+  box-shadow: none !important;
+}
+
+/* Buttons over lists: Play as the solid one, the rest as quiet fills. */
+:root.is-phone body #devil-music :is(.music-list-actions, .music-library-intro, .music-collection-actions) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px !important;
+  margin: 0 0 14px !important;
+}
+:root.is-phone body #devil-music .music-primary,
+:root.is-phone body #devil-music .music-list-actions > .music-filter-chip {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px !important;
+  padding: 0 20px !important;
+  border: 0 !important;
+  border-radius: 12px !important;
+  box-shadow: none !important;
+  font-size: 15px !important;
+  font-weight: 600 !important;
+}
+:root.is-phone body #devil-music .music-primary {
+  color: var(--phone-card) !important;
+  background: var(--phone-ink) !important;
+}
+:root.is-phone body #devil-music .music-list-actions > .music-filter-chip {
+  color: var(--phone-ink) !important;
+  background: var(--phone-card) !important;
+  box-shadow: var(--phone-shadow) !important;
+}
+:root.is-phone body #devil-music .music-collection-facts {
+  color: var(--phone-muted) !important;
+  font-size: 13px !important;
+}
+:root.is-phone body #devil-music .music-library-tools {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  margin: 0 0 12px !important;
+}
+:root.is-phone body #devil-music .music-library-tools[hidden] {
+  display: none !important;
+}
+:root.is-phone body #devil-music .music-library-tools :is(input, select) {
+  min-height: 40px !important;
+  border: 0 !important;
+  border-radius: 12px !important;
+  color: var(--phone-ink) !important;
+  background: var(--phone-card) !important;
+  box-shadow: var(--phone-shadow) !important;
+}
+/* Cards that stand for pages and sections: white with soft corners. */
+:root.is-phone
+  body
+  #devil-music
+  :is(.music-smart-tile, .music-weekly-card, .music-empty, .music-collection-banner, .music-best-result, .music-playlist-feature, .music-wrapped-banner) {
+  border: 0 !important;
+  border-radius: 20px !important;
+  color: var(--phone-ink) !important;
+  background: var(--phone-card) !important;
+  box-shadow: var(--phone-shadow) !important;
+}
+:root.is-phone body #devil-music :is(.music-smart-tile, .music-weekly-card, .music-empty)::before,
+:root.is-phone body #devil-music :is(.music-smart-tile, .music-weekly-card, .music-empty)::after {
+  display: none !important;
+}
+:root.is-phone body #devil-music .music-empty {
+  border-style: none !important;
+}
+:root.is-phone body #devil-music :is(.music-smart-library, .music-interest-section) > h4,
+:root.is-phone body #devil-music .music-interest-head h4 {
+  color: var(--phone-ink) !important;
+  font-family: var(--phone-display);
+  font-size: 23px !important;
+  font-weight: 600 !important;
+}
+:root.is-phone body #devil-music .music-smart-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 10px !important;
+}
+:root.is-phone body #devil-music .music-smart-tile {
+  min-height: 0 !important;
+  padding: 16px !important;
+}
+:root.is-phone body #devil-music .music-smart-tile small {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+:root.is-phone body #devil-music .music-collection-banner {
+  flex-wrap: wrap;
+  padding: 18px !important;
+}
+:root.is-phone body #devil-music :is(.music-collection-banner, .music-best-result) h2 {
+  color: var(--phone-ink) !important;
+  font-size: 26px !important;
+  font-weight: 700 !important;
+}
+:root.is-phone body #devil-music :is(.music-filter-chip, .music-search-filters button) {
+  border: 0 !important;
+  border-radius: 999px !important;
+  color: var(--phone-ink) !important;
+  background: var(--phone-card) !important;
+  box-shadow: var(--phone-shadow) !important;
+}
+:root.is-phone body #devil-music :is(.music-filter-chip, .music-search-filters button):is(.selected, [aria-pressed="true"]) {
+  color: var(--phone-card) !important;
+  background: var(--phone-ink) !important;
+}
+
+/* ---- Library drawer ----------------------------------------------------------------------------------------
+   Reached only from the first-run tour now (the Library tab opens the library page); it slides over the page
+   from the left, under a dimmed page that closes it when tapped (boot.js). */
+:root.is-phone body main[data-page="music"] #devil-music.library-panel-open {
+  grid-template-columns: minmax(0, 1fr) !important;
+  grid-template-rows: minmax(0, 1fr) !important;
+}
+:root.is-phone body main[data-page="music"] #devil-music.library-panel-open > .music-main-content {
+  grid-row: 1 !important;
+  grid-column: 1 !important;
+}
+:root.is-phone body main[data-page="music"] #devil-music > .music-library-sidebar.is-open {
+  position: absolute !important;
+  inset: 0 auto 0 calc(-1 * var(--phone-edge)) !important;
+  z-index: 30 !important;
+  width: min(86vw, 340px) !important;
+  height: auto !important;
+  max-height: none !important;
+  margin: 0 !important;
+  box-sizing: border-box;
+  padding: 12px 10px var(--phone-dock-space) calc(10px + var(--phone-left)) !important;
+  border: 0 !important;
+  border-radius: 0 22px 22px 0 !important;
+  background: var(--phone-card) !important;
+  box-shadow: 18px 0 48px rgba(0, 0, 0, 0.25) !important;
+  overflow-y: auto !important;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+:root.is-phone body main[data-page="music"] #devil-music.library-panel-open::after {
+  content: "";
+  position: absolute;
+  inset: 0 calc(-1 * var(--phone-edge));
+  z-index: 29;
+  background: rgba(0, 0, 0, 0.4);
+}
+:root.is-phone body #devil-music .music-library-sidebar-list {
+  grid-template-columns: 1fr !important;
+}
+:root.is-phone body #devil-music .music-library-nav-item {
+  min-height: 52px;
+}
+
+/* ---- Tab bar ------------------------------------------------------------------------------------------------
+   Floating above the home indicator: four tabs, the current one in a pill with a short red mark. */
+:root.is-phone body > .phone-tabbar {
+  position: fixed;
+  left: calc(12px + var(--phone-left));
+  right: calc(12px + var(--phone-right));
+  bottom: var(--phone-tabbar-lift);
+  z-index: 60;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 2px;
+  height: var(--phone-tabbar-height);
+  padding: 5px;
+  box-sizing: border-box;
+  border-radius: 999px;
+  background: var(--phone-card);
+  box-shadow: var(--phone-float);
+}
+:root.is-phone body.music-stage-open > .phone-tabbar,
+:root.is-phone body:has(> dialog[open]:is(#music-preferences, .music-artist-page, .music-stats-dialog, .music-lyric-card-dialog, .music-import-dialog, .music-wrapped-dialog))
+  > .phone-tabbar {
+  visibility: hidden;
+}
+:root.is-phone body > .phone-tabbar > .phone-tab {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 0;
+  margin: 0;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 999px;
+  color: var(--phone-muted);
+  background: none;
+  box-shadow: none;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.1;
+}
+:root.is-phone body > .phone-tabbar > .phone-tab .icon {
+  width: 23px;
+  height: 23px;
+}
+:root.is-phone body > .phone-tabbar .icon[data-icon="house-simple"] {
+  --glyph: url("assets/icons/house-simple.svg");
+}
+:root.is-phone body > .phone-tabbar .icon[data-icon="playlist"] {
+  --glyph: url("assets/icons/playlist.svg");
+}
+:root.is-phone body > .phone-tabbar .icon[data-icon="magnifying-glass"] {
+  --glyph: url("assets/icons/magnifying-glass.svg");
+}
+:root.is-phone body > .phone-tabbar .icon[data-icon="equalizer"] {
+  --glyph: url("assets/icons/equalizer.svg");
+}
+:root.is-phone body > .phone-tabbar .phone-tab-label {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:root.is-phone body > .phone-tabbar > .phone-tab.is-active {
+  color: var(--phone-ink);
+  background: var(--phone-fill);
+}
+:root.is-phone body > .phone-tabbar > .phone-tab.is-active::after {
+  content: "";
+  position: absolute;
+  bottom: 5px;
+  left: 50%;
+  width: 16px;
+  height: 3px;
+  margin-left: -8px;
+  border-radius: 2px;
+  background: var(--phone-accent);
+}
+
+/* ---- Mini player ---------------------------------------------------------------------------------------------
+   The player bar, floating just above the tab bar: cover, song and artist, play and next, and a thin line of
+   progress along its bottom edge. A tap on it opens the full player (phone-shell.js). */
+:root.is-phone body .music-dock {
+  position: fixed !important;
+  left: calc(12px + var(--phone-left)) !important;
+  right: calc(12px + var(--phone-right)) !important;
+  bottom: var(--phone-mini-lift) !important;
+  z-index: 59 !important;
+  width: auto !important;
+  height: var(--phone-mini-height) !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  box-sizing: border-box;
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) auto !important;
+  grid-template-rows: 1fr !important;
+  align-items: center;
+  gap: 4px !important;
+  padding: 0 6px 0 8px !important;
+  overflow: hidden;
+  border: 0 !important;
+  border-radius: 18px !important;
+  color: var(--phone-ink) !important;
+  background: var(--phone-card) !important;
+  box-shadow: var(--phone-float) !important;
+  transform: none !important;
+  --player-primary: var(--phone-accent);
+  --player-track: var(--phone-line);
+  cursor: pointer;
+}
+:root.is-phone body .music-dock::before,
+:root.is-phone body .music-dock::after {
+  display: none !important;
+}
+:root.is-phone body .music-dock > .music-now {
+  grid-column: 1 !important;
+  grid-row: 1 !important;
+  display: flex !important;
+  align-items: center;
+  min-width: 0;
+  gap: 12px !important;
+  padding: 0 !important;
+}
+:root.is-phone body .music-dock > .music-transport {
+  display: contents !important;
+}
+:root.is-phone body .music-dock > .music-transport > .music-transport-buttons {
+  grid-column: 2;
+  grid-row: 1;
+  display: flex !important;
+  gap: 0 !important;
+  margin: 0;
+}
+:root.is-phone body .music-dock > .music-dock-extras,
+:root.is-phone body .music-dock .music-now > :is(.music-locate, .music-like, .music-smart-keep, .music-smart-drop) {
+  display: none !important;
+}
+/* Only play and next; shuffle, previous and repeat are in the full player. */
+:root.is-phone
+  body
+  .music-dock
+  .music-transport-buttons
+  > button:not(.music-play-button):not(:has(> .icon[data-icon^="skip-forward"])) {
+  display: none !important;
+}
+:root.is-phone body .music-dock .music-transport-buttons > button {
+  display: grid !important;
+  place-items: center;
+  width: 46px !important;
+  min-width: 46px !important;
+  height: 46px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 50% !important;
+  color: var(--phone-ink) !important;
+  background: none !important;
+  box-shadow: none !important;
+  transform: none !important;
+}
+:root.is-phone body .music-dock .music-transport-buttons > button::before,
+:root.is-phone body .music-dock .music-transport-buttons > button::after {
+  display: none !important;
+}
+:root.is-phone body .music-dock .music-transport-buttons > button .icon {
+  width: 26px !important;
+  height: 26px !important;
+}
+:root.is-phone body .music-dock .music-play-button .icon[data-icon="play"] {
+  --glyph: url("assets/icons/play-fill.svg");
+}
+:root.is-phone body .music-dock .music-play-button .icon[data-icon="pause"] {
+  --glyph: url("assets/icons/pause-fill.svg");
+}
+:root.is-phone body .music-dock .icon[data-icon="skip-forward"] {
+  --glyph: url("assets/icons/skip-forward-fill.svg");
+}
+:root.is-phone body .music-dock .music-now-art {
+  flex: none;
+  width: 46px !important;
+  height: 46px !important;
+  margin: 0 !important;
+  overflow: hidden;
+  border-radius: 10px !important;
+  box-shadow: none !important;
+}
+:root.is-phone body .music-dock .music-now-art :is(.picture-disc, .music-art, img) {
+  width: 100% !important;
+  height: 100% !important;
+  border-radius: 10px !important;
+}
+:root.is-phone body .music-dock .music-now-info {
+  display: flex !important;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
+  min-width: 0;
+  pointer-events: none;
+}
+:root.is-phone body .music-dock .music-now-info strong {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--phone-ink) !important;
+  font-size: 15px !important;
+  font-weight: 600 !important;
+  line-height: 1.25 !important;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:root.is-phone body .music-dock :is(.music-dock-artist-line, .music-artist-link, .music-change-source) {
+  max-width: 100%;
+  overflow: hidden;
+  padding: 0 !important;
+  border: 0 !important;
+  color: var(--phone-muted) !important;
+  background: none !important;
+  font-size: 14px !important;
+  font-weight: 400 !important;
+  line-height: 1.25 !important;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The progress line. */
+:root.is-phone body .music-dock > .music-transport > .music-progress {
+  position: absolute !important;
+  left: 14px;
+  right: 14px;
+  bottom: 0;
+  display: block !important;
+  height: 3px !important;
+  margin: 0 !important;
+  pointer-events: none;
+}
+:root.is-phone body .music-dock .music-progress > :not(.music-seek),
+:root.is-phone body .music-dock .music-seek > :not(input) {
+  display: none !important;
+}
+:root.is-phone body .music-dock .music-seek {
+  position: absolute !important;
+  inset: 0 !important;
+  height: 3px !important;
+  margin: 0 !important;
+}
+:root.is-phone body .music-dock .music-seek input[type="range"] {
+  display: block;
+  width: 100% !important;
+  height: 3px !important;
+  margin: 0 !important;
+  --player-thumb-size: 0px;
+}
+:root.is-phone body .music-dock .music-seek input[type="range"]::-webkit-slider-runnable-track {
+  height: 3px !important;
+  border-radius: 2px !important;
+}
+:root.is-phone body .music-dock .music-seek input[type="range"]::-webkit-slider-thumb {
+  width: 0 !important;
+  height: 0 !important;
+  margin: 0 !important;
+  opacity: 0;
+}
+
+/* The queue opened from the bar: a sheet above the bars, as wide as the screen. */
+:root.is-phone body > .music-queue-panel {
+  left: calc(8px + var(--phone-left)) !important;
+  right: calc(8px + var(--phone-right)) !important;
+  width: auto !important;
+  bottom: calc(var(--phone-mini-lift) + var(--phone-mini-height) + 8px) !important;
+  max-height: calc(100dvh - var(--phone-dock-space) - var(--phone-top) - 40px) !important;
+  border: 0 !important;
+  border-radius: 22px !important;
+  background: var(--phone-card) !important;
+  box-shadow: var(--phone-float) !important;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+
+/* ---- Full player -------------------------------------------------------------------------------------------
+   Tinted with the cover's colours (music-lyric-palette.js computes them for the lyrics): a grabber, the big
+   cover, the song with like and More beside it, a thin timeline, previous / play / next, and a pill with the
+   Lyrics and Queue buttons. Those two switch the page to the words or the queue under a compact header. All
+   the stage's parts are laid out in one grid; their wrappers step aside with display: contents. */
+:root.is-phone body #music-now-playing.music-stage {
+  --stage-ink: #ffffff;
+  --stage-muted: rgba(255, 255, 255, 0.62);
+  --stage-fill: rgba(255, 255, 255, 0.14);
+  --stage-line: rgba(255, 255, 255, 0.24);
+  --workspace-ink: var(--stage-ink);
+  --workspace-muted: var(--stage-muted);
+  --workspace-line: var(--stage-line);
+  --workspace-hover: var(--stage-fill);
+  --theme-text: var(--stage-ink);
+  --theme-muted: var(--stage-muted);
+  --theme-line: var(--stage-line);
+  --player-ink: var(--stage-ink);
+  --player-muted: var(--stage-muted);
+  --player-primary: var(--stage-ink);
+  --player-track: rgba(255, 255, 255, 0.25);
+  --lyric-ink: var(--stage-ink);
+  position: fixed;
+  inset: 0 !important;
+  width: 100vw !important;
+  max-width: none !important;
+  height: 100dvh !important;
+  max-height: none !important;
+  margin: 0 !important;
+  box-sizing: border-box;
+  padding: var(--phone-top) calc(24px + var(--phone-right)) calc(var(--phone-bottom) + 12px)
+    calc(24px + var(--phone-left)) !important;
+  overflow: hidden !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  color: var(--stage-ink) !important;
+  background:
+    linear-gradient(180deg, rgba(0, 0, 0, 0.05) 0%, rgba(0, 0, 0, 0.42) 70%, rgba(0, 0, 0, 0.6) 100%),
+    var(--cover-lyric-dark, #3a3f4a) !important;
+  box-shadow: none !important;
+  overscroll-behavior: contain;
+  font-family: var(--phone-font);
+}
+:root.is-phone body #music-now-playing.music-stage[open] {
+  display: flex !important;
+  flex-direction: column;
+}
+:root.is-phone body #music-now-playing::backdrop {
+  background: #000;
+}
+/* The grabber: the close button, drawn as the short bar at the top. */
+:root.is-phone body #music-now-playing .music-stage-header {
+  position: relative;
+  display: flex !important;
+  justify-content: center;
+  flex: none;
+  height: 34px !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  opacity: 1 !important;
+  background: none !important;
+}
+:root.is-phone body #music-now-playing .music-stage-header > :not(.music-stage-tool:last-child) {
+  display: none !important;
+}
+:root.is-phone body #music-now-playing .music-stage-header > .music-stage-tool:last-child {
+  outline: none !important;
+  position: absolute !important;
+  inset: 0 -24px !important;
+  display: block !important;
+  width: auto !important;
+  height: 34px !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: none !important;
+  box-shadow: none !important;
+}
+:root.is-phone body #music-now-playing .music-stage-header > .music-stage-tool:last-child .icon {
+  display: none !important;
+}
+:root.is-phone body #music-now-playing .music-stage-header > .music-stage-tool:last-child::before {
+  content: "" !important;
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  width: 40px;
+  height: 5px;
+  margin-left: -20px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.45);
+}
+:root.is-phone body #music-now-playing .music-stage-header > .music-stage-tool:last-child::after {
+  display: none !important;
+}
+:root.is-phone body #music-now-playing .music-stage-layout {
+  display: grid !important;
+  grid-template-columns: 56px minmax(0, 1fr) auto auto auto !important;
+  grid-template-rows: auto auto auto minmax(12px, 1fr) auto !important;
+  grid-template-areas:
+    "art art art art art"
+    "info info info like more"
+    "ctrl ctrl ctrl ctrl ctrl"
+    "gap gap gap gap gap"
+    "pill pill pill pill pill" !important;
+  column-gap: 12px !important;
+  row-gap: 0 !important;
+  flex: 1;
+  min-height: 0;
+  width: 100% !important;
+  max-width: none !important;
+  height: auto !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  overflow: visible !important;
+  transform: none !important;
+}
+:root.is-phone body #music-now-playing .music-stage-layout::after {
+  content: "";
+  grid-area: pill;
+  justify-self: center;
+  align-self: center;
+  width: 128px;
+  height: 54px;
+  margin-bottom: 14px;
+  border-radius: 27px;
+  background: var(--stage-fill);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-sizing: border-box;
+}
+:root.is-phone body #music-now-playing :is(.music-stage-details, .music-stage-controls, .music-dock-extras, .music-stage-actions) {
+  display: contents !important;
+}
+:root.is-phone body #music-now-playing .music-stage-details > :is(.music-eyebrow, .music-stage-notice),
+:root.is-phone body #music-now-playing .music-stage-actions > :not(.music-like),
+:root.is-phone body #music-now-playing .music-dock-extras > :not(.music-stage-lyrics-trigger, .music-queue-toggle, .music-dock-more, .music-dock-menu) {
+  display: none !important;
+}
+/* The cover. */
+:root.is-phone body #music-now-playing .music-stage-art {
+  grid-area: art;
+  display: flex !important;
+  align-items: center;
+  justify-content: center;
+  align-self: stretch !important;
+  justify-self: stretch !important;
+  min-height: 0;
+  width: auto !important;
+  height: auto !important;
+  margin: 0 !important;
+  padding: 18px 0 34px !important;
+}
+:root.is-phone body #music-now-playing .music-stage-art .music-now-art {
+  width: min(100%, 44dvh) !important;
+  height: auto !important;
+  max-width: none !important;
+  max-height: none !important;
+  aspect-ratio: 1;
+  margin: 0 !important;
+  overflow: hidden;
+  border-radius: 14px !important;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.35) !important;
+  transform: none !important;
+}
+:root.is-phone body #music-now-playing .music-stage-art .music-now-art :is(.music-art, img, .picture-disc) {
+  width: 100% !important;
+  height: 100% !important;
+  border-radius: 14px !important;
+  object-fit: cover;
+}
+:root.is-phone body #music-now-playing .music-stage-art .music-now-art .music-art img.is-wide {
+  object-fit: cover;
+}
+/* The song, like and More. */
+:root.is-phone body #music-now-playing .music-now-info {
+  grid-area: info;
+  display: flex !important;
+  flex-direction: column;
+  align-items: flex-start !important;
+  justify-content: center;
+  gap: 2px !important;
+  min-width: 0;
+  margin: 0 !important;
+  padding: 0 !important;
+  text-align: left !important;
+}
+:root.is-phone body #music-now-playing .music-now-info strong {
+  display: block !important;
+  max-width: 100%;
+  margin: 0 !important;
+  overflow: hidden;
+  color: var(--stage-ink) !important;
+  font-family: var(--phone-display);
+  font-size: 23px !important;
+  font-weight: 600 !important;
+  line-height: 1.2 !important;
+  letter-spacing: -0.01em !important;
+  text-align: left !important;
+  text-overflow: ellipsis;
+  white-space: nowrap !important;
+  -webkit-line-clamp: unset !important;
+}
+:root.is-phone body #music-now-playing :is(.music-dock-artist-line, .music-artist-link, .music-change-source) {
+  max-width: 100%;
+  margin: 0 !important;
+  padding: 0 !important;
+  overflow: hidden;
+  border: 0 !important;
+  color: var(--stage-muted) !important;
+  background: none !important;
+  font-size: 18px !important;
+  font-weight: 400 !important;
+  line-height: 1.25 !important;
+  text-align: left !important;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:root.is-phone body #music-now-playing .music-dock-artist-line {
+  display: block !important;
+  justify-content: flex-start !important;
+}
+:root.is-phone body #music-now-playing :is(.music-like, .music-dock-more) {
+  display: grid !important;
+  place-items: center;
+  align-self: center;
+  width: 44px !important;
+  min-width: 44px !important;
+  height: 44px !important;
+  min-height: 44px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 1px solid rgba(255, 255, 255, 0.1) !important;
+  border-radius: 50% !important;
+  color: var(--stage-ink) !important;
+  background: var(--stage-fill) !important;
+  box-shadow: none !important;
+  font-size: 18px !important;
+  transform: none !important;
+}
+:root.is-phone body #music-now-playing .music-like {
+  grid-area: like;
+}
+:root.is-phone body #music-now-playing .music-like[aria-pressed="true"] {
+  color: var(--phone-accent) !important;
+}
+:root.is-phone body #music-now-playing .music-dock-more {
+  grid-area: more;
+}
+:root.is-phone body #music-now-playing :is(.music-like, .music-dock-more)::before,
+:root.is-phone body #music-now-playing :is(.music-like, .music-dock-more)::after {
+  display: none !important;
+}
+/* Timeline over previous / play / next. */
+:root.is-phone body #music-now-playing .music-transport {
+  grid-area: ctrl;
+  display: flex !important;
+  flex-direction: column-reverse;
+  gap: 18px !important;
+  min-width: 0;
+  margin: 22px 0 0 !important;
+  padding: 0 !important;
+}
+:root.is-phone body #music-now-playing .music-progress {
+  display: grid !important;
+  grid-template-columns: auto 1fr auto;
+  grid-template-areas: "seek seek seek" "now gap end";
+  row-gap: 6px !important;
+  margin: 0 !important;
+  color: var(--stage-muted) !important;
+  font-size: 12px !important;
+  font-weight: 500;
+}
+:root.is-phone body #music-now-playing .music-progress > :first-child {
+  grid-area: now;
+}
+:root.is-phone body #music-now-playing .music-progress > .music-seek {
+  grid-area: seek;
+  position: relative;
+  height: 16px;
+  margin: 0 !important;
+}
+:root.is-phone body #music-now-playing .music-progress > .music-time-toggle {
+  grid-area: end;
+  color: var(--stage-muted) !important;
+}
+:root.is-phone body #music-now-playing .music-seek > :not(input) {
+  display: none !important;
+}
+:root.is-phone body #music-now-playing .music-seek input[type="range"] {
+  width: 100% !important;
+  height: 16px !important;
+  margin: 0 !important;
+  --player-thumb-size: 0px;
+}
+:root.is-phone body #music-now-playing .music-seek input[type="range"]::-webkit-slider-runnable-track {
+  height: 4px !important;
+  border-radius: 2px !important;
+}
+:root.is-phone body #music-now-playing .music-seek input[type="range"]::-webkit-slider-thumb {
+  width: 0 !important;
+  height: 0 !important;
+  margin: 0 !important;
+  opacity: 0;
+}
+:root.is-phone body #music-now-playing .music-transport-buttons {
+  display: flex !important;
+  align-items: center;
+  justify-content: space-between !important;
+  gap: 0 !important;
+  margin: 0 -6px !important;
+}
+:root.is-phone body #music-now-playing .music-transport-buttons > button {
+  display: grid !important;
+  place-items: center;
+  width: 64px !important;
+  min-width: 64px !important;
+  height: 64px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 50% !important;
+  color: var(--stage-ink) !important;
+  background: none !important;
+  box-shadow: none !important;
+  transform: none !important;
+}
+:root.is-phone body #music-now-playing .music-transport-buttons > button::before,
+:root.is-phone body #music-now-playing .music-transport-buttons > button:not([data-repeat="one"])::after {
+  display: none !important;
+}
+/* Shuffle and repeat flank the transport, smaller and quieter, the way iPhone players have them; switched on,
+   they are white in a glass circle, and repeat-one wears a small "1". */
+:root.is-phone body #music-now-playing .music-transport-buttons > :is(:first-child, :last-child):not(.music-play-button) {
+  width: 44px !important;
+  min-width: 44px !important;
+  height: 44px !important;
+  color: var(--stage-muted) !important;
+}
+:root.is-phone body #music-now-playing .music-transport-buttons > :is(:first-child, :last-child):not(.music-play-button) .icon {
+  width: 22px !important;
+  height: 22px !important;
+}
+:root.is-phone body #music-now-playing .music-transport-buttons > :is(:first-child, :last-child)[aria-pressed="true"] {
+  color: #fff !important;
+  background: rgba(255, 255, 255, 0.16) !important;
+  box-shadow: inset 0 1px 0.5px rgba(255, 255, 255, 0.4) !important;
+}
+:root.is-phone body #music-now-playing .music-transport-buttons > button[data-repeat="one"]::after {
+  content: "1" !important;
+  display: grid !important;
+  place-items: center;
+  top: 4px !important;
+  right: 3px !important;
+  width: 13px;
+  height: 13px;
+  padding: 0 !important;
+  border-radius: 50% !important;
+  color: #111 !important;
+  background: #fff !important;
+  font-size: 9px !important;
+  font-weight: 800 !important;
+  line-height: 1;
+}
+:root.is-phone body #music-now-playing .music-transport-buttons > button .icon {
+  width: 34px !important;
+  height: 34px !important;
+}
+:root.is-phone body #music-now-playing .music-transport-buttons > .music-play-button {
+  width: 76px !important;
+  min-width: 76px !important;
+  height: 76px !important;
+  color: #111 !important;
+  background: #fff !important;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25) !important;
+}
+:root.is-phone body #music-now-playing .music-transport-buttons > .music-play-button .icon {
+  width: 32px !important;
+  height: 32px !important;
+}
+:root.is-phone body #music-now-playing .music-play-button .icon[data-icon="play"] {
+  --glyph: url("assets/icons/play-fill.svg");
+}
+:root.is-phone body #music-now-playing .music-play-button .icon[data-icon="pause"] {
+  --glyph: url("assets/icons/pause-fill.svg");
+}
+:root.is-phone body #music-now-playing .icon[data-icon="skip-forward"] {
+  --glyph: url("assets/icons/skip-forward-fill.svg");
+}
+:root.is-phone body #music-now-playing .icon[data-icon="skip-back"] {
+  --glyph: url("assets/icons/skip-back-fill.svg");
+}
+/* The pill: Lyrics and Queue. */
+:root.is-phone body #music-now-playing :is(.music-stage-lyrics-trigger, .music-queue-toggle) {
+  grid-area: pill;
+  position: relative;
+  z-index: 1;
+  display: grid !important;
+  place-items: center;
+  align-self: center;
+  justify-self: center;
+  width: 48px !important;
+  min-width: 48px !important;
+  height: 44px !important;
+  min-height: 44px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 22px !important;
+  color: var(--stage-ink) !important;
+  background: none !important;
+  box-shadow: none !important;
+}
+:root.is-phone body #music-now-playing .music-stage-lyrics-trigger {
+  margin-bottom: 14px !important;
+  transform: translateX(-28px) !important;
+}
+:root.is-phone body #music-now-playing .music-queue-toggle {
+  margin-bottom: 14px !important;
+  transform: translateX(28px) !important;
+}
+:root.is-phone body #music-now-playing :is(.music-stage-lyrics-trigger, .music-queue-toggle) .music-control-label {
+  display: none !important;
+}
+:root.is-phone body #music-now-playing :is(.music-stage-lyrics-trigger, .music-queue-toggle)::before,
+:root.is-phone body #music-now-playing :is(.music-stage-lyrics-trigger, .music-queue-toggle)::after {
+  display: none !important;
+}
+:root.is-phone body #music-now-playing :is(.music-stage-lyrics-trigger, .music-queue-toggle) .icon {
+  width: 23px !important;
+  height: 23px !important;
+}
+:root.is-phone body #music-now-playing :is(.music-stage-lyrics-trigger, .music-queue-toggle):is([aria-pressed="true"], [aria-expanded="true"]) {
+  color: #111 !important;
+  background: #fff !important;
+}
+/* Lyrics and queue: the cover shrinks into a compact header, the words or the list fill the page. */
+:root.is-phone body #music-now-playing :is(.music-stage-lyrics, .music-queue-panel) {
+  display: none !important;
+}
+:root.is-phone body #music-now-playing.has-lyrics .music-stage-layout {
+  grid-template-rows: auto minmax(0, 1fr) auto !important;
+  grid-template-areas:
+    "art info aa like more"
+    "body body body body body"
+    "pill pill pill pill pill" !important;
+  column-gap: 10px !important;
+}
+:root.is-phone body #music-now-playing.showing-stage-queue .music-stage-layout {
+  grid-template-areas:
+    "art info info like more"
+    "body body body body body"
+    "pill pill pill pill pill" !important;
+}
+:root.is-phone body #music-now-playing.has-lyrics .music-stage-art {
+  padding: 6px 0 !important;
+}
+:root.is-phone body #music-now-playing.has-lyrics .music-stage-art .music-now-art,
+:root.is-phone body #music-now-playing.has-lyrics .music-stage-art .music-now-art :is(.music-art, img) {
+  width: 56px !important;
+  border-radius: 8px !important;
+  box-shadow: none !important;
+}
+:root.is-phone body #music-now-playing.has-lyrics .music-now-info strong {
+  font-size: 17px !important;
+}
+:root.is-phone body #music-now-playing.has-lyrics :is(.music-dock-artist-line, .music-artist-link) {
+  font-size: 14px !important;
+}
+:root.is-phone body #music-now-playing.has-lyrics .music-transport {
+  display: none !important;
+}
+:root.is-phone body #music-now-playing.has-lyrics:not(.showing-stage-queue) .music-stage-lyrics:not([hidden]),
+:root.is-phone body #music-now-playing.showing-stage-queue .music-queue-panel:not([hidden]) {
+  grid-area: body;
+  display: flex !important;
+  flex-direction: column;
+  min-height: 0;
+  width: auto !important;
+  max-width: none !important;
+  height: auto !important;
+  max-height: none !important;
+  margin: 12px 0 10px !important;
+  padding: 0 !important;
+  overflow: hidden;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: none !important;
+  box-shadow: none !important;
+  position: relative !important;
+  inset: auto !important;
+}
+:root.is-phone body #music-now-playing.showing-stage-queue .music-queue-panel:not([hidden]) {
+  display: block !important;
+  align-self: stretch !important;
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+:root.is-phone body #music-now-playing .music-queue-panel::-webkit-scrollbar {
+  display: none;
+}
+:root.is-phone body #music-now-playing .music-lyrics-content {
+  display: flex !important;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  margin: 0 !important;
+  padding: 0 !important;
+  background: none !important;
+}
+:root.is-phone body #music-now-playing .music-lyrics-credit {
+  display: none !important;
+}
+:root.is-phone body #music-now-playing .music-lyrics-scroll {
+  flex: 1;
+  min-height: 0;
+  height: auto !important;
+  max-height: none !important;
+  margin: 0 !important;
+  padding: 20px 0 45% !important;
+  overflow-y: auto !important;
+  color: var(--stage-muted) !important;
+  font-size: 17px !important;
+  font-weight: 500 !important;
+  line-height: 1.25 !important;
+  text-align: left !important;
+  scrollbar-width: none;
+  mask-image: linear-gradient(transparent 0, #000 8%, #000 82%, transparent 100%);
+  -webkit-mask-image: linear-gradient(transparent 0, #000 8%, #000 82%, transparent 100%);
+  -webkit-overflow-scrolling: touch;
+  position: relative;
+  z-index: 0 !important;
+}
+:root.is-phone body #music-now-playing .music-lyrics-scroll::-webkit-scrollbar {
+  display: none;
+}
+:root.is-phone body #music-now-playing .music-lyric-line {
+  display: block;
+  width: 100%;
+  border: 0 !important;
+  background: none !important;
+  opacity: 1 !important;
+  margin: 0 0 18px !important;
+  padding: 0 !important;
+  color: rgba(255, 255, 255, 0.34) !important;
+  font-size: var(--lyrics-size, 28px) !important;
+  font-weight: 700 !important;
+  line-height: 1.22 !important;
+  text-align: left !important;
+  filter: none !important;
+  text-shadow: none !important;
+  transform: none !important;
+}
+:root.is-phone body #music-now-playing .music-lyric-line.active {
+  color: #fff !important;
+}
+/* The lyrics page's notes (searching, nothing found) as quiet text. */
+:root.is-phone body #music-now-playing .music-lyrics-scroll > :not(.music-lyric-line) {
+  color: var(--stage-muted) !important;
+  font-size: 17px !important;
+  font-weight: 500 !important;
+}
+:root.is-phone body #music-now-playing .music-queue-panel :is(h3, h4, strong) {
+  color: var(--stage-ink) !important;
+}
+:root.is-phone body #music-now-playing .music-queue-panel :is(small, span, p) {
+  color: var(--stage-muted);
+}
+:root.is-phone body .music-queue-panel .music-queue-head {
+  background: none !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+:root.is-phone body #music-now-playing .music-queue-head {
+  position: static !important;
+  margin: 0 0 10px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: none !important;
+  box-shadow: none !important;
+}
+:root.is-phone body #music-now-playing .music-queue-head h3 {
+  font-size: 20px !important;
+  font-weight: 700 !important;
+}
+:root.is-phone body #music-now-playing .music-queue-head > button {
+  display: none !important;
+}
+:root.is-phone body #music-now-playing .music-queue-tools {
+  display: flex !important;
+  flex-wrap: wrap;
+  gap: 8px !important;
+  margin: 0 0 8px !important;
+}
+:root.is-phone body #music-now-playing .music-queue-tool {
+  min-height: 44px !important;
+  padding: 0 14px !important;
+  border: 0 !important;
+  border-radius: 999px !important;
+  color: var(--stage-ink) !important;
+  background: var(--stage-fill) !important;
+  box-shadow: none !important;
+}
+:root.is-phone body #music-now-playing .music-queue-tool span {
+  color: inherit !important;
+}
+:root.is-phone body #music-now-playing .music-queue-track {
+  margin: 0 !important;
+  border: 0 !important;
+  border-radius: 12px !important;
+  background: none !important;
+  box-shadow: none !important;
+}
+:root.is-phone body #music-now-playing .music-queue-track.active {
+  background: var(--stage-fill) !important;
+}
+:root.is-phone body #music-now-playing .music-queue-track :is(.music-icon-button, .music-queue-actions > *) {
+  color: var(--stage-muted) !important;
+  background: none !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+/* ---- Windows, menus and toasts ----------------------------------------------------------------------------- */
+:root.is-phone body dialog[open]:not(.music-stage) {
+  max-width: calc(100vw - 16px - var(--phone-left) - var(--phone-right)) !important;
+  max-height: calc(100dvh - var(--phone-top) - var(--phone-bottom) - 16px) !important;
+  box-sizing: border-box;
+  border: 0 !important;
+  border-radius: 22px !important;
+  color: var(--phone-ink) !important;
+  background: var(--phone-bg) !important;
+  box-shadow: var(--phone-float) !important;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+:root.is-phone body dialog:not(.music-stage)::backdrop {
+  background: rgba(0, 0, 0, 0.4) !important;
+}
+/* The big ones fill the screen like native sheets. */
+:root.is-phone
+  body
+  dialog[open]:is(
+    #music-preferences,
+    .music-artist-page,
+    .music-stats-dialog,
+    .music-lyric-card-dialog,
+    .music-import-dialog,
+    .music-wrapped-dialog
+  ) {
+  width: 100vw !important;
+  max-width: 100vw !important;
+  height: 100dvh !important;
+  max-height: 100dvh !important;
+  margin: 0 !important;
+  inset: 0 !important;
+  border-radius: 0 !important;
+  padding-top: calc(var(--phone-top) + 12px) !important;
+  padding-bottom: calc(var(--phone-bottom) + 16px) !important;
+  padding-left: calc(16px + var(--phone-left)) !important;
+  padding-right: calc(16px + var(--phone-right)) !important;
+  overflow-y: auto !important;
+}
+:root.is-phone body dialog[open] :is(.settings-group, .music-settings-section, section.music-stats-card, .music-stats-panel) {
+  border-color: var(--phone-line) !important;
+}
+:root.is-phone body dialog[open] :is(h2, h3) {
+  color: var(--phone-ink);
+}
+:root.is-phone body :is(.music-dock-menu, .music-page-menu, .music-context-menu, .music-search-suggestions, .music-track-options, .lang-options) {
+  max-width: calc(100vw - 16px) !important;
+  max-height: calc(100dvh - var(--phone-top) - var(--phone-dock-space) - 16px);
+  overflow-y: auto;
+  border: 0 !important;
+  border-radius: 16px !important;
+  color: var(--phone-ink) !important;
+  background: var(--phone-card) !important;
+  box-shadow: var(--phone-float) !important;
+  -webkit-overflow-scrolling: touch;
+}
+:root.is-phone body :is(.music-dock-menu, .music-page-menu, .music-context-menu, .music-track-options) button {
+  min-height: 44px;
+  color: var(--phone-ink) !important;
+}
+:root.is-phone body :is(.music-feedback-toast, .toast) {
+  margin-bottom: var(--phone-dock-space);
+  border: 0 !important;
+  color: var(--phone-card) !important;
+  background: var(--phone-ink) !important;
+  box-shadow: var(--phone-float) !important;
+}
+
+/* ---- Liquid Glass ------------------------------------------------------------------------------------------
+   The controls that float over the page: the tab bar and its pill, the mini player, the round header buttons,
+   the search field, menus, popovers and small sheets, and in the full player the round buttons and the Lyrics /
+   Queue pill. Each is small, so the blur behind it is cheap; nothing that scrolls is glass. Over the full
+   player's tint the glass is a clearer white that takes the cover's colour from what it blurs. */
+html:root.is-phone body > .phone-tabbar,
+html:root.is-phone body > .music-dock,
+html:root.is-phone body main[data-page="music"] > .topbar .music-navigation-back,
+html:root.is-phone body main[data-page="music"] > .topbar > #music-search,
+html:root.is-phone body #devil-music .music-welcome :is(.lang-menu > summary, #music-settings-top),
+html:root.is-phone body :is(.music-dock-menu, .music-page-menu, .music-context-menu, .music-search-suggestions, .music-track-options, .lang-options),
+html:root.is-phone body > .music-queue-panel {
+  background: var(--glass-sheen), var(--glass-fill) !important;
+  -webkit-backdrop-filter: var(--glass-blur) !important;
+  backdrop-filter: var(--glass-blur) !important;
+  box-shadow: var(--glass-rim), var(--glass-shadow) !important;
+}
+/* Small sheets (sound, lyrics settings, casting and the like); the full-screen ones stay solid. */
+html:root.is-phone
+  body
+  dialog[open]:not(.music-stage, #music-preferences, .music-artist-page, .music-stats-dialog, .music-lyric-card-dialog, .music-import-dialog, .music-wrapped-dialog) {
+  background: var(--glass-sheen), var(--glass-fill) !important;
+  -webkit-backdrop-filter: var(--glass-blur) !important;
+  backdrop-filter: var(--glass-blur) !important;
+  box-shadow: var(--glass-rim), var(--glass-shadow) !important;
+}
+html:root.is-phone body dialog[open]:is(#music-preferences, .music-artist-page, .music-stats-dialog, .music-lyric-card-dialog, .music-import-dialog, .music-wrapped-dialog) {
+  background: var(--phone-bg) !important;
+  box-shadow: none !important;
+}
+/* The current tab: a brighter bubble of glass inside the bar (no second blur). */
+html:root.is-phone body > .phone-tabbar > .phone-tab.is-active {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.35), rgba(255, 255, 255, 0) 60%),
+    var(--glass-bubble);
+  box-shadow: var(--glass-rim);
+}
+@media (prefers-color-scheme: dark) {
+  html:root.is-phone body > .phone-tabbar > .phone-tab.is-active {
+    background:
+      linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0) 60%),
+      var(--glass-bubble);
+  }
+}
+/* The full player: clear glass over the cover's tint. */
+html:root.is-phone body #music-now-playing :is(.music-like, .music-dock-more, .phone-lyrics-tools-toggle),
+html:root.is-phone body #music-now-playing .music-stage-layout::after {
+  border: 0 !important;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0.04) 50%, rgba(255, 255, 255, 0) 51%),
+    rgba(255, 255, 255, 0.12) !important;
+  -webkit-backdrop-filter: blur(20px) saturate(190%) !important;
+  backdrop-filter: blur(20px) saturate(190%) !important;
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.45),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.18),
+    inset 0 -1px 1px rgba(255, 255, 255, 0.08),
+    0 8px 22px rgba(0, 0, 0, 0.18) !important;
+}
+/* Menus carry the page's palette even when they open inside the full player. */
+html:root.is-phone body :is(.music-dock-menu, .music-page-menu, .music-context-menu, .music-track-options) {
+  --workspace-ink: var(--phone-ink);
+  --workspace-muted: var(--phone-muted);
+  --workspace-line: var(--phone-line);
+  --workspace-hover: var(--phone-fill);
+  --theme-text: var(--phone-ink);
+  --theme-muted: var(--phone-muted);
+  --theme-line: var(--phone-line);
+  --player-ink: var(--phone-ink);
+  --player-muted: var(--phone-muted);
+  color: var(--phone-ink) !important;
+  padding: 8px !important;
+}
+html:root.is-phone body .music-dock-menu .music-speed-keys {
+  display: none !important;
+}
+html:root.is-phone body .music-dock-menu .music-speed-head {
+  margin: 4px 6px 6px;
+  color: var(--phone-muted) !important;
+  font-size: 12px;
+  font-weight: 600;
+}
+html:root.is-phone body .music-dock-menu .music-speed-options {
+  display: flex !important;
+  flex-wrap: wrap;
+  gap: 4px !important;
+  margin: 0 0 6px !important;
+}
+html:root.is-phone body .music-dock-menu .music-speed-chip {
+  min-height: 44px !important;
+  min-width: 44px !important;
+  padding: 0 12px !important;
+  border: 0 !important;
+  border-radius: 999px !important;
+  color: var(--phone-ink) !important;
+  background: rgba(127, 127, 127, 0.14) !important;
+  box-shadow: none !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+}
+html:root.is-phone body .music-dock-menu .music-speed-chip[aria-pressed="true"] {
+  color: var(--phone-card) !important;
+  background: var(--phone-ink) !important;
+}
+
+/* ---- Lyrics tools ------------------------------------------------------------------------------------------
+   On the lyrics page a round "Aa" button beside like and More (phone-shell.js) opens the lyrics' own tools as a
+   small glass sheet over the words: text size and find, the source, the timing and the story card. Closed, only
+   "Follow current line" shows, as a pill at the bottom, when the words were scrolled away from the song. */
+:root.is-phone body #music-now-playing .phone-lyrics-tools-toggle {
+  display: none;
+}
+:root.is-phone body #music-now-playing.has-lyrics:not(.showing-stage-queue) .phone-lyrics-tools-toggle {
+  grid-area: aa;
+  display: grid;
+  place-items: center;
+  align-self: center;
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: var(--stage-ink);
+}
+:root.is-phone body #music-now-playing .phone-lyrics-tools-toggle .icon {
+  --glyph: url("assets/icons/text-aa.svg");
+  width: 22px;
+  height: 22px;
+}
+:root.is-phone body #music-now-playing.phone-tools-open .phone-lyrics-tools-toggle {
+  color: #111 !important;
+  background: #fff !important;
+}
+:root.is-phone body #music-now-playing .music-stage-lyrics {
+  position: relative !important;
+}
+html:root.is-phone body #music-now-playing .music-lyrics-tools {
+  position: absolute !important;
+  z-index: 30 !important;
+  top: auto !important;
+  right: 0 !important;
+  bottom: 14px !important;
+  left: 0 !important;
+  display: flex !important;
+  justify-content: center;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: none !important;
+  box-shadow: none !important;
+  opacity: 1 !important;
+  visibility: visible !important;
+  transform: none !important;
+  pointer-events: none;
+}
+html:root.is-phone body #music-now-playing .music-lyrics-tools > :not(.phone-lyrics-resume),
+html:root.is-phone body #music-now-playing .music-lyrics-tools > [hidden] {
+  display: none !important;
+}
+html:root.is-phone body #music-now-playing .music-lyrics-tools > .phone-lyrics-resume:not([hidden]) {
+  display: inline-flex !important;
+  align-items: center;
+  min-height: 44px !important;
+  padding: 0 18px !important;
+  border: 0 !important;
+  border-radius: 999px !important;
+  color: #111 !important;
+  background: rgba(255, 255, 255, 0.92) !important;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.25) !important;
+  font-size: 14px !important;
+  font-weight: 600 !important;
+  pointer-events: auto;
+}
+/* Open: the sheet. */
+html:root.is-phone body #music-now-playing.phone-tools-open .music-lyrics-tools {
+  top: 4px !important;
+  bottom: auto !important;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 8px !important;
+  max-height: calc(100% - 8px);
+  padding: 12px !important;
+  box-sizing: border-box;
+  overflow-y: auto;
+  border-radius: 22px !important;
+  /* Opaque: the words under it would only fight with the controls. */
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.02) 50%, rgba(255, 255, 255, 0) 51%),
+    #1d1d21 !important;
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.4),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.16),
+    0 14px 34px rgba(0, 0, 0, 0.3) !important;
+  pointer-events: auto;
+}
+html:root.is-phone body #music-now-playing.phone-tools-open .music-lyrics-tools > :not([hidden], .music-lyrics-desktop) {
+  display: inline-flex !important;
+}
+html:root.is-phone body #music-now-playing.phone-tools-open .music-lyrics-tools > button {
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 44px !important;
+  min-height: 44px !important;
+  margin: 0 !important;
+  padding: 0 12px !important;
+  border: 0 !important;
+  border-radius: 999px !important;
+  color: #fff !important;
+  background: rgba(255, 255, 255, 0.14) !important;
+  box-shadow: none !important;
+  font-size: 15px !important;
+  font-weight: 600 !important;
+}
+html:root.is-phone body #music-now-playing.phone-tools-open .music-lyrics-tools > button[aria-pressed="true"] {
+  color: #111 !important;
+  background: #fff !important;
+}
+html:root.is-phone body #music-now-playing.phone-tools-open .music-lyrics-tools .icon {
+  width: 19px !important;
+  height: 19px !important;
+}
+/* Size, find and the romanize / translate switches on one row, then the source, the timing and the story card. */
+html:root.is-phone body #music-now-playing.phone-tools-open .music-lyrics-tools > .music-lyrics-find {
+  order: 1;
+}
+html:root.is-phone body #music-now-playing.phone-tools-open .music-lyrics-tools > select {
+  order: 2;
+}
+html:root.is-phone body #music-now-playing.phone-tools-open .music-lyrics-tools > details {
+  order: 3;
+}
+html:root.is-phone body #music-now-playing.phone-tools-open .music-lyrics-tools > .music-lyric-card-open {
+  order: 4;
+}
+html:root.is-phone body #music-now-playing.phone-tools-open .music-lyrics-tools .music-lyric-card-label {
+  display: inline !important;
+  color: inherit !important;
+  font-size: 14px !important;
+}
+html:root.is-phone body #music-now-playing.phone-tools-open .music-lyrics-tools > :is(select, input, details) {
+  flex: 1 0 100%;
+  box-sizing: border-box;
+  width: 100% !important;
+  max-width: none !important;
+  margin: 0 !important;
+}
+html:root.is-phone body #music-now-playing.phone-tools-open .music-lyrics-tools > :is(select, input) {
+  min-height: 44px !important;
+  padding: 0 14px !important;
+  border: 0 !important;
+  border-radius: 12px !important;
+  color: #fff !important;
+  background-color: rgba(255, 255, 255, 0.14) !important;
+  box-shadow: none !important;
+}
+html:root.is-phone body #music-now-playing .music-lyrics-tools select option {
+  color: #111;
+  background: #fff;
+}
+html:root.is-phone body #music-now-playing.phone-tools-open .music-lyrics-tools > details:not([hidden]) {
+  display: block !important;
+  color: #fff !important;
+}
+html:root.is-phone body #music-now-playing .music-lyrics-tools > details > summary {
+  display: flex !important;
+  align-items: center;
+  min-height: 44px !important;
+  padding: 0 14px !important;
+  border-radius: 12px !important;
+  color: #fff !important;
+  background: rgba(255, 255, 255, 0.14) !important;
+  font-size: 15px !important;
+  font-weight: 600 !important;
+  list-style: none;
+}
+html:root.is-phone body #music-now-playing .music-lyrics-tools > details > summary::-webkit-details-marker {
+  display: none;
+}
+html:root.is-phone body #music-now-playing .music-lyrics-tools > details > div {
+  position: static !important;
+  inset: auto !important;
+  display: flex !important;
+  gap: 8px !important;
+  width: auto !important;
+  margin: 8px 0 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: none !important;
+  box-shadow: none !important;
+  transform: none !important;
+}
+html:root.is-phone body #music-now-playing .music-lyrics-tools > details > div > button {
+  flex: 1;
+  min-height: 44px !important;
+  border: 0 !important;
+  border-radius: 12px !important;
+  color: #fff !important;
+  background: rgba(255, 255, 255, 0.14) !important;
+  box-shadow: none !important;
+  font-size: 15px !important;
+  font-weight: 600 !important;
+}
+
+/* ---- Touch targets ------------------------------------------------------------------------------------------
+   Every control a finger aims at is at least 44 x 44; small text buttons keep their look and get an unseen
+   margin of touch around them. */
+:root.is-phone body #devil-music .music-shelf-heading > .music-filter-chip {
+  display: inline-flex !important;
+  align-items: center;
+  min-height: 44px !important;
+  margin-block: -12px !important;
+}
+:root.is-phone body #devil-music .music-track-actions .music-icon-button {
+  width: 44px !important;
+  min-width: 44px !important;
+}
+:root.is-phone body #devil-music :is(.music-filter-chip, .music-search-filters button):not(.music-shelf-heading > *) {
+  min-height: 44px !important;
+  padding-inline: 16px !important;
+}
+:root.is-phone body .topbar #music-search #music-search-clear {
+  display: grid;
+  place-items: center;
+  width: 44px !important;
+  min-width: 44px !important;
+  height: 44px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  color: var(--phone-muted) !important;
+  background: none !important;
+}
+:root.is-phone body #music-search #music-search-clear[hidden] {
+  display: none !important;
+}
+:root.is-phone body .music-queue-panel .music-queue-actions > * {
+  width: 44px !important;
+  min-width: 44px !important;
+  height: 44px !important;
+  min-height: 44px !important;
+}
+:root.is-phone body .music-queue-panel .music-autoplay {
+  min-height: 44px;
+}
+:root.is-phone body dialog[open]:not(.music-stage) :is(button, select, summary) {
+  min-height: 44px;
+}
+:root.is-phone body dialog[open]:not(.music-stage) button.music-icon-button {
+  min-width: 44px;
+}
+
+/* "Your week in music" as a full-width sheet: no inset frame, one scroll, a finger-sized close button. */
+:root.is-phone body dialog.music-stats-dialog[open] .music-stats-head,
+:root.is-phone body dialog.music-stats-dialog[open] .music-stats-body {
+  padding-inline: 0 !important;
+}
+:root.is-phone body dialog.music-stats-dialog[open] .music-stats-body {
+  max-height: none !important;
+  overflow: visible !important;
+}
+:root.is-phone body dialog.music-stats-dialog[open] .music-stats-head .music-eyebrow {
+  font-size: 12px !important;
+  letter-spacing: 0.06em;
+}
+:root.is-phone body dialog.music-stats-dialog[open] .music-stats-close {
+  width: 44px !important;
+  min-width: 44px !important;
+  height: 44px !important;
+}
+:root.is-phone body .music-stats-dialog :is(.music-stats-tile, .music-stats-chart, .music-stats-list) {
+  border: 0 !important;
+  border-radius: 20px !important;
+  background: var(--phone-card) !important;
+  box-shadow: var(--phone-shadow) !important;
+}
+:root.is-phone body .music-stats-dialog .music-stats-tabs {
+  border: 0 !important;
+  background: var(--phone-fill) !important;
+  box-shadow: none !important;
+}
+:root.is-phone body .music-stats-dialog .music-stats-tabs > button {
+  min-height: 40px !important;
+}
+:root.is-phone body .music-stats-dialog .music-stats-tabs > :is(.selected, [aria-selected="true"], [aria-pressed="true"]) {
+  color: var(--phone-ink) !important;
+  background: var(--phone-card) !important;
+  box-shadow: var(--phone-shadow) !important;
+}
+
+/* ---- Bottom sheets -------------------------------------------------------------------------------------------
+   The song menus (the "..." on a row and the long-press menu), the player's More menu and the small windows rise
+   from the bottom as glass sheets with a grabber over a dimmed page; a tap on the page or a swipe down closes
+   them (phone-shell.js). Only transform and opacity move. */
+@keyframes phone-sheet-up {
+  from {
+    transform: translateY(105%);
+  }
+}
+@keyframes phone-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+html:root.is-phone body :is(.music-dock-menu, .music-track-options, .music-context-menu):popover-open {
+  position: fixed !important;
+  inset: auto calc(8px + var(--phone-right)) calc(8px + var(--phone-bottom)) calc(8px + var(--phone-left)) !important;
+  width: auto !important;
+  max-width: none !important;
+  height: auto !important;
+  max-height: 72dvh !important;
+  margin: 0 !important;
+  padding: 24px 10px 10px !important;
+  box-sizing: border-box;
+  overflow-y: auto !important;
+  border-radius: 30px !important;
+  background:
+    linear-gradient(rgba(127, 127, 127, 0.45), rgba(127, 127, 127, 0.45)) center 9px / 38px 5px no-repeat,
+    var(--glass-sheen),
+    var(--glass-fill) !important;
+  animation: phone-sheet-up 0.3s cubic-bezier(0.2, 0.85, 0.25, 1);
+}
+html:root.is-phone body :is(.music-dock-menu, .music-track-options, .music-context-menu)::backdrop {
+  background: rgba(0, 0, 0, 0.32);
+  animation: phone-fade-in 0.25s ease;
+}
+html:root.is-phone body :is(.music-dock-menu, .music-track-options, .music-context-menu):popover-open button:not(.music-speed-chip) {
+  display: flex !important;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 14px;
+  width: 100% !important;
+  min-height: 50px !important;
+  margin: 0 !important;
+  padding: 0 14px !important;
+  border: 0 !important;
+  border-radius: 16px !important;
+  color: var(--phone-ink) !important;
+  background: none !important;
+  box-shadow: none !important;
+  font-size: 16px !important;
+  font-weight: 500 !important;
+  text-align: left;
+}
+html:root.is-phone body :is(.music-dock-menu, .music-track-options, .music-context-menu):popover-open button:not(.music-speed-chip) .icon {
+  width: 21px !important;
+  height: 21px !important;
+}
+html:root.is-phone body :is(.music-dock-menu, .music-track-options, .music-context-menu):popover-open :is(hr, [role="separator"]) {
+  margin: 4px 14px !important;
+  border: 0 !important;
+  border-top: 1px solid var(--phone-line) !important;
+}
+/* Small windows (sound, lyrics, timers and the like) sit on the bottom edge the same way. */
+html:root.is-phone
+  body
+  dialog[open]:not(.music-stage, #music-preferences, .music-artist-page, .music-stats-dialog, .music-lyric-card-dialog, .music-import-dialog, .music-wrapped-dialog) {
+  inset: auto 0 0 0 !important;
+  width: 100vw !important;
+  max-width: 100vw !important;
+  max-height: 86dvh !important;
+  margin: 0 !important;
+  padding: 26px calc(16px + var(--phone-right)) calc(16px + var(--phone-bottom)) calc(16px + var(--phone-left)) !important;
+  border-radius: 30px 30px 0 0 !important;
+  background:
+    linear-gradient(rgba(127, 127, 127, 0.45), rgba(127, 127, 127, 0.45)) center 9px / 38px 5px no-repeat,
+    var(--glass-sheen),
+    var(--glass-fill) !important;
+  animation: phone-sheet-up 0.32s cubic-bezier(0.2, 0.85, 0.25, 1);
+}
+/* The full-screen windows rise too. */
+html:root.is-phone body dialog[open]:is(#music-preferences, .music-artist-page, .music-stats-dialog, .music-lyric-card-dialog, .music-import-dialog, .music-wrapped-dialog) {
+  animation: phone-sheet-up 0.34s cubic-bezier(0.2, 0.85, 0.25, 1);
+}
+
+/* ---- Compact title bar --------------------------------------------------------------------------------------
+   The page's large title, small and centred in a glass bar once it has scrolled away (phone-shell.js). */
+:root.is-phone body > .phone-navbar {
+  position: fixed;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: 55;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: calc(var(--phone-top) + 46px);
+  padding: var(--phone-top) 64px 0;
+  box-sizing: border-box;
+  background: var(--glass-sheen), var(--glass-fill);
+  -webkit-backdrop-filter: var(--glass-blur) !important;
+  backdrop-filter: var(--glass-blur) !important;
+  box-shadow: inset 0 -0.5px 0 var(--phone-line);
+  opacity: 0;
+  transform: translateY(-6px);
+  transition: opacity 0.18s ease, transform 0.18s ease;
+  pointer-events: none;
+}
+:root.is-phone body > .phone-navbar.is-shown {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+}
+:root.is-phone body:is(.music-stage-open, [data-phone-tab="search"]) > .phone-navbar {
+  visibility: hidden;
+}
+:root.is-phone body > .phone-navbar > .phone-navbar-title {
+  max-width: 100%;
+  min-height: 44px;
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  color: var(--phone-ink);
+  background: none;
+  font-size: 17px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---- Touch feedback ----------------------------------------------------------------------------------------
+   What a finger presses dips a little, as on iOS: cards and rows shrink a touch, buttons dim. */
+html:root.is-phone body
+  :is(button, summary, [role="button"], .music-card-main, .music-track-select, .music-quick-grid > *, .phone-tab) {
+  transition: transform 0.14s ease, opacity 0.14s ease;
+}
+html:root.is-phone body #devil-music :is(.music-card-main, .music-quick-grid > *, .music-smart-tile, .music-moods > button):active {
+  transform: scale(0.97) !important;
+}
+html:root.is-phone body #devil-music :is(.music-track-select, .music-tabs > button, .music-primary, .music-filter-chip, .music-list-actions > button):active {
+  transform: scale(0.98) !important;
+  opacity: 0.75;
+}
+html:root.is-phone body > .phone-tabbar > .phone-tab:active,
+html:root.is-phone body #devil-music .music-welcome :is(.lang-menu > summary, #music-settings-top):active,
+html:root.is-phone body main[data-page="music"] > .topbar .music-navigation-back:active {
+  transform: scale(0.92) !important;
+}
+html:root.is-phone body > .music-dock .music-transport-buttons > button:active,
+html:root.is-phone body #music-now-playing .music-transport-buttons > button:active,
+html:root.is-phone body #music-now-playing :is(.music-like, .music-dock-more, .phone-lyrics-tools-toggle):active {
+  transform: scale(0.88) !important;
+}
+html:root.is-phone body #music-now-playing :is(.music-stage-lyrics-trigger, .music-queue-toggle):active,
+html:root.is-phone body :is(.music-dock-menu, .music-track-options, .music-context-menu) button:active,
+html:root.is-phone body dialog[open] button:active,
+html:root.is-phone body .music-queue-panel button:active {
+  opacity: 0.6;
+}
+html:root.is-phone body :is(.music-dock-menu, .music-track-options, .music-context-menu) button:not(.music-speed-chip):active {
+  background: rgba(127, 127, 127, 0.16) !important;
+}
+/* The mini player's song follows a sideways swipe. */
+html:root.is-phone body > .music-dock > .music-now {
+  translate: var(--phone-swipe, 0) 0;
+}
+
+/* ---- Album, playlist and artist pages ----------------------------------------------------------------------
+   As in Apple Music: the big cover centred on the page, the title and facts under it, then Play and the
+   page's second action side by side as two large buttons, then the songs. The page's own banner already names
+   it, so the large title the other pages have stays hidden. */
+:root.is-phone body #devil-music.has-feature-banner .music-content-heading {
+  display: none !important;
+}
+html:root.is-phone body #devil-music :is(.music-collection-banner, .music-playlist-feature) {
+  flex: none !important;
+  height: auto !important;
+  max-height: none !important;
+  display: flex !important;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px !important;
+  margin: 4px 0 18px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: none !important;
+  box-shadow: none !important;
+  text-align: center;
+}
+html:root.is-phone body #devil-music :is(.music-collection-banner, .music-playlist-feature) > :is(.music-art, .music-playlist-art, .music-playlist-mosaic, img) {
+  flex: none !important;
+  align-self: center !important;
+  width: min(64vw, 260px) !important;
+  height: min(64vw, 260px) !important;
+  max-width: none !important;
+  max-height: none !important;
+  margin: 0 !important;
+  overflow: hidden;
+  border-radius: 14px !important;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.18) !important;
+}
+html:root.is-phone body #devil-music :is(.music-collection-banner, .music-playlist-feature) > .music-art img {
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: cover;
+}
+html:root.is-phone body #devil-music :is(.music-collection-copy, .music-playlist-feature-copy) {
+  display: flex !important;
+  flex-direction: column;
+  align-items: center;
+  width: 100% !important;
+  min-width: 0;
+  margin: 0 !important;
+  padding: 0 !important;
+  text-align: center !important;
+}
+html:root.is-phone body #devil-music :is(.music-collection-banner, .music-playlist-feature) h2 {
+  margin: 4px 0 2px !important;
+  font-size: 24px !important;
+  font-weight: 700 !important;
+  line-height: 1.2 !important;
+  text-align: center !important;
+}
+html:root.is-phone body #devil-music :is(.music-collection-banner, .music-playlist-feature) :is(p, .music-collection-facts) {
+  margin: 0 !important;
+  color: var(--phone-muted) !important;
+  font-size: 14px !important;
+  text-align: center !important;
+}
+html:root.is-phone body #devil-music :is(.music-collection-actions, .music-playlist-feature .music-list-actions) {
+  display: flex !important;
+  flex-wrap: nowrap;
+  gap: 12px !important;
+  width: 100%;
+  margin: 14px 0 0 !important;
+}
+html:root.is-phone body #devil-music :is(.music-collection-actions, .music-list-actions) > button {
+  flex: 1 1 0;
+  justify-content: center;
+  min-width: 0;
+  min-height: 50px !important;
+  border-radius: 14px !important;
+  font-size: 16px !important;
+}
+html:root.is-phone body #devil-music .music-collection-actions > .music-filter-chip,
+html:root.is-phone body #devil-music .music-list-actions > .music-filter-chip {
+  color: var(--phone-accent) !important;
+  background: var(--phone-card) !important;
+}
+html:root.is-phone body #devil-music .music-list-actions > .music-collection-facts {
+  display: none !important;
+}
+/* Album songs have no covers: the track number stands in front instead, the title centred in the row. */
+:root.is-phone body #devil-music .music-track-select:not(:has(> .music-art)) {
+  align-items: center !important;
+}
+:root.is-phone body #devil-music .music-track-select:not(:has(> .music-art)) > .music-track-number {
+  display: block !important;
+  flex: none;
+  width: 24px;
+  color: var(--phone-muted) !important;
+  font-size: 15px !important;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+:root.is-phone body #devil-music .music-track-select:not(:has(> .music-art)) > .music-track-copy {
+  padding-top: 0;
+}
+:root.is-phone body #devil-music .music-track-row:not(:has(.music-track-select > .music-art))::after {
+  left: 36px;
+}
+:root.is-phone body #devil-music .music-track-row:not(:has(.music-track-select > .music-art)) .music-track-entry > .music-artist-link {
+  margin-left: 36px !important;
+}
+html:root.is-phone body #devil-music .music-playlist-feature-copy .music-primary {
+  min-width: 62%;
+}
+/* No desktop lyrics or keyboard shortcuts on the phone, in the sheets either. */
+html:root.is-phone body :is(.music-track-options, .music-context-menu, .music-dock-menu):popover-open button:has(.icon:is([data-icon="monitor"], [data-icon="keyboard"])) {
+  display: none !important;
+}

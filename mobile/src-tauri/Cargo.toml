@@ -1,0 +1,32 @@
+[package]
+name = "devil-music"
+version = "0.1.0"
+description = "Devil Music: the Deviload music player for iPhone"
+authors = ["Samvel Avetisyan"]
+edition = "2021"
+license = "MIT"
+
+[lib]
+name = "devil_music_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2.7.4", features = [] }
+
+# Versions follow src-tauri/Cargo.toml. Nothing desktop-only (tray, updater, autostart, single instance, trash,
+# windows, discord): this crate is built for iOS (aarch64-apple-ios).
+[dependencies]
+tauri = { version = "2.12.5", features = ["protocol-asset", "image-png"] }
+tauri-plugin-opener = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml_ng = "0.10"
+sha2 = "=0.10.9"
+url = "2"
+tempfile = "3"
+base64 = "0.22"
+rand = "0.9"
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "json", "rustls-no-provider", "socks", "gzip", "brotli"] }
+httpdate = "1"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+pinyin = { version = "0.11", default-features = false, features = ["plain", "with_tone"] }

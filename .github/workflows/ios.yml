@@ -1,0 +1,65 @@
+name: iPhone
+
+# Devil Music for iPhone: an unsigned IPA for sideloading (AltStore, SideStore, Sideloadly).
+# Each person signs it with their own Apple ID when installing; nothing here signs or publishes.
+on:
+  push:
+    branches: ["ios/**"]
+    paths: ["mobile/**", "src/**", "src-tauri/src/music*.rs", "scripts/build-mobile.mjs", ".github/workflows/ios.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ipa:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: mobile/src-tauri
+      - name: Install the Tauri CLI
+        run: npm ci
+      - name: Install XcodeGen
+        run: brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+      - name: Build the music-only web app
+        run: node scripts/build-mobile.mjs
+      - name: Generate the Xcode project
+        working-directory: mobile
+        run: npx tauri ios init --ci
+      - name: Build the app without signing
+        working-directory: mobile/src-tauri/gen/apple
+        run: |
+          set -euo pipefail
+          project=$(ls -d *.xcodeproj | head -n 1)
+          scheme=$(xcodebuild -list -json -project "$project" | python3 -c 'import json,sys; s=json.load(sys.stdin)["project"]["schemes"]; print(next(x for x in s if x.endswith("_iOS")))')
+          xcodebuild -project "$project" -scheme "$scheme" -configuration release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/DevilMusic.xcarchive" \
+            ARCHS=arm64 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" archive
+      - name: Package the IPA
+        run: |
+          set -euo pipefail
+          app=$(find "$RUNNER_TEMP/DevilMusic.xcarchive/Products/Applications" -maxdepth 1 -name '*.app' | head -n 1)
+          test -n "$app"
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$app" "$RUNNER_TEMP/ipa/Payload/"
+          (cd "$RUNNER_TEMP/ipa" && zip -qry "$GITHUB_WORKSPACE/Devil-Music-unsigned.ipa" Payload)
+          ls -l Devil-Music-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Devil-Music-unsigned-ipa
+          if-no-files-found: error
+          path: Devil-Music-unsigned.ipa
