@@ -77,6 +77,11 @@ jobs:
           $pb -c "Add :NSAppTransportSecurity dict" -c "Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true" "$plist"
           $pb -c "Delete :ITSAppUsesNonExemptEncryption" "$plist" 2>/dev/null || true
           $pb -c "Add :ITSAppUsesNonExemptEncryption bool false" "$plist"
+          # The app's Documents folder shows in the Files app: a note of what stopped the app at start lands there.
+          for key in UIFileSharingEnabled LSSupportsOpeningDocumentsInPlace; do
+            $pb -c "Delete :$key" "$plist" 2>/dev/null || true
+            $pb -c "Add :$key bool true" "$plist"
+          done
           plutil -p "$plist" | head -40
       - name: Build the app without signing
         working-directory: mobile/src-tauri/gen/apple

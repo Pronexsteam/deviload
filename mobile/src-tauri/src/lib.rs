@@ -51,9 +51,27 @@ pub(crate) struct Engine {
     pub(crate) dir: PathBuf,
 }
 
+/// Where a failure at start is written down. On iOS a panic at start ends the app before anything shows and its
+/// message goes to the system log, which needs a Mac to read; the app's Documents folder is visible in the Files
+/// app (Info.plist turns on file sharing), so the reason can be read on the phone itself.
+fn failure_note() -> Option<PathBuf> {
+    let home = std::env::var_os("HOME")?;
+    let folder = PathBuf::from(home).join("Documents");
+    std::fs::create_dir_all(&folder).ok()?;
+    Some(folder.join("devil-music-error.txt"))
+}
+
+fn note_failure(text: &str) {
+    if let Some(path) = failure_note() {
+        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        let _ = std::fs::write(path, format!("Devil Music {} stopped at start (unix time {stamp}):\n{text}\n", env!("CARGO_PKG_VERSION")));
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    std::panic::set_hook(Box::new(|info| note_failure(&info.to_string())));
+    let result = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         // Covers of songs saved offline (offline.rs), at the addresses the shared artwork code loads from the device.
         .register_uri_scheme_protocol("music-art", |context, request| offline::artwork(context.app_handle(), request))
@@ -116,6 +134,9 @@ pub fn run() {
             spotify_library::music_import_spotify_account,
             spotify_library::music_import_spotify_playlist,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Devil Music");
+        .run(tauri::generate_context!());
+    if let Err(error) = result {
+        note_failure(&format!("error while running Devil Music: {error}"));
+        panic!("error while running Devil Music: {error}");
+    }
 }

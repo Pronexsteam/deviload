@@ -10,6 +10,12 @@ license = "MIT"
 name = "devil_music_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+[features]
+# What `tauri build` turns on for a release: the app is served from its own embedded files. The iPhone build runs
+# cargo directly, so it is on by default here.
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
+
 [build-dependencies]
 tauri-build = { version = "2.7.4", features = [] }
 
