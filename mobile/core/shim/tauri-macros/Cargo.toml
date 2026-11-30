@@ -1,0 +1,10 @@
+[package]
+name = "devil-music-tauri-shim-macros"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+description = "The #[tauri::command] attribute for Devil Music's native core: it leaves the function unchanged."
+
+[lib]
+proc-macro = true

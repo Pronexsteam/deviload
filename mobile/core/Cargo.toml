@@ -1,0 +1,52 @@
+[package]
+name = "devil-music-core"
+version = "0.1.0"
+description = "Devil Music's native core for iPhone: the desktop music modules behind a UniFFI API for SwiftUI"
+authors = ["Samvel Avetisyan"]
+edition = "2021"
+license = "MIT"
+publish = false
+
+[lib]
+name = "devil_music_core"
+# staticlib: linked into the iPhone app. lib: for the tests and the bindings generator.
+crate-type = ["staticlib", "lib"]
+
+# The Swift bindings generator, run on the build machine (never part of the app):
+# cargo run --features bindgen --bin uniffi-bindgen-swift -- <library> <out-dir> --swift-sources --headers --modulemap
+[[bin]]
+name = "uniffi-bindgen-swift"
+path = "src/bin/uniffi-bindgen-swift.rs"
+required-features = ["bindgen"]
+
+[features]
+bindgen = ["uniffi/cli"]
+
+# Its own workspace: the desktop crate and the Tauri phone crate keep their own locks and targets.
+[workspace]
+members = [".", "shim/tauri", "shim/tauri-macros"]
+
+[dependencies]
+uniffi = "0.33"
+# The shared desktop modules name `tauri::command`, `tauri::State` and `tauri::async_runtime`; this crate gives
+# them those items without the Tauri runtime (see shim/tauri/src/lib.rs).
+tauri = { package = "devil-music-tauri-shim", path = "shim/tauri" }
+# Versions follow mobile/src-tauri/Cargo.toml.
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml_ng = "0.10"
+url = "2"
+base64 = "0.22"
+rand = "0.9"
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "json", "rustls-no-provider", "socks", "gzip", "brotli"] }
+httpdate = "1"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+
+[dev-dependencies]
+# The shared modules' own tests write temporary files.
+tempfile = "3"
+
+[profile.release]
+# Smaller static library; the app links only what it calls.
+lto = "thin"
+codegen-units = 4

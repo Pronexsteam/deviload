@@ -1,0 +1,222 @@
+name: iPhone (native)
+
+# Devil Music for iPhone as a native SwiftUI app over the Rust core (mobile/core, mobile/ios). Builds an unsigned
+# IPA for sideloading and runs the app in the iOS Simulator to take screenshots of its main screens.
+# The WebView build (ios.yml) stays as the fallback.
+on:
+  push:
+    branches: ["ios/**"]
+    paths:
+      - "mobile/core/**"
+      - "mobile/ios/**"
+      - ".github/workflows/ios-native.yml"
+      # Shared Rust compiled into the core unchanged.
+      - "src-tauri/src/cookies.rs"
+      - "src-tauri/src/music.rs"
+      - "src-tauri/src/music_audio.rs"
+      - "src-tauri/src/music_lyrics.rs"
+      - "src-tauri/src/music_engine_diagnostics.rs"
+      - "src-tauri/src/music_engine_protection.rs"
+      - "mobile/src-tauri/src/music_engine.rs"
+      - "mobile/src-tauri/src/playback.rs"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-native-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+  BUNDLE_ID: com.deviload.music.native
+
+jobs:
+  core:
+    name: Rust core
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: mobile/core
+      - name: Test the core on the Mac
+        working-directory: mobile/core
+        run: cargo test --workspace
+      - name: Build the core for iPhone and the Simulator, and its Swift bindings
+        run: bash mobile/ios/scripts/build-core.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: core-generated
+          path: mobile/ios/Generated
+          if-no-files-found: error
+          retention-days: 3
+
+  device:
+    name: Unsigned IPA
+    needs: core
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: core-generated
+          path: mobile/ios/Generated
+      - name: Show the tools
+        run: |
+          xcodebuild -version
+          ls -lR mobile/ios/Generated
+      - name: Install XcodeGen
+        run: brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+      - name: Generate the Xcode project
+        working-directory: mobile/ios
+        run: xcodegen generate --spec project.yml
+      - name: Archive without signing
+        working-directory: mobile/ios
+        run: |
+          set -uo pipefail
+          mkdir -p "$RUNNER_TEMP/logs"
+          log="$RUNNER_TEMP/logs/archive.log"
+          xcodebuild -project DevilMusic.xcodeproj -scheme DevilMusic -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/DevilMusic.xcarchive" \
+            ARCHS=arm64 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            archive > "$log" 2>&1
+          status=$?
+          # The whole log is uploaded when the step fails; here only the errors and the result line.
+          grep -E "error:|\*\* ARCHIVE" "$log" | head -n 80
+          if [ "$status" -ne 0 ]; then tail -n 150 "$log"; exit "$status"; fi
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: device-build-log
+          path: ${{ runner.temp }}/logs
+      - name: Package the IPA
+        run: |
+          set -euo pipefail
+          app=$(find "$RUNNER_TEMP/DevilMusic.xcarchive/Products/Applications" -maxdepth 1 -name '*.app' | head -n 1)
+          test -n "$app"
+          plutil -p "$app/Info.plist" | head -40
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$app" "$RUNNER_TEMP/ipa/Payload/"
+          (cd "$RUNNER_TEMP/ipa" && zip -qry "$GITHUB_WORKSPACE/Devil-Music-native-unsigned.ipa" Payload)
+          ls -l Devil-Music-native-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Devil-Music-native-unsigned-ipa
+          path: Devil-Music-native-unsigned.ipa
+          if-no-files-found: error
+
+  simulator:
+    name: Simulator screenshots
+    needs: core
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: core-generated
+          path: mobile/ios/Generated
+      - name: Install XcodeGen
+        run: brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+      - name: Generate the Xcode project
+        working-directory: mobile/ios
+        run: xcodegen generate --spec project.yml
+      - name: Build for the Simulator
+        working-directory: mobile/ios
+        run: |
+          set -uo pipefail
+          mkdir -p "$RUNNER_TEMP/logs"
+          log="$RUNNER_TEMP/logs/simulator-build.log"
+          xcodebuild -project DevilMusic.xcodeproj -scheme DevilMusic -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO \
+            build > "$log" 2>&1
+          status=$?
+          grep -E "error:|\*\* BUILD" "$log" | head -n 80
+          if [ "$status" -ne 0 ]; then tail -n 150 "$log"; exit "$status"; fi
+          ls -d build/Build/Products/Debug-iphonesimulator/DevilMusic.app
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: simulator-build-log
+          path: ${{ runner.temp }}/logs
+      - name: Boot an iPhone simulator
+        run: |
+          set -euo pipefail
+          xcrun simctl list runtimes
+          # The newest iOS runtime's iPhone, preferring a plain "Pro" model (a common screen size).
+          udid=$(xcrun simctl list devices available -j | python3 -c '
+          import json, re, sys
+          best = None
+          for runtime, devices in json.load(sys.stdin)["devices"].items():
+              found = re.search(r"iOS-(\d+)-(\d+)", runtime)
+              if not found:
+                  continue
+              version = (int(found.group(1)), int(found.group(2)))
+              for device in devices:
+                  name = device["name"]
+                  if not device.get("isAvailable", True) or not name.startswith("iPhone"):
+                      continue
+                  rank = (version, "Pro" in name and "Max" not in name, "SE" not in name, name)
+                  if best is None or rank > best[0]:
+                      best = (rank, device["udid"], name)
+          if best is None:
+              sys.exit("No iPhone simulator available")
+          print(best[1])
+          print("Using", best[2], best[0][0], file=sys.stderr)
+          ')
+          echo "SIM=$udid" >> "$GITHUB_ENV"
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+          xcrun simctl status_bar "$udid" override --time "9:41" --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
+          xcrun simctl ui "$udid" appearance light
+      - name: Install the app
+        run: xcrun simctl install "$SIM" mobile/ios/build/Build/Products/Debug-iphonesimulator/DevilMusic.app
+      - name: Take screenshots
+        run: |
+          set -uo pipefail
+          shots="$RUNNER_TEMP/shots"
+          mkdir -p "$shots"
+          data=$(xcrun simctl get_app_container "$SIM" "$BUNDLE_ID" data)
+          # One screen per launch: the app opens it from -screenshot <scene> and writes
+          # Documents/screenshot-ready-<scene> once its content is there (at most about 60 s on a slow network).
+          shoot() {
+            local scene="$1" file="$2" appearance="$3"
+            xcrun simctl ui "$SIM" appearance "$appearance"
+            xcrun simctl terminate "$SIM" "$BUNDLE_ID" >/dev/null 2>&1 || true
+            rm -f "$data/Documents/screenshot-ready-$scene"
+            xcrun simctl launch "$SIM" "$BUNDLE_ID" -screenshot "$scene" -query "Daft Punk" -mute
+            for _ in $(seq 1 60); do
+              [ -f "$data/Documents/screenshot-ready-$scene" ] && break
+              sleep 1
+            done
+            [ -f "$data/Documents/screenshot-ready-$scene" ] || echo "::warning::$scene did not report ready within 60 s"
+            # Covers load after the content; give them a moment.
+            sleep 3
+            xcrun simctl io "$SIM" screenshot "$shots/$file.png"
+          }
+          shoot home home light
+          shoot home home-dark dark
+          shoot search search light
+          shoot album album light
+          shoot player player dark
+          shoot lyrics lyrics dark
+          xcrun simctl terminate "$SIM" "$BUNDLE_ID" >/dev/null 2>&1 || true
+          # What the app noted (a start failure, if any) and its log, for debugging. No cookies are written there.
+          cp "$data/Documents/devil-music-error.txt" "$shots/" 2>/dev/null || true
+          xcrun simctl spawn "$SIM" log show --last 10m --style compact --predicate 'process == "DevilMusic"' > "$shots/app-log.txt" 2>/dev/null || true
+          ls -l "$shots"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: simulator-screenshots
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: warn

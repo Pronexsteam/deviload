@@ -5,7 +5,8 @@ name: iPhone
 on:
   push:
     branches: ["ios/**"]
-    paths: ["mobile/**", "src/**", "src-tauri/src/music*.rs", "scripts/build-mobile.mjs", ".github/workflows/ios.yml"]
+    # The native app (mobile/core, mobile/ios) has its own workflow, ios-native.yml.
+    paths: ["mobile/**", "!mobile/core/**", "!mobile/ios/**", "src/**", "src-tauri/src/music*.rs", "scripts/build-mobile.mjs", ".github/workflows/ios.yml"]
   workflow_dispatch:
 
 permissions:

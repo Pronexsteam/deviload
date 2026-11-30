@@ -1,0 +1,268 @@
+import AVKit
+import SwiftUI
+
+/// The full player: a sheet (swipe down to close) tinted by the cover's average colour, with the big cover or the
+/// synced lyrics, a scrubbable progress bar and the transport controls.
+struct FullPlayerView: View {
+    @EnvironmentObject private var player: PlayerModel
+    @State private var scrubbing = false
+    @State private var scrubValue: Double = 0
+
+    var body: some View {
+        GeometryReader { geometry in
+            let side = max(120, min(geometry.size.width - 56, geometry.size.height * 0.44))
+            VStack(spacing: 0) {
+                Capsule()
+                    .fill(.white.opacity(0.4))
+                    .frame(width: 38, height: 5)
+                    .padding(.top, 8)
+                if player.showLyrics {
+                    LyricsPanel()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    Spacer(minLength: 12)
+                    cover(side: side)
+                    Spacer(minLength: 12)
+                }
+                titleRow.padding(.top, player.showLyrics ? 8 : 0)
+                progress.padding(.top, 18)
+                controls.padding(.top, 14)
+                bottomRow.padding(.top, 22)
+            }
+            .padding(.horizontal, 28)
+            .padding(.bottom, 8)
+        }
+        .foregroundStyle(.white)
+        .background(backdrop)
+        .environment(\.colorScheme, .dark)
+        .presentationDragIndicator(.hidden)
+    }
+
+    private var backdrop: some View {
+        LinearGradient(colors: [Color(uiColor: player.tint.playerBackground(darker: false)), Color(uiColor: player.tint.playerBackground(darker: true))],
+                       startPoint: .top, endPoint: .bottom)
+            .ignoresSafeArea()
+            .animation(.easeInOut(duration: 0.5), value: player.tint)
+    }
+
+    private func cover(side: CGFloat) -> some View {
+        let shrink = player.isPlaying || player.phase == .loading ? 1.0 : 0.82
+        return Group {
+            if let artwork = player.artwork {
+                Image(uiImage: artwork).resizable().scaledToFill()
+            } else {
+                ZStack {
+                    Color.white.opacity(0.08)
+                    Image(systemName: "music.note").font(.system(size: side * 0.3)).foregroundStyle(.white.opacity(0.4))
+                }
+            }
+        }
+        .frame(width: side, height: side)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .shadow(color: .black.opacity(0.35), radius: 24, y: 12)
+        .scaleEffect(shrink)
+        .animation(.spring(response: 0.45, dampingFraction: 0.75), value: shrink)
+        .frame(maxWidth: .infinity)
+    }
+
+    private var titleRow: some View {
+        HStack(alignment: .center, spacing: 12) {
+            if player.showLyrics {
+                ArtworkView(url: player.current?.artworkUrl ?? "", size: 48, cornerRadius: 6)
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(player.current?.title ?? "")
+                    .font(.title3.weight(.bold))
+                    .lineLimit(1)
+                Text(player.current?.artistLine ?? "")
+                    .font(.title3)
+                    .foregroundStyle(.white.opacity(0.7))
+                    .lineLimit(1)
+                if case .failed(let message) = player.phase {
+                    Text(message)
+                        .font(.footnote)
+                        .foregroundStyle(.white.opacity(0.85))
+                        .lineLimit(2)
+                        .padding(.top, 2)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private var progress: some View {
+        let length = max(player.duration, 1)
+        let position = scrubbing ? scrubValue : min(player.elapsed, length)
+        return VStack(spacing: 4) {
+            Slider(value: Binding(get: { position }, set: { scrubValue = $0 }), in: 0...length, onEditingChanged: { editing in
+                if editing {
+                    scrubValue = position
+                    scrubbing = true
+                } else {
+                    player.seek(to: scrubValue)
+                    scrubbing = false
+                }
+            })
+            .tint(.white)
+            .disabled(player.phase != .ready)
+            HStack {
+                Text(clock(position))
+                Spacer()
+                Text("-" + clock(max(0, player.duration - position)))
+            }
+            .font(.caption.monospacedDigit())
+            .foregroundStyle(.white.opacity(0.65))
+        }
+    }
+
+    private var controls: some View {
+        HStack {
+            Button { player.toggleShuffle() } label: {
+                Image(systemName: "shuffle")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(player.shuffle ? Color.white : Color.white.opacity(0.55))
+            }
+            .accessibilityLabel(Text("Shuffle"))
+            Spacer()
+            Button { player.previous() } label: {
+                Image(systemName: "backward.fill").font(.system(size: 30))
+            }
+            .accessibilityLabel(Text("Previous"))
+            Spacer()
+            Button { player.togglePlay() } label: {
+                ZStack {
+                    if player.phase == .loading {
+                        ProgressView().tint(.white).scaleEffect(1.5)
+                    } else {
+                        Image(systemName: player.isPlaying ? "pause.fill" : "play.fill").font(.system(size: 44))
+                    }
+                }
+                .frame(width: 64, height: 64)
+                .contentShape(Rectangle())
+            }
+            .accessibilityLabel(player.isPlaying ? Text("Pause") : Text("Play"))
+            Spacer()
+            Button { player.next() } label: {
+                Image(systemName: "forward.fill").font(.system(size: 30))
+            }
+            .disabled(!player.hasNext)
+            .accessibilityLabel(Text("Next"))
+            Spacer()
+            Button { player.cycleRepeat() } label: {
+                Image(systemName: player.repeatMode == .one ? "repeat.1" : "repeat")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(player.repeatMode == .off ? Color.white.opacity(0.55) : Color.white)
+            }
+            .accessibilityLabel(Text("Repeat"))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var bottomRow: some View {
+        HStack {
+            Button {
+                withAnimation(.easeInOut(duration: 0.3)) { player.showLyrics.toggle() }
+                if player.showLyrics { player.loadLyrics() }
+            } label: {
+                Image(systemName: player.showLyrics ? "quote.bubble.fill" : "quote.bubble")
+                    .font(.title3)
+                    .frame(width: 44, height: 44)
+            }
+            .accessibilityLabel(Text("Lyrics"))
+            Spacer()
+            RouteButton()
+                .frame(width: 44, height: 44)
+            Spacer()
+            Image(systemName: "list.bullet")
+                .font(.title3)
+                .frame(width: 44, height: 44)
+                .opacity(0.35)
+                .accessibilityLabel(Text("Queue (coming soon)"))
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.white.opacity(0.8))
+    }
+}
+
+/// AirPlay and Bluetooth output picker.
+private struct RouteButton: UIViewRepresentable {
+    func makeUIView(context: Context) -> AVRoutePickerView {
+        let view = AVRoutePickerView()
+        view.tintColor = UIColor.white.withAlphaComponent(0.8)
+        view.activeTintColor = UIColor.white
+        view.prioritizesVideoDevices = false
+        return view
+    }
+
+    func updateUIView(_ uiView: AVRoutePickerView, context: Context) {}
+}
+
+/// Synced lyrics: the current line bright and centred, the others dim; tapping a line seeks to it.
+struct LyricsPanel: View {
+    @EnvironmentObject private var player: PlayerModel
+
+    var body: some View {
+        Group {
+            switch player.lyrics {
+            case .idle, .loading:
+                ProgressView().tint(.white)
+            case .missing:
+                note("No lyrics for this song")
+            case .failed:
+                note("Lyrics are unavailable right now")
+            case .loaded(let lyrics):
+                if lyrics.instrumental {
+                    note("Instrumental")
+                } else if lyrics.lines.isEmpty {
+                    ScrollView(showsIndicators: false) {
+                        Text(lyrics.plain ?? "")
+                            .font(.title3.weight(.semibold))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.vertical, 24)
+                    }
+                } else {
+                    synced(lyrics.lines)
+                }
+            }
+        }
+        .onAppear { player.loadLyrics() }
+    }
+
+    private func note(_ text: LocalizedStringKey) -> some View {
+        Text(text)
+            .font(.title3.weight(.semibold))
+            .foregroundStyle(.white.opacity(0.6))
+            .multilineTextAlignment(.center)
+    }
+
+    private func synced(_ lines: [LyricLine]) -> some View {
+        let active = lines.lastIndex { $0.start <= player.elapsed + 0.3 }
+        return ScrollViewReader { proxy in
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 22) {
+                    ForEach(Array(lines.enumerated()), id: \.offset) { position, line in
+                        Text(line.text.isEmpty ? "\u{266A}" : line.text)
+                            .font(.title2.weight(.bold))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .opacity(position == active ? 1 : 0.38)
+                            .scaleEffect(position == active ? 1 : 0.97, anchor: .leading)
+                            .animation(.easeOut(duration: 0.25), value: active)
+                            .id(position)
+                            .onTapGesture { player.seek(to: line.start) }
+                    }
+                }
+                .padding(.vertical, 140)
+            }
+            .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.12),
+                                         .init(color: .black, location: 0.88), .init(color: .clear, location: 1)],
+                                 startPoint: .top, endPoint: .bottom))
+            .onChange(of: active) { position in
+                guard let position else { return }
+                withAnimation(.easeInOut(duration: 0.45)) { proxy.scrollTo(position, anchor: .center) }
+            }
+            .onAppear {
+                if let active { proxy.scrollTo(active, anchor: .center) }
+            }
+        }
+    }
+}

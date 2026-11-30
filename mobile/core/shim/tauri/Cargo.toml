@@ -1,0 +1,13 @@
+[package]
+name = "devil-music-tauri-shim"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+description = "The few Tauri items the shared desktop music modules name, without the Tauri runtime."
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+devil-music-tauri-shim-macros = { path = "../tauri-macros" }

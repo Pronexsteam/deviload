@@ -1,0 +1,7 @@
+# Swift bindings for the SwiftUI app (mobile/ios). The generated Swift file is compiled into the app target itself,
+# and the C part (header + modulemap) is the module `DevilMusicCoreFFI`.
+[bindings.swift]
+module_name = "DevilMusicCore"
+ffi_module_name = "DevilMusicCoreFFI"
+ffi_module_filename = "DevilMusicCoreFFI"
+generate_immutable_records = true

@@ -1,0 +1,220 @@
+import SwiftUI
+
+/// One home or artist shelf: a title, then songs as a paged grid of rows or other cards as a horizontal row.
+struct ShelfSection: View {
+    let shelf: Shelf
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            header
+            if shelf.songsOnly && shelf.items.count > 4 {
+                SongGrid(items: shelf.items)
+            } else {
+                CardRow(items: shelf.items)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var header: some View {
+        if !shelf.title.isEmpty {
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 2) {
+                    if let strapline = shelf.strapline {
+                        Text(strapline.uppercased())
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                    Text(shelf.title)
+                        .font(.title2.weight(.bold))
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                if let more = shelf.more {
+                    NavigationLink(value: Destination.link(more, title: shelf.title)) {
+                        Text("See All").font(.body)
+                    }
+                }
+            }
+            .padding(.horizontal, 20)
+        }
+    }
+}
+
+/// Cards in a horizontal row: albums, playlists, mixes, artists (round) and single songs.
+struct CardRow: View {
+    let items: [MediaItem]
+    @EnvironmentObject private var player: PlayerModel
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            LazyHStack(alignment: .top, spacing: 14) {
+                ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                    if item.isPlayable {
+                        Button { player.play(items, startAt: item) } label: { MediaCard(item: item) }
+                            .buttonStyle(.plain)
+                    } else {
+                        NavigationLink(value: Destination.item(item)) { MediaCard(item: item) }
+                            .buttonStyle(.plain)
+                    }
+                }
+            }
+            .padding(.horizontal, 20)
+        }
+    }
+}
+
+struct MediaCard: View {
+    let item: MediaItem
+    var side: CGFloat = 150
+
+    var body: some View {
+        VStack(alignment: item.kind == .artist ? .center : .leading, spacing: 6) {
+            ArtworkView(url: item.artworkUrl, size: side, cornerRadius: 10, circle: item.kind == .artist)
+            Text(item.title)
+                .font(.subheadline.weight(.medium))
+                .lineLimit(1)
+                .foregroundStyle(.primary)
+            if !item.subtitle.isEmpty {
+                Text(item.subtitle)
+                    .font(.caption)
+                    .lineLimit(1)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .frame(width: side, alignment: item.kind == .artist ? .center : .leading)
+        .contentShape(Rectangle())
+    }
+}
+
+/// Songs four to a column, scrolling sideways one column at a time (as Apple Music's "Top Picks").
+struct SongGrid: View {
+    let items: [MediaItem]
+    @EnvironmentObject private var player: PlayerModel
+
+    private var columns: [[MediaItem]] {
+        stride(from: 0, to: items.count, by: 4).map { Array(items[$0..<min($0 + 4, items.count)]) }
+    }
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            LazyHStack(alignment: .top, spacing: 16) {
+                ForEach(Array(columns.enumerated()), id: \.offset) { _, column in
+                    VStack(spacing: 0) {
+                        ForEach(Array(column.enumerated()), id: \.offset) { position, item in
+                            Button { player.play(items, startAt: item) } label: {
+                                SongRow(item: item, artworkSize: 48)
+                            }
+                            .buttonStyle(.plain)
+                            if position < column.count - 1 { Divider().padding(.leading, 60) }
+                        }
+                    }
+                    .frame(width: 310)
+                }
+            }
+            .padding(.horizontal, 20)
+        }
+    }
+}
+
+/// A song as a list row: cover (or track number), title, artists, and length or the playing mark.
+struct SongRow: View {
+    let item: MediaItem
+    var artworkSize: CGFloat = 48
+    var number: Int?
+    @EnvironmentObject private var player: PlayerModel
+
+    private var isCurrent: Bool { player.current == item }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            if let number {
+                Text(verbatim: "\(number)")
+                    .font(.body.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .frame(width: 28)
+            } else {
+                ArtworkView(url: item.artworkUrl, size: artworkSize, cornerRadius: 6)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item.title)
+                    .font(.body)
+                    .lineLimit(1)
+                    .foregroundStyle(isCurrent ? Color.devil : .primary)
+                Text(item.artistLine)
+                    .font(.subheadline)
+                    .lineLimit(1)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 8)
+            if isCurrent {
+                Image(systemName: player.isPlaying ? "speaker.wave.2.fill" : "speaker.fill")
+                    .font(.footnote)
+                    .foregroundStyle(Color.devil)
+            } else if let seconds = item.durationSeconds {
+                Text(clock(Double(seconds)))
+                    .font(.subheadline.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.vertical, 6)
+        .contentShape(Rectangle())
+    }
+}
+
+/// A row for search results and lists that are not songs: album, artist, playlist, mix or category.
+struct PageRow: View {
+    let item: MediaItem
+
+    var body: some View {
+        HStack(spacing: 12) {
+            ArtworkView(url: item.artworkUrl, size: 56, cornerRadius: 6, circle: item.kind == .artist)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item.title).font(.body).lineLimit(1)
+                Text(item.subtitle.isEmpty ? kindName : item.subtitle)
+                    .font(.subheadline)
+                    .lineLimit(1)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 2)
+    }
+
+    private var kindName: String {
+        switch item.kind {
+        case .album: return String(localized: "Album")
+        case .artist: return String(localized: "Artist")
+        case .playlist: return String(localized: "Playlist")
+        case .mix: return String(localized: "Mix")
+        case .category: return String(localized: "Genre")
+        case .song: return String(localized: "Song")
+        case .unknown: return ""
+        }
+    }
+}
+
+/// A loading spinner or a failure with a retry button, centred in the page.
+struct LoadState: View {
+    let failure: String?
+    let retry: () -> Void
+
+    var body: some View {
+        VStack(spacing: 14) {
+            if let failure {
+                Image(systemName: "wifi.exclamationmark")
+                    .font(.system(size: 36))
+                    .foregroundStyle(.secondary)
+                Text(failure)
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(.secondary)
+                Button("Try Again", action: retry)
+                    .buttonStyle(.bordered)
+            } else {
+                ProgressView()
+            }
+        }
+        .padding(32)
+        .frame(maxWidth: .infinity, minHeight: 320)
+    }
+}
