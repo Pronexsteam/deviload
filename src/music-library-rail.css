@@ -175,6 +175,8 @@
   ) {
   display: grid !important;
   place-items: center;
+  /* The open library stretches its top buttons along a row; in the rail column that squashed them flat. */
+  flex: 0 0 44px !important;
   width: 44px !important;
   height: 44px !important;
   min-width: 0;

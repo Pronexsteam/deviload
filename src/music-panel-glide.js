@@ -24,13 +24,18 @@ export function glidePanels(
   const sideBefore = side?.getBoundingClientRect?.().width || 0;
   change();
   let animation = null;
-  const done = () => {
-    if (!side) return;
-    side.style.removeProperty("width");
-    side.style.removeProperty("justify-self");
-    side.style.removeProperty("z-index");
+  let early = 0;
+  // The narrow look goes on once; set while the drawer still travels, its contents sit in the narrow part.
+  const narrow = () => {
+    clearTimeout(early);
     closed?.();
     closed = null;
+  };
+  const done = () => {
+    if (!side) return;
+    narrow();
+    for (const name of ["width", "justify-self", "z-index", "padding-left", "padding-right"])
+      side.style.removeProperty(name);
   };
   // The page's own observers set the new columns in this same turn, just after this; the new place is read then,
   // before anything is drawn, so nothing shows in its new place first.
@@ -38,7 +43,10 @@ export function glidePanels(
     const after = main.getBoundingClientRect();
     const shift = before - after.left;
     if (Math.abs(shift) >= 1)
-      main.animate([{ transform: `translateX(${shift}px)` }, { transform: "translateX(0)" }], { duration, easing });
+      main.animate([{ transform: `translateX(${shift}px)` }, { transform: "translateX(0)" }], {
+        duration,
+        easing,
+      });
     const box = side?.getBoundingClientRect?.();
     const grow = box ? box.width - sideBefore : 0;
     if (!box || !box.width || Math.abs(grow) < 1 || typeof side.animate !== "function") {
@@ -55,11 +63,23 @@ export function glidePanels(
       side.style.width = `${sideBefore}px`;
       side.style.justifySelf = atRight ? "end" : "start";
       side.style.zIndex = "2";
+      // A quarter of the way, its words faded, the narrow look comes in: the drawer's spare width is padded off,
+      // so its icons already stand where they will stay while it travels the rest, instead of an empty strip.
+      if (closed)
+        early = setTimeout(() => {
+          narrow();
+          const edge = atRight ? "padding-left" : "padding-right";
+          const own = parseFloat(globalThis.getComputedStyle?.(side)?.getPropertyValue(edge)) || 0;
+          side.style.setProperty(edge, `${own + cut}px`);
+        }, duration * 0.25);
     }
-    animation = side.animate({ clipPath: grow > 0 ? [inset(cut), inset(0)] : [inset(0), inset(cut)] }, {
-      duration,
-      easing,
-    });
+    animation = side.animate(
+      { clipPath: grow > 0 ? [inset(cut), inset(0)] : [inset(0), inset(cut)] },
+      {
+        duration,
+        easing,
+      },
+    );
     animation.finished.then(done, done);
   });
   // A second click before the glide ends lands the first one at once.
