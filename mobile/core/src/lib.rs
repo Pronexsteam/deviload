@@ -35,9 +35,25 @@ mod music_engine;
 #[path = "../../src-tauri/src/playback.rs"]
 #[allow(dead_code)]
 mod playback;
+// Songs saved on the phone, the account library readers: also the phone build's files, unchanged.
+#[path = "../../src-tauri/src/offline.rs"]
+#[allow(dead_code)]
+mod offline;
+#[path = "../../src-tauri/src/spotify_library.rs"]
+#[allow(dead_code)]
+mod spotify_library;
+#[path = "../../src-tauri/src/youtube_library.rs"]
+#[allow(dead_code)]
+mod youtube_library;
 
+// The core's own: sign-in files from the app's web view, the library store, LRC lines, crate items for the above.
+mod accounts;
+mod library;
 mod lrc;
 mod shims;
+
+pub use accounts::WebCookie;
+pub use library::{ImportSummary, LibrarySnapshot, Playlist, SyncedList};
 
 #[allow(unused_imports)]
 pub(crate) use shims::{binary, cinema, engine_update, stored_proxy, ytdlp_command_with, YOUTUBE_SIGNED_IN};
@@ -258,13 +274,20 @@ pub fn start(data_dir: String) -> Result<(), CoreError> {
     std::fs::create_dir_all(&dir).map_err(|error| CoreError::Failed { message: format!("Could not create the data folder: {error}") })?;
     let _ = rustls::crypto::ring::default_provider().install_default();
     if ENGINE.get().is_none() {
-        // The saved YouTube sign-in, for the listener's own home feed and mixes (music.rs account mode). The native
-        // app has no sign-in screen yet; the file name matches the Tauri phone build (accounts.rs).
-        music::set_account_session(dir.join("youtube-cookies.txt"));
+        // The saved YouTube sign-in, for the listener's own home feed and mixes (music.rs account mode), in the
+        // phone build's file (accounts.rs).
+        music::set_account_session(accounts::youtube_session_file(&dir));
+        library::open(&dir);
+        // offline.rs reports progress as Tauri events; they go to the app's download observer.
+        tauri::set_event_sink(forward_event);
+        tauri::AppHandle.manage(Engine { dir: dir.clone() });
     }
     let _ = ENGINE.set(Engine { dir });
     Ok(())
 }
+
+fn engine_dir() -> Result<PathBuf, CoreError> { Ok(engine()?.dir.clone()) }
+fn failed(message: impl Into<String>) -> CoreError { CoreError::from_message(message.into()) }
 
 /// The core's version, for the about screen and bug reports.
 #[uniffi::export]
@@ -403,6 +426,236 @@ fn resize_suffix(url: &str, size: u32) -> String {
         search = rest;
     }
     url.to_owned()
+}
+
+/// Empties the relay's reuse cache (songs held in memory for replay).
+#[uniffi::export]
+pub async fn clear_audio_cache() {
+    let _ = playback::music_cache(Some(true), None).await;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Library (library.rs): every change saves at once and answers the whole new library.
+
+#[uniffi::export]
+pub fn library_snapshot() -> Result<LibrarySnapshot, CoreError> { library::current().map_err(failed) }
+
+#[uniffi::export]
+pub fn set_liked(item: MediaItem, liked: bool) -> Result<LibrarySnapshot, CoreError> { library::set_liked(&item, liked).map_err(failed) }
+
+/// Saves (or forgets) an album, artist or catalog playlist in the library.
+#[uniffi::export]
+pub fn set_saved(item: MediaItem, saved: bool) -> Result<LibrarySnapshot, CoreError> { library::set_saved(&item, saved).map_err(failed) }
+
+/// Records a song in Recently played (at most 80, newest first).
+#[uniffi::export]
+pub fn note_played(item: MediaItem) -> Result<LibrarySnapshot, CoreError> { library::note_played(&item).map_err(failed) }
+
+#[uniffi::export]
+pub fn clear_history() -> Result<LibrarySnapshot, CoreError> { library::clear_recent().map_err(failed) }
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct CreatedPlaylist { pub id: String, pub snapshot: LibrarySnapshot }
+
+#[uniffi::export]
+pub fn create_playlist(name: String, items: Vec<MediaItem>) -> Result<CreatedPlaylist, CoreError> {
+    library::create_playlist(&name, &items).map(|(id, snapshot)| CreatedPlaylist { id, snapshot }).map_err(failed)
+}
+
+#[uniffi::export]
+pub fn rename_playlist(id: String, name: String) -> Result<LibrarySnapshot, CoreError> { library::rename_playlist(&id, &name).map_err(failed) }
+
+#[uniffi::export]
+pub fn delete_playlist(id: String) -> Result<LibrarySnapshot, CoreError> { library::delete_playlist(&id).map_err(failed) }
+
+#[uniffi::export]
+pub fn add_to_playlist(id: String, items: Vec<MediaItem>) -> Result<LibrarySnapshot, CoreError> { library::add_to_playlist(&id, &items).map_err(failed) }
+
+#[uniffi::export]
+pub fn remove_from_playlist(id: String, song_id: String) -> Result<LibrarySnapshot, CoreError> { library::remove_from_playlist(&id, &song_id).map_err(failed) }
+
+/// The playlist's songs in this order (ids not named keep their order at the end).
+#[uniffi::export]
+pub fn reorder_playlist(id: String, song_ids: Vec<String>) -> Result<LibrarySnapshot, CoreError> { library::reorder_playlist(&id, &song_ids).map_err(failed) }
+
+/// The library as a desktop music profile (JSON, `devil-music-profile` version 3).
+#[uniffi::export]
+pub fn export_library() -> Result<String, CoreError> { library::export().map_err(failed) }
+
+/// A desktop music profile: `replace` swaps the library for it, otherwise it joins the library.
+#[uniffi::export]
+pub fn import_library(text: String, replace: bool) -> Result<ImportSummary, CoreError> { library::import(&text, replace).map_err(failed) }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Accounts (accounts.rs, youtube_library.rs, spotify_library.rs)
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum AccountService { YouTube, Spotify }
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct AccountStatus { pub youtube: bool, pub spotify: bool }
+
+#[uniffi::export]
+pub fn account_status() -> Result<AccountStatus, CoreError> {
+    let dir = engine_dir()?;
+    Ok(AccountStatus { youtube: accounts::youtube_signed_in(&dir), spotify: accounts::saved_spotify(&dir).is_some() })
+}
+
+/// Saves the sign-in from the sign-in web view's cookies. True once they hold one (YouTube: LOGIN_INFO on
+/// youtube.com; Spotify: sp_dc on spotify.com); the app calls it after each page load until it answers true.
+#[uniffi::export]
+pub fn save_sign_in(service: AccountService, cookies: Vec<WebCookie>) -> Result<bool, CoreError> {
+    let dir = engine_dir()?;
+    match service {
+        AccountService::YouTube => accounts::save_youtube(&dir, &cookies),
+        AccountService::Spotify => accounts::save_spotify(&dir, &cookies),
+    }.map_err(failed)
+}
+
+/// Deletes the saved sign-in and forgets the lists read from that account.
+#[uniffi::export]
+pub fn sign_out(service: AccountService) -> Result<LibrarySnapshot, CoreError> {
+    let dir = engine_dir()?;
+    match service {
+        AccountService::YouTube => accounts::youtube_sign_out(&dir).and_then(|_| library::forget_account("youtube")),
+        AccountService::Spotify => accounts::spotify_sign_out(&dir).and_then(|_| library::forget_account("spotify")),
+    }.map_err(failed)
+}
+
+/// Reads the account's liked songs and playlists (one read at a time, nothing written to the account) into the
+/// library: its playlists replace the ones read before, liked YouTube songs join Liked songs.
+#[uniffi::export]
+pub async fn sync_account(service: AccountService) -> Result<LibrarySnapshot, CoreError> {
+    let data = match service {
+        AccountService::YouTube => youtube_library::music_import_youtube_account(tauri::WebviewWindow::main()).await,
+        AccountService::Spotify => spotify_library::music_import_spotify_account(tauri::WebviewWindow::main(), engine()?).await,
+    }.map_err(failed)?;
+    library::apply_account(&data).map_err(failed)
+}
+
+/// The YouTube song for a song known only by title and artists (a Spotify song): one search, the closest length
+/// among the first results. Remembered for `key` (the synced song's id) so it is searched once.
+#[uniffi::export]
+pub async fn match_song(key: String, title: String, artists: Vec<String>, duration_seconds: Option<u32>, language: String) -> Result<Option<MediaItem>, CoreError> {
+    let query = format!("{} {}", title, artists.first().cloned().unwrap_or_default()).trim().chars().take(120).collect::<String>();
+    let page = search(query, SearchFilter::Songs, language, None).await?;
+    let songs: Vec<MediaItem> = page.shelves.into_iter().flat_map(|shelf| shelf.items).filter(|item| item.kind == ItemKind::Song).take(5).collect();
+    let best = match duration_seconds {
+        Some(length) => songs.iter().min_by_key(|item| item.duration_seconds.map_or(u32::MAX, |found| found.abs_diff(length))).cloned(),
+        None => songs.first().cloned(),
+    };
+    if let Some(found) = &best { let _ = library::remember_match(&key, &found.id); }
+    Ok(best)
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Downloads (offline.rs): one song at a time from a queue, under playback's own pace and cooldown.
+
+/// Told about downloads as they move. Called on the core's download thread.
+#[uniffi::export(callback_interface)]
+pub trait DownloadObserver: Send + Sync {
+    fn progress(&self, id: String, received: u64, total: u64);
+    /// `error` is None when the song is saved.
+    fn finished(&self, id: String, error: Option<String>);
+}
+
+static OBSERVER: std::sync::RwLock<Option<Box<dyn DownloadObserver>>> = std::sync::RwLock::new(None);
+
+#[uniffi::export]
+pub fn set_download_observer(observer: Box<dyn DownloadObserver>) {
+    *OBSERVER.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(observer);
+}
+
+fn forward_event(event: &str, payload: Value) {
+    let observer = OBSERVER.read().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let Some(observer) = observer.as_ref() else { return };
+    let id = payload["id"].as_str().unwrap_or_default().to_owned();
+    match event {
+        "mobile-offline-progress" => observer.progress(id, payload["received"].as_u64().unwrap_or(0), payload["total"].as_u64().unwrap_or(0)),
+        "mobile-offline-done" => observer.finished(id, payload["error"].as_str().map(str::to_owned)),
+        _ => {}
+    }
+}
+
+/// Queues a song for saving on the phone. False when it is already saved, downloading or waiting.
+#[uniffi::export]
+pub async fn download(item: MediaItem) -> Result<bool, CoreError> {
+    let album = None;
+    let duration = item.duration_seconds.map(f64::from);
+    let artwork = (!item.artwork_url.is_empty()).then(|| artwork_url(item.artwork_url.clone(), 544));
+    offline::mobile_offline_save(item.id, item.title, None, Some(item.artists), album, artwork, duration, engine()?, tauri::AppHandle).await.map_err(failed)
+}
+
+/// Stops a waiting or downloading song, or deletes a saved one.
+#[uniffi::export]
+pub async fn remove_download(id: String) -> Result<bool, CoreError> {
+    offline::mobile_offline_remove(id, engine()?).await.map_err(failed)
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct DownloadedSong {
+    pub item: MediaItem,
+    pub size_bytes: u64,
+    /// Unix seconds.
+    pub added: u64,
+    /// The saved m4a, for AVPlayer.
+    pub file_path: String,
+    /// The saved cover, when one was saved.
+    pub cover_path: Option<String>,
+}
+
+/// Every saved song, newest first.
+#[uniffi::export]
+pub async fn downloads() -> Result<Vec<DownloadedSong>, CoreError> {
+    let state = engine()?;
+    let folder = state.dir.join("offline");
+    let rows = offline::mobile_offline_list(state).await.map_err(failed)?;
+    Ok(rows.iter().filter_map(|row| {
+        let id = row["id"].as_str()?.to_owned();
+        let artists: Vec<String> = row["artists"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect();
+        let cover = folder.join(format!("{id}.jpg"));
+        Some(DownloadedSong {
+            item: MediaItem {
+                id: id.clone(), kind: ItemKind::Song, title: row["title"].as_str().unwrap_or_default().to_owned(), subtitle: artists.join(", "),
+                artists, artwork_url: row["artwork"].as_str().unwrap_or_default().to_owned(),
+                duration_seconds: row["duration"].as_u64().and_then(|value| u32::try_from(value).ok()), video_id: None,
+            },
+            size_bytes: row["size"].as_u64().unwrap_or(0),
+            added: row["added"].as_u64().unwrap_or(0),
+            file_path: folder.join(format!("{id}.m4a")).to_string_lossy().into_owned(),
+            cover_path: cover.is_file().then(|| cover.to_string_lossy().into_owned()),
+        })
+    }).collect())
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum DownloadPhase { Queued, Downloading, Saved }
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct DownloadState { pub id: String, pub phase: DownloadPhase, pub received: u64, pub total: u64 }
+
+/// The state of each asked song that is saved, downloading or waiting (songs not listed are not saved).
+#[uniffi::export]
+pub async fn download_states(ids: Vec<String>) -> Result<Vec<DownloadState>, CoreError> {
+    let value = offline::mobile_offline_status(ids, engine()?).await.map_err(failed)?;
+    Ok(value.as_object().into_iter().flatten().filter_map(|(id, state)| {
+        let phase = match state["state"].as_str()? { "saved" => DownloadPhase::Saved, "downloading" => DownloadPhase::Downloading, "queued" => DownloadPhase::Queued, _ => return None };
+        Some(DownloadState { id: id.clone(), phase, received: state["received"].as_u64().unwrap_or(0), total: state["total"].as_u64().unwrap_or(0) })
+    }).collect())
+}
+
+/// The saved file of a song, or None when it is not saved (then it streams).
+#[uniffi::export]
+pub async fn offline_file(id: String) -> Result<Option<String>, CoreError> {
+    offline::music_offline_source(id, engine()?, tauri::AppHandle).await.map_err(failed)
+}
+
+/// The folder saved songs live in, for the app to keep it out of iCloud backups.
+#[uniffi::export]
+pub fn offline_folder() -> Result<String, CoreError> {
+    let folder = engine_dir()?.join("offline");
+    let _ = std::fs::create_dir_all(&folder);
+    Ok(folder.to_string_lossy().into_owned())
 }
 
 #[cfg(test)]

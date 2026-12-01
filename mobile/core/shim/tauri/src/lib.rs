@@ -3,10 +3,76 @@
 //! - `#[tauri::command]`, which here returns the function as written;
 //! - `tauri::State<'_, T>`, a shared reference to the app state, which the core builds itself;
 //! - `tauri::WebviewWindow`, whose label the home feed checks (the core always answers "main");
-//! - `tauri::async_runtime::spawn_blocking`, which runs the blocking work on its own thread.
+//! - `tauri::async_runtime::spawn_blocking`, which runs the blocking work on its own thread;
+//! - `tauri::AppHandle` with `Emitter::emit` and `Manager::{try_state, asset_protocol_scope}` (offline.rs): events
+//!   go to the one sink the core installs (`set_event_sink`), state to a small registry (`AppHandle::manage`);
+//! - `tauri::http`, which in Tauri is the `http` crate.
 //!
 //! The core is imported as `tauri = { package = "devil-music-tauri-shim", ... }`, so the paths match.
 pub use devil_music_tauri_shim_macros::command;
+pub use http;
+
+use std::{any::{Any, TypeId}, collections::HashMap, sync::{Mutex, OnceLock, RwLock}};
+
+/// Tauri's error type, as far as the shared code uses it: something with words.
+#[derive(Debug)]
+pub struct Error(pub String);
+impl std::fmt::Display for Error {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { formatter.write_str(&self.0) }
+}
+impl std::error::Error for Error {}
+pub type Result<T> = std::result::Result<T, Error>;
+
+type Sink = Box<dyn Fn(&str, serde_json::Value) + Send + Sync>;
+static SINK: RwLock<Option<Sink>> = RwLock::new(None);
+static STATES: OnceLock<Mutex<HashMap<TypeId, &'static (dyn Any + Send + Sync)>>> = OnceLock::new();
+
+/// Where `emit` delivers events: the core forwards them to the app.
+pub fn set_event_sink(sink: impl Fn(&str, serde_json::Value) + Send + Sync + 'static) {
+    *SINK.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(Box::new(sink));
+}
+
+/// The app, as commands and worker threads hold it. There is one app, so the handle carries nothing.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct AppHandle;
+
+impl AppHandle {
+    /// Keeps `value` for `try_state`, for the life of the process (as Tauri's managed state). The first value of a
+    /// type stays.
+    pub fn manage<T: Send + Sync + 'static>(&self, value: T) {
+        let mut states = STATES.get_or_init(Default::default).lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        states.entry(TypeId::of::<T>()).or_insert_with(|| Box::leak(Box::new(value)));
+    }
+}
+
+pub trait Emitter {
+    fn emit<S: serde::Serialize + Clone>(&self, event: &str, payload: S) -> Result<()>;
+}
+impl Emitter for AppHandle {
+    fn emit<S: serde::Serialize + Clone>(&self, event: &str, payload: S) -> Result<()> {
+        let value = serde_json::to_value(payload).map_err(|error| Error(error.to_string()))?;
+        if let Some(sink) = SINK.read().unwrap_or_else(|poisoned| poisoned.into_inner()).as_ref() { sink(event, value); }
+        Ok(())
+    }
+}
+
+/// The asset protocol's file scope. The native app plays files by path itself, so every allowance succeeds.
+pub struct Scope;
+impl Scope {
+    pub fn allow_file<P: AsRef<std::path::Path>>(&self, _path: P) -> Result<()> { Ok(()) }
+}
+
+pub trait Manager {
+    fn try_state<T: Send + Sync + 'static>(&self) -> Option<State<'static, T>>;
+    fn asset_protocol_scope(&self) -> Scope { Scope }
+}
+impl Manager for AppHandle {
+    fn try_state<T: Send + Sync + 'static>(&self) -> Option<State<'static, T>> {
+        let states = STATES.get()?.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let value: &'static (dyn Any + Send + Sync) = *states.get(&TypeId::of::<T>())?;
+        value.downcast_ref::<T>().map(State::new)
+    }
+}
 
 /// The app state handed to a command, as `tauri::State` does: it dereferences to the state.
 pub struct State<'r, T: Send + Sync + 'static>(&'r T);

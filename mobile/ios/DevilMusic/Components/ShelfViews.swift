@@ -53,9 +53,11 @@ struct CardRow: View {
                     if item.isPlayable {
                         Button { player.play(items, startAt: item) } label: { MediaCard(item: item) }
                             .buttonStyle(.plain)
+                            .itemMenu(item)
                     } else {
                         NavigationLink(value: Destination.item(item)) { MediaCard(item: item) }
                             .buttonStyle(.plain)
+                            .itemMenu(item)
                     }
                 }
             }
@@ -106,6 +108,7 @@ struct SongGrid: View {
                                 SongRow(item: item, artworkSize: 48)
                             }
                             .buttonStyle(.plain)
+                            .itemMenu(item)
                             if position < column.count - 1 { Divider().padding(.leading, 60) }
                         }
                     }
@@ -147,6 +150,7 @@ struct SongRow: View {
                     .foregroundStyle(.secondary)
             }
             Spacer(minLength: 8)
+            DownloadBadge(id: item.id, size: 13)
             if isCurrent {
                 Image(systemName: player.isPlaying ? "speaker.wave.2.fill" : "speaker.fill")
                     .font(.footnote)
@@ -158,6 +162,7 @@ struct SongRow: View {
             }
         }
         .padding(.vertical, 6)
+        .opacity(item.isPlayable ? 1 : 0.45)
         .contentShape(Rectangle())
     }
 }

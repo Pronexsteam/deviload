@@ -1,27 +1,580 @@
 import SwiftUI
 
-/// The library comes in the next phase (liked songs, playlists, saved songs); this tab says so.
+/// The Library tab: Liked Songs, Playlists, Albums, Artists, Downloaded and Recently Played, as Apple Music lays
+/// out its library, with the recent songs underneath.
 struct LibraryView: View {
     @EnvironmentObject private var router: Router
+    @EnvironmentObject private var library: LibraryStore
+    @EnvironmentObject private var downloads: DownloadCenter
+
+    private var snapshot: LibrarySnapshot { library.snapshot }
 
     var body: some View {
         NavigationStack(path: $router.libraryPath) {
-            VStack(spacing: 14) {
-                Image(systemName: "music.note.house")
-                    .font(.system(size: 52, weight: .light))
+            List {
+                Section {
+                    row(.liked, "Liked Songs", "heart.fill", snapshot.liked.count)
+                    row(.playlists, "Playlists", "music.note.list", snapshot.playlists.count + snapshot.synced.count)
+                    row(.collections(.album), "Albums", "square.stack.fill", snapshot.collections.filter { $0.kind == .album }.count)
+                    row(.collections(.artist), "Artists", "music.mic", snapshot.collections.filter { $0.kind == .artist }.count)
+                    row(.downloads, "Downloaded", "arrow.down.circle.fill", downloads.saved.count, active: !downloads.active.isEmpty)
+                    row(.recent, "Recently Played", "clock.fill", snapshot.recent.count)
+                }
+                if !snapshot.recent.isEmpty {
+                    Section {
+                        CardRow(items: Array(snapshot.recent.prefix(20)))
+                            .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
+                    } header: {
+                        Text("Recently Played")
+                    }
+                }
+            }
+            .listStyle(.insetGrouped)
+            .miniPlayerInset()
+            .navigationTitle("Library")
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button { router.showSettings = true } label: { Image(systemName: "gearshape") }
+                        .accessibilityLabel(Text("Settings"))
+                }
+            }
+            .navigationDestination(for: Destination.self) { DestinationView(destination: $0) }
+        }
+    }
+
+    private func row(_ destination: Destination, _ title: LocalizedStringKey, _ symbol: String, _ count: Int, active: Bool = false) -> some View {
+        NavigationLink(value: destination) {
+            HStack(spacing: 14) {
+                Image(systemName: symbol)
+                    .font(.title3)
                     .foregroundStyle(Color.devil)
-                Text("Your library will live here")
-                    .font(.title3.weight(.semibold))
-                Text("Liked songs, playlists and songs saved on this iPhone are coming next.")
+                    .frame(width: 30)
+                Text(title).font(.body)
+                Spacer()
+                if active {
+                    ProgressRing(fraction: nil, lineWidth: 2).frame(width: 16, height: 16)
+                }
+                if count > 0 {
+                    Text(verbatim: "\(count)").foregroundStyle(.secondary)
+                }
+            }
+            .padding(.vertical, 4)
+        }
+    }
+}
+
+/// Every page a tab can push.
+struct DestinationView: View {
+    let destination: Destination
+    @EnvironmentObject private var library: LibraryStore
+
+    var body: some View {
+        switch destination {
+        case .item, .link:
+            DetailView(destination: destination)
+        case .liked:
+            SongListPage(title: String(localized: "Liked Songs"), songs: library.snapshot.liked, symbol: "heart.fill", unlike: true,
+                         empty: "Songs you like appear here. Tap the heart in the player or long-press a song.")
+        case .recent:
+            SongListPage(title: String(localized: "Recently Played"), songs: library.snapshot.recent, symbol: "clock.fill",
+                         empty: "Songs you play appear here.", onClear: { library.clearRecent() })
+        case .downloads:
+            DownloadsView()
+        case .playlists:
+            PlaylistsView()
+        case .playlist(let id):
+            PlaylistView(id: id)
+        case .synced(let id):
+            if let list = library.syncedList(id) {
+                SongListPage(title: list.name, songs: list.items, symbol: list.source == "spotify" ? "dot.radiowaves.left.and.right" : "play.rectangle.fill",
+                             empty: "This list is empty.")
+            } else {
+                MissingPage()
+            }
+        case .collections(let kind):
+            CollectionsView(kind: kind)
+        case .lookup(let lookup):
+            LookupView(lookup: lookup)
+        case .items(let title, let items):
+            ItemsGridView(title: title, items: items)
+        }
+    }
+}
+
+private struct MissingPage: View {
+    var body: some View {
+        Text("This list no longer exists.")
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// The top of a list page: its cover or symbol, name, count, and Play, Shuffle and Download.
+struct PageHeader: View {
+    let title: String
+    let songs: [MediaItem]
+    var artwork: String?
+    var symbol: String?
+
+    @EnvironmentObject private var player: PlayerModel
+
+    private var playable: [MediaItem] { songs.filter(\.isPlayable) }
+
+    var body: some View {
+        VStack(spacing: 10) {
+            if let symbol {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(LinearGradient(colors: [Color.devil, Color.devil.opacity(0.55)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .frame(width: 180, height: 180)
+                    .overlay(Image(systemName: symbol).font(.system(size: 64, weight: .medium)).foregroundStyle(.white))
+                    .shadow(color: .black.opacity(0.15), radius: 12, y: 6)
+            } else {
+                ArtworkView(url: artwork ?? "", size: 180, cornerRadius: 14)
+                    .shadow(color: .black.opacity(0.15), radius: 12, y: 6)
+            }
+            Text(title)
+                .font(.title2.weight(.bold))
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+            Text("Songs: \(songs.count)")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            if !playable.isEmpty {
+                HStack(spacing: 12) {
+                    Button { player.play(playable, shuffled: false) } label: {
+                        Label("Play", systemImage: "play.fill").frame(maxWidth: .infinity)
+                    }
+                    Button { player.play(playable, shuffled: true) } label: {
+                        Label("Shuffle", systemImage: "shuffle").frame(maxWidth: .infinity)
+                    }
+                    DownloadButton(items: songs)
+                        .foregroundStyle(Color.devil)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.large)
+                .tint(Color.devil)
+                .font(.body.weight(.semibold))
+                .padding(.top, 4)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 8)
+    }
+}
+
+/// A list of songs: Liked Songs, Recently Played, a synced account list.
+struct SongListPage: View {
+    let title: String
+    let songs: [MediaItem]
+    var symbol: String?
+    /// Swipe removes the song from Liked Songs.
+    var unlike = false
+    let empty: LocalizedStringKey
+    var onClear: (() -> Void)?
+
+    @EnvironmentObject private var player: PlayerModel
+    @EnvironmentObject private var library: LibraryStore
+
+    var body: some View {
+        List {
+            PageHeader(title: title, songs: songs, artwork: songs.first?.artworkUrl, symbol: symbol)
+                .listRowSeparator(.hidden)
+            if songs.isEmpty {
+                Text(empty)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
+                    .listRowSeparator(.hidden)
             }
-            .padding(32)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .miniPlayerInset()
-            .navigationTitle("Library")
-            .navigationDestination(for: Destination.self) { DetailView(destination: $0) }
+            ForEach(Array(songs.enumerated()), id: \.offset) { _, song in
+                Button { player.play(songs, startAt: song) } label: { SongRow(item: song) }
+                    .buttonStyle(.plain)
+                    .itemMenu(song)
+                    .swipeActions(edge: .leading) {
+                        Button { player.playNext(song) } label: { Label("Play Next", systemImage: "text.insert") }
+                            .tint(.indigo)
+                    }
+                    .swipeActions(edge: .trailing) {
+                        if unlike {
+                            Button(role: .destructive) { library.toggleLike(song) } label: { Label("Remove", systemImage: "heart.slash") }
+                        }
+                    }
+            }
         }
+        .listStyle(.plain)
+        .miniPlayerInset()
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if let onClear, !songs.isEmpty {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button("Clear", action: onClear)
+                }
+            }
+        }
+    }
+}
+
+/// One of the listener's playlists: play, reorder (Edit), swipe to remove, rename, delete.
+struct PlaylistView: View {
+    let id: String
+    @EnvironmentObject private var player: PlayerModel
+    @EnvironmentObject private var library: LibraryStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var renaming = false
+    @State private var newName = ""
+    @State private var confirmDelete = false
+
+    var body: some View {
+        if let list = library.playlist(id) {
+            List {
+                PageHeader(title: list.name, songs: list.items, artwork: list.items.first?.artworkUrl, symbol: list.items.isEmpty ? "music.note.list" : nil)
+                    .listRowSeparator(.hidden)
+                    .moveDisabled(true)
+                    .deleteDisabled(true)
+                if list.items.isEmpty {
+                    Text("Add songs from their menu: long-press a song and choose Add to Playlist.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity)
+                        .listRowSeparator(.hidden)
+                }
+                ForEach(list.items, id: \.id) { song in
+                    Button { player.play(list.items, startAt: song) } label: { SongRow(item: song) }
+                        .buttonStyle(.plain)
+                        .itemMenu(song, playlistID: id)
+                }
+                .onMove { library.move(inList: id, from: $0, to: $1) }
+                .onDelete { offsets in
+                    let ids = offsets.map { list.items[$0].id }
+                    ids.forEach { library.remove(songID: $0, fromList: id) }
+                }
+            }
+            .listStyle(.plain)
+            .miniPlayerInset()
+            .navigationTitle(list.name)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItemGroup(placement: .navigationBarTrailing) {
+                    if !list.items.isEmpty { EditButton() }
+                    Menu {
+                        Button { newName = list.name; renaming = true } label: { Label("Rename", systemImage: "pencil") }
+                        Button(role: .destructive) { confirmDelete = true } label: { Label("Delete Playlist", systemImage: "trash") }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                }
+            }
+            .alert("Rename Playlist", isPresented: $renaming) {
+                TextField("Name", text: $newName)
+                Button("Save") { library.renameList(id, to: newName) }
+                Button("Cancel", role: .cancel) {}
+            }
+            .confirmationDialog("Delete this playlist?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                Button("Delete Playlist", role: .destructive) {
+                    library.deleteList(id)
+                    dismiss()
+                }
+            }
+        } else {
+            MissingPage()
+        }
+    }
+}
+
+/// The listener's playlists, and the lists read from their accounts.
+struct PlaylistsView: View {
+    @EnvironmentObject private var library: LibraryStore
+    @EnvironmentObject private var router: Router
+    @State private var creating = false
+    @State private var name = ""
+
+    var body: some View {
+        List {
+            Button { name = ""; creating = true } label: {
+                Label("New Playlist", systemImage: "plus").foregroundStyle(Color.devil)
+            }
+            Section {
+                ForEach(library.snapshot.playlists, id: \.id) { list in
+                    NavigationLink(value: Destination.playlist(id: list.id)) {
+                        listRow(name: list.name, count: list.items.count, artwork: list.items.first?.artworkUrl)
+                    }
+                }
+                .onDelete { offsets in
+                    let ids = offsets.map { library.snapshot.playlists[$0].id }
+                    ids.forEach { library.deleteList($0) }
+                }
+            }
+            synced("youtube", title: "From YouTube Music")
+            synced("spotify", title: "From Spotify")
+        }
+        .listStyle(.insetGrouped)
+        .miniPlayerInset()
+        .navigationTitle("Playlists")
+        .navigationBarTitleDisplayMode(.inline)
+        .alert("New Playlist", isPresented: $creating) {
+            TextField("Name", text: $name)
+            Button("Create") {
+                if let id = library.makePlaylist(named: name, with: []) { router.open(.playlist(id: id)) }
+            }
+            Button("Cancel", role: .cancel) {}
+        }
+    }
+
+    @ViewBuilder
+    private func synced(_ source: String, title: LocalizedStringKey) -> some View {
+        let lists = library.snapshot.synced.filter { $0.source == source }
+        if !lists.isEmpty {
+            Section {
+                ForEach(lists, id: \.id) { list in
+                    NavigationLink(value: Destination.synced(id: list.id)) {
+                        listRow(name: list.name, count: list.items.count, artwork: list.items.first?.artworkUrl)
+                    }
+                }
+            } header: {
+                Text(title)
+            }
+        }
+    }
+
+    private func listRow(name: String, count: Int, artwork: String?) -> some View {
+        HStack(spacing: 12) {
+            ArtworkView(url: artwork ?? "", size: 52, cornerRadius: 6)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name).lineLimit(1)
+                Text("Songs: \(count)").font(.subheadline).foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+/// Saved albums or artists as a grid of covers.
+struct CollectionsView: View {
+    let kind: ItemKind
+    @EnvironmentObject private var library: LibraryStore
+
+    private var items: [MediaItem] { library.snapshot.collections.filter { $0.kind == kind } }
+
+    var body: some View {
+        ScrollView {
+            if items.isEmpty {
+                (kind == .artist ? Text("Artists you add from their page appear here.") : Text("Albums you add from their page appear here."))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(40)
+            }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 16)], spacing: 20) {
+                ForEach(items, id: \.id) { item in
+                    NavigationLink(value: Destination.item(item)) { MediaCard(item: item, side: 160) }
+                        .buttonStyle(.plain)
+                        .itemMenu(item)
+                }
+            }
+            .padding(20)
+        }
+        .miniPlayerInset()
+        .navigationTitle(kind == .artist ? Text("Artists") : Text("Albums"))
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// Songs saved on the iPhone: what is downloading now, with its progress, and what is saved.
+struct DownloadsView: View {
+    @EnvironmentObject private var downloads: DownloadCenter
+    @EnvironmentObject private var player: PlayerModel
+
+    private var songs: [MediaItem] { downloads.saved.map(\.item) }
+    private struct Running: Identifiable {
+        let id: String
+        let progress: DownloadCenter.Progress
+    }
+
+    private var running: [Running] {
+        downloads.active.map { Running(id: $0.key, progress: $0.value) }.sorted { $0.id < $1.id }
+    }
+
+    var body: some View {
+        List {
+            if !running.isEmpty {
+                Section {
+                    ForEach(running) { entry in
+                        ActiveDownloadRow(id: entry.id, progress: entry.progress)
+                    }
+                } header: {
+                    Text("Downloading")
+                }
+            }
+            Section {
+                if songs.isEmpty && running.isEmpty {
+                    Text("Download songs to listen without the internet: tap the arrow on a page or in the player, or long-press a song.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                ForEach(songs, id: \.id) { song in
+                    Button { player.play(songs, startAt: song) } label: { SongRow(item: song) }
+                        .buttonStyle(.plain)
+                        .itemMenu(song)
+                        .swipeActions(edge: .trailing) {
+                            Button(role: .destructive) { downloads.delete(song.id) } label: { Label("Delete", systemImage: "trash") }
+                        }
+                }
+            } header: {
+                if !songs.isEmpty { Text("Saved: \(songs.count) · \(byteCount(downloads.totalBytes))") }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .miniPlayerInset()
+        .navigationTitle("Downloaded")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if !songs.isEmpty {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button { player.play(songs, shuffled: true) } label: { Image(systemName: "shuffle") }
+                        .accessibilityLabel(Text("Shuffle"))
+                }
+            }
+        }
+        .task { await downloads.refresh(Array(downloads.active.keys)) }
+    }
+}
+
+private struct ActiveDownloadRow: View {
+    let id: String
+    let progress: DownloadCenter.Progress
+    @EnvironmentObject private var downloads: DownloadCenter
+
+    var body: some View {
+        HStack(spacing: 12) {
+            ArtworkView(url: downloads.item(for: id)?.artworkUrl ?? "", size: 44, cornerRadius: 6)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(downloads.item(for: id)?.title ?? id).lineLimit(1)
+                if progress.phase == .downloading {
+                    ProgressView(value: progress.fraction).tint(Color.devil)
+                    Text(verbatim: "\(Int((progress.fraction * 100).rounded()))%")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text("Waiting").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            Spacer(minLength: 8)
+            Button { downloads.delete(id) } label: {
+                Image(systemName: "xmark.circle.fill").font(.title3).foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text("Cancel Download"))
+        }
+        .padding(.vertical, 4)
+    }
+}
+
+/// An artist or album found by name (from a song's menu), then shown as its page.
+struct LookupView: View {
+    let lookup: Lookup
+    @State private var found: MediaItem?
+    @State private var failure: String?
+
+    var body: some View {
+        if let found {
+            DetailView(destination: .item(found))
+        } else {
+            ScrollView {
+                LoadState(failure: failure) { Task { await resolve() } }
+            }
+            .navigationTitle(lookup.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .task { await resolve() }
+        }
+    }
+
+    private func resolve() async {
+        failure = nil
+        do {
+            let page = try await Core.find(lookup.query, filter: lookup.kind == .artist ? .artists : .albums)
+            let candidates = page.shelves.flatMap(\.items).filter { $0.kind == lookup.kind }
+            let exact = candidates.first { $0.title.caseInsensitiveCompare(lookup.title) == .orderedSame }
+            if let match = exact ?? candidates.first { found = match } else { failure = String(localized: "Nothing found") }
+        } catch {
+            failure = Core.message(for: error)
+        }
+    }
+}
+
+/// A grid of cards: the home's mixes.
+struct ItemsGridView: View {
+    let title: String
+    let items: [MediaItem]
+    @EnvironmentObject private var player: PlayerModel
+
+    var body: some View {
+        ScrollView {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 16)], spacing: 20) {
+                ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                    if item.isPlayable {
+                        Button { player.play(items, startAt: item) } label: { MediaCard(item: item, side: 160) }
+                            .buttonStyle(.plain)
+                            .itemMenu(item)
+                    } else {
+                        NavigationLink(value: Destination.item(item)) { MediaCard(item: item, side: 160) }
+                            .buttonStyle(.plain)
+                            .itemMenu(item)
+                    }
+                }
+            }
+            .padding(20)
+        }
+        .miniPlayerInset()
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// Picks a playlist for songs, or makes a new one with them.
+struct AddToPlaylistSheet: View {
+    let items: [MediaItem]
+    @EnvironmentObject private var library: LibraryStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var creating = false
+    @State private var name = ""
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Button { name = ""; creating = true } label: {
+                    Label("New Playlist", systemImage: "plus").foregroundStyle(Color.devil)
+                }
+                ForEach(library.snapshot.playlists, id: \.id) { list in
+                    Button {
+                        library.add(items, toList: list.id)
+                        dismiss()
+                    } label: {
+                        HStack(spacing: 12) {
+                            ArtworkView(url: list.items.first?.artworkUrl ?? "", size: 44, cornerRadius: 6)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(list.name).foregroundStyle(.primary).lineLimit(1)
+                                Text("Songs: \(list.items.count)").font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Add to Playlist")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            }
+            .alert("New Playlist", isPresented: $creating) {
+                TextField("Name", text: $name)
+                Button("Create") {
+                    library.makePlaylist(named: name, with: items)
+                    dismiss()
+                }
+                Button("Cancel", role: .cancel) {}
+            }
+        }
+        .presentationDetents([.medium, .large])
     }
 }

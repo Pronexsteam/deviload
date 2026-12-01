@@ -19,6 +19,9 @@ on:
       - "src-tauri/src/music_engine_protection.rs"
       - "mobile/src-tauri/src/music_engine.rs"
       - "mobile/src-tauri/src/playback.rs"
+      - "mobile/src-tauri/src/offline.rs"
+      - "mobile/src-tauri/src/youtube_library.rs"
+      - "mobile/src-tauri/src/spotify_library.rs"
   workflow_dispatch:
 
 permissions:
@@ -209,6 +212,11 @@ jobs:
           shoot album album light
           shoot player player dark
           shoot lyrics lyrics dark
+          shoot queue queue dark
+          shoot library library light
+          shoot download download light
+          shoot settings settings light
+          shoot signin signin light
           xcrun simctl terminate "$SIM" "$BUNDLE_ID" >/dev/null 2>&1 || true
           # What the app noted (a start failure, if any) and its log, for debugging. No cookies are written there.
           cp "$data/Documents/devil-music-error.txt" "$shots/" 2>/dev/null || true

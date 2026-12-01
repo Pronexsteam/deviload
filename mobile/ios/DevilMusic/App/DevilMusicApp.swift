@@ -4,18 +4,27 @@ import SwiftUI
 struct DevilMusicApp: App {
     @StateObject private var player: PlayerModel
     @StateObject private var router = Router()
+    @StateObject private var library: LibraryStore
+    @StateObject private var downloads: DownloadCenter
 
     init() {
-        // The core first: the views ask it for the home feed as soon as they appear.
+        // The core first: the views ask it for the home feed and the library as soon as they appear.
         Core.launch()
-        _player = StateObject(wrappedValue: PlayerModel())
+        let library = LibraryStore()
+        let downloads = DownloadCenter()
+        let player = PlayerModel()
+        library.load()
+        downloads.begin()
+        player.attach(library: library, downloads: downloads)
+        _library = StateObject(wrappedValue: library)
+        _downloads = StateObject(wrappedValue: downloads)
+        _player = StateObject(wrappedValue: player)
     }
 
     var body: some Scene {
         WindowGroup {
             RootView()
-                .environmentObject(player)
-                .environmentObject(router)
+                .withStores(player: player, library: library, downloads: downloads, router: router)
                 .tint(Color.devil)
         }
     }

@@ -56,6 +56,9 @@ struct MiniPlayerBar: View {
         .contentShape(Rectangle())
         .onTapGesture { if player.current != nil { player.showFullPlayer = true } }
         .modifier(FloatingShape(active: style == .floating))
+        .contextMenu {
+            if let song = player.current { SongMenu(item: song) }
+        }
     }
 
     private func subtitle(for song: MediaItem) -> String {

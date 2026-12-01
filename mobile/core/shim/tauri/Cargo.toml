@@ -11,3 +11,7 @@ path = "src/lib.rs"
 
 [dependencies]
 devil-music-tauri-shim-macros = { path = "../tauri-macros" }
+# `tauri::http` is the http crate itself in Tauri; offline.rs builds its cover responses with it.
+http = "1"
+serde = "1"
+serde_json = "1"

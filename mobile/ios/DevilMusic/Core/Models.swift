@@ -1,14 +1,49 @@
 import SwiftUI
 
-/// Where a card leads inside a tab's navigation stack.
+/// Where a card or a library row leads inside a tab's navigation stack.
 enum Destination: Hashable {
     case item(MediaItem)
     case link(BrowseLink, title: String)
+    case liked
+    case downloads
+    case recent
+    case playlists
+    case playlist(id: String)
+    case synced(id: String)
+    case collections(ItemKind)
+    /// An artist or album known only by name: found with one search when opened.
+    case lookup(Lookup)
+    /// A plain grid of cards (the home's mixes).
+    case items(title: String, items: [MediaItem])
+}
+
+struct Lookup: Hashable {
+    let kind: ItemKind
+    let query: String
+    let title: String
 }
 
 enum AppTab: Hashable { case home, search, library }
 
-/// The tabs' navigation paths and the search text, kept outside the views so the screenshot mode can drive them.
+/// Songs waiting for the "Add to Playlist" sheet.
+struct SongBatch: Identifiable {
+    let id = UUID()
+    let items: [MediaItem]
+}
+
+extension AccountService: Identifiable {
+    public var id: Self { self }
+
+    var displayName: String {
+        switch self {
+        case .youTube: return "YouTube Music"
+        case .spotify: return "Spotify"
+        }
+    }
+}
+
+/// The tabs' navigation paths, the search text and the app-wide sheets, kept outside the views so menus and the
+/// screenshot mode can drive them.
 @MainActor
 final class Router: ObservableObject {
     @Published var tab: AppTab = .home
@@ -18,16 +53,66 @@ final class Router: ObservableObject {
     @Published var searchText = ""
     /// The query the results show; set when the listener submits a search.
     @Published var submittedQuery = ""
+    @Published var showSettings = false
+    @Published var signIn: AccountService?
+    @Published var addToPlaylist: SongBatch?
+
+    /// Pushes a page on the current tab.
+    func open(_ destination: Destination) {
+        switch tab {
+        case .home: homePath.append(destination)
+        case .search: searchPath.append(destination)
+        case .library: libraryPath.append(destination)
+        }
+    }
+}
+
+/// Opens the "Add to Playlist" sheet from wherever a song menu is (the root, or the full player's own sheet).
+private struct PlaylistPickerKey: EnvironmentKey {
+    static let defaultValue: ([MediaItem]) -> Void = { _ in }
+}
+
+extension EnvironmentValues {
+    var pickPlaylist: ([MediaItem]) -> Void {
+        get { self[PlaylistPickerKey.self] }
+        set { self[PlaylistPickerKey.self] = newValue }
+    }
 }
 
 extension MediaItem {
-    /// The artist line for the player and lyrics lookups: the linked artists, else the subtitle's first part.
+    /// A Spotify song from a synced list: found on YouTube Music when it is played.
+    var needsMatch: Bool { id.hasPrefix("spotify:") }
+
+    /// A YouTube song the core can stream or save.
+    var isStreamable: Bool { kind == .song && id.count == 11 }
+
+    /// Songs only: YouTube ones, and Spotify ones that are matched when played. Local desktop files are not.
+    var isPlayable: Bool { kind == .song && (id.count == 11 || needsMatch) }
+
+    /// The artist line for rows and the player: the linked artists, else the subtitle's first part.
     var artistLine: String {
         if !artists.isEmpty { return artists.joined(separator: ", ") }
-        return subtitle.components(separatedBy: " · ").first ?? subtitle
+        let first = subtitle.components(separatedBy: " · ").first ?? subtitle
+        return first.components(separatedBy: " \u{2022} ").first ?? first
     }
 
-    var isPlayable: Bool { kind == .song }
+    /// The album named in a search result's subtitle ("Artists • Album • 3:05 · plays").
+    var albumName: String? {
+        let parts = (subtitle.components(separatedBy: " · ").first ?? "").components(separatedBy: " \u{2022} ")
+        guard kind == .song, parts.count == 3, parts[2].contains(":"), !parts[1].isEmpty, parts[1] != title else { return nil }
+        return parts[1]
+    }
+
+    /// The music.youtube.com address of the item, for sharing.
+    var shareURL: URL? {
+        switch kind {
+        case .song where id.count == 11: return URL(string: "https://music.youtube.com/watch?v=\(id)")
+        case .album, .artist: return URL(string: kind == .artist ? "https://music.youtube.com/channel/\(id)" : "https://music.youtube.com/browse/\(id)")
+        case .playlist where id.hasPrefix("VL"): return URL(string: "https://music.youtube.com/playlist?list=\(id.dropFirst(2))")
+        case .mix: return URL(string: "https://music.youtube.com/playlist?list=\(id)")
+        default: return nil
+        }
+    }
 
     /// The same item with a cover, for album tracks that come without their own.
     func withArtwork(_ url: String?) -> MediaItem {
@@ -52,4 +137,9 @@ func clock(_ seconds: Double) -> String {
     let total = Int(seconds.rounded(.down))
     let hours = total / 3600, minutes = (total % 3600) / 60, rest = total % 60
     return hours > 0 ? String(format: "%d:%02d:%02d", hours, minutes, rest) : String(format: "%d:%02d", minutes, rest)
+}
+
+/// "12.4 MB" for download sizes.
+func byteCount(_ bytes: UInt64) -> String {
+    ByteCountFormatter.string(fromByteCount: Int64(clamping: bytes), countStyle: .file)
 }

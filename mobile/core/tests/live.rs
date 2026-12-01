@@ -39,6 +39,26 @@ fn home_search_stream_and_lyrics() {
     println!("relay: HTTP {} {:?}, loudness {:?}", response.status(), response.headers().get("content-type"), found.loudness_db);
     assert!(response.status().is_success());
 
+    // Save the same song on the "phone" and find it among the downloads.
+    struct Watch(std::sync::Mutex<Option<Option<String>>>, std::sync::atomic::AtomicU64);
+    struct Shared(Arc<Watch>);
+    impl DownloadObserver for Shared {
+        fn progress(&self, _id: String, received: u64, _total: u64) { self.0.1.store(received, std::sync::atomic::Ordering::Relaxed); }
+        fn finished(&self, _id: String, error: Option<String>) { *self.0.0.lock().unwrap() = Some(error); }
+    }
+    let watch = Arc::new(Watch(Default::default(), Default::default()));
+    set_download_observer(Box::new(Shared(watch.clone())));
+    assert!(block_on(download(song.clone())).expect("queued"));
+    let started = std::time::Instant::now();
+    while watch.0.lock().unwrap().is_none() && started.elapsed().as_secs() < 120 { std::thread::sleep(std::time::Duration::from_millis(200)); }
+    let outcome = watch.0.lock().unwrap().clone();
+    println!("download: {outcome:?}, {} bytes reported", watch.1.load(std::sync::atomic::Ordering::Relaxed));
+    assert_eq!(outcome, Some(None));
+    let saved = block_on(downloads()).unwrap();
+    assert!(saved.iter().any(|entry| entry.item.id == song.id && std::path::Path::new(&entry.file_path).is_file()));
+    assert!(block_on(offline_file(song.id.clone())).unwrap().is_some());
+    assert!(block_on(remove_download(song.id.clone())).unwrap());
+
     let words = block_on(lyrics(song.title.clone(), song.artists.first().cloned().unwrap_or_default(), song.duration_seconds.unwrap_or(0) as f64)).expect("lyrics");
     println!("lyrics: {:?} lines, plain: {}", words.as_ref().map(|l| l.lines.len()), words.as_ref().is_some_and(|l| l.plain.is_some()));
 }

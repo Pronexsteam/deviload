@@ -28,8 +28,14 @@ enum Core {
 
     static func warmUp() async { await prepare() }
 
-    static func home() async throws -> HomeFeed {
-        try await homeFeed(language: language, account: false)
+    /// The home shelves; with `account` and a saved YouTube sign-in, the listener's own.
+    static func home(account: Bool = false) async throws -> HomeFeed {
+        try await homeFeed(language: language, account: account)
+    }
+
+    /// The YouTube song for a Spotify song of a synced list (one search, remembered by the core).
+    static func match(_ item: MediaItem) async throws -> MediaItem? {
+        try await matchSong(key: item.id, title: item.title, artists: item.artists, durationSeconds: item.durationSeconds, language: language)
     }
 
     static func find(_ query: String, filter: SearchFilter = .all) async throws -> CatalogPage {

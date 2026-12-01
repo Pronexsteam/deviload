@@ -3,8 +3,9 @@ import Combine
 import MediaPlayer
 import SwiftUI
 
-/// The queue and AVPlayer. A song's audio comes from the core's local relay (http://127.0.0.1:port/token); the lock
-/// screen, Control Center and headphones drive it through MPRemoteCommandCenter and see it in MPNowPlayingInfoCenter.
+/// The queue and AVPlayer. A song plays from its saved file when it is downloaded, otherwise from the core's local
+/// relay (http://127.0.0.1:port/token). The lock screen, Control Center and headphones drive it through
+/// MPRemoteCommandCenter and see it in MPNowPlayingInfoCenter.
 ///
 /// When AVPlayer fails, the song is asked for once more with `refresh` (a new link, under the core's rules: during
 /// YouTube's cooldown the core refuses at once without a request). After that the error is shown and nothing
@@ -24,14 +25,23 @@ final class PlayerModel: ObservableObject {
     @Published private(set) var artwork: UIImage?
     @Published private(set) var tint = UIColor(white: 0.3, alpha: 1)
     @Published private(set) var lyrics: LyricsState = .idle
+    /// Songs played in this session, newest first.
+    @Published private(set) var history: [MediaItem] = []
+    /// Whether the current song plays from its saved file.
+    @Published private(set) var playingOffline = false
     @Published var showFullPlayer = false
     @Published var showLyrics = false
+    @Published var showQueue = false
     @Published private(set) var shuffle = false
     @Published var repeatMode: RepeatMode = .off
 
     var current: MediaItem? { queue.indices.contains(index) ? queue[index] : nil }
     var hasNext: Bool { index + 1 < queue.count || repeatMode == .all }
+    /// The songs after the current one.
+    var upNext: [MediaItem] { queue.count > index + 1 ? Array(queue[(index + 1)...]) : [] }
 
+    private weak var library: LibraryStore?
+    private weak var downloads: DownloadCenter?
     private let player = AVPlayer()
     private var timeObserver: Any?
     private var loadTask: Task<Void, Never>?
@@ -39,8 +49,10 @@ final class PlayerModel: ObservableObject {
     private var artworkTask: Task<Void, Never>?
     private var itemObservers: Set<AnyCancellable> = []
     private var observers: Set<AnyCancellable> = []
-    /// The song already asked for again after a failure (one refresh per selection).
-    private var refreshed: String?
+    /// Names the current selection; work for an older selection is dropped when it finishes.
+    private var token = UUID()
+    /// The selection already asked for again after a failure (one refresh per selection).
+    private var refreshed: UUID?
     private var sessionActive = false
 
     init() {
@@ -66,6 +78,12 @@ final class PlayerModel: ObservableObject {
         configureRemoteCommands()
     }
 
+    /// The library (Recently played) and the saved songs (offline playback).
+    func attach(library: LibraryStore, downloads: DownloadCenter) {
+        self.library = library
+        self.downloads = downloads
+    }
+
     // MARK: Queue
 
     /// Plays `items` (their songs) starting from `start`.
@@ -85,6 +103,49 @@ final class PlayerModel: ObservableObject {
         queue = songs
         index = 0
         shuffle = shuffled
+        load()
+    }
+
+    /// Puts a song right after the current one.
+    func playNext(_ item: MediaItem) {
+        guard item.isPlayable else { return }
+        if current == nil { play([item], startAt: item); return }
+        queue.insert(item, at: index + 1)
+    }
+
+    /// Puts a song at the end of the queue.
+    func addToQueue(_ item: MediaItem) {
+        guard item.isPlayable else { return }
+        if current == nil { play([item], startAt: item); return }
+        queue.append(item)
+    }
+
+    func moveUpNext(from source: IndexSet, to destination: Int) {
+        var rest = upNext
+        rest.move(fromOffsets: source, toOffset: destination)
+        queue = Array(queue.prefix(index + 1)) + rest
+    }
+
+    func removeUpNext(at offsets: IndexSet) {
+        var rest = upNext
+        rest.remove(atOffsets: offsets)
+        queue = Array(queue.prefix(index + 1)) + rest
+    }
+
+    /// Plays a song of Up Next now; the songs before it are skipped.
+    func jump(toUpNext position: Int) {
+        let target = index + 1 + position
+        guard queue.indices.contains(target) else { return }
+        index = target
+        load()
+    }
+
+    /// Plays a song from the history now, keeping the rest of the queue after it.
+    func replay(_ item: MediaItem) {
+        guard item.isPlayable else { return }
+        if current == nil { play([item], startAt: item); return }
+        queue.insert(item, at: index + 1)
+        index += 1
         load()
     }
 
@@ -147,47 +208,87 @@ final class PlayerModel: ObservableObject {
 
     private func load() {
         guard let song = current else { return }
+        let selection = UUID()
+        token = selection
         loadTask?.cancel()
         lyricsTask?.cancel()
         itemObservers.removeAll()
         player.pause()
         player.replaceCurrentItem(with: nil)
         phase = .loading
+        playingOffline = false
         elapsed = 0
         duration = Double(song.durationSeconds ?? 0)
         lyrics = .idle
         refreshed = nil
-        loadArtwork(for: song)
-        updateNowPlaying()
-        loadTask = Task { [weak self] in await self?.resolve(song, refresh: false) }
-        if showLyrics { loadLyrics() }
+        loadTask = Task { [weak self] in await self?.begin(song, selection: selection) }
     }
 
-    private func resolve(_ song: MediaItem, refresh: Bool) async {
+    private func begin(_ original: MediaItem, selection: UUID) async {
+        var song = original
+        if song.needsMatch {
+            loadArtwork(for: song, selection: selection)
+            updateNowPlaying()
+            do {
+                guard let found = try await Core.match(song) else {
+                    if token == selection { fail(String(localized: "This song was not found on YouTube Music")) }
+                    return
+                }
+                guard token == selection, queue.indices.contains(index) else { return }
+                song = found
+                queue[index] = found
+            } catch {
+                if token == selection { fail(Core.message(for: error)) }
+                return
+            }
+        }
+        loadArtwork(for: song, selection: selection)
+        updateNowPlaying()
+        if showLyrics { loadLyrics() }
+        await resolve(song, selection: selection, refresh: false)
+    }
+
+    private func resolve(_ song: MediaItem, selection: UUID, refresh: Bool) async {
+        if !refresh, let file = downloads?.fileURL(for: song.id) {
+            start(AVPlayerItem(url: file), song: song, selection: selection, offline: true)
+            return
+        }
         do {
             let found = try await Core.audio(for: song.id, refresh: refresh)
-            guard !Task.isCancelled, current == song, let url = URL(string: found.url) else { return }
-            activateSession()
-            let item = AVPlayerItem(url: url)
-            item.preferredForwardBufferDuration = 30
-            observe(item, song: song)
-            player.replaceCurrentItem(with: item)
-            player.play()
-            phase = .ready
+            guard token == selection, let url = URL(string: found.url) else { return }
+            start(AVPlayerItem(url: url), song: song, selection: selection, offline: false)
         } catch {
-            guard !Task.isCancelled, current == song else { return }
+            guard token == selection else { return }
             if let core = error as? CoreError, core == .Cancelled { return }
-            phase = .failed(Core.message(for: error))
-            updateNowPlaying()
+            fail(Core.message(for: error))
         }
     }
 
-    private func observe(_ item: AVPlayerItem, song: MediaItem) {
+    private func start(_ item: AVPlayerItem, song: MediaItem, selection: UUID, offline: Bool) {
+        activateSession()
+        item.preferredForwardBufferDuration = 30
+        observe(item, song: song, selection: selection)
+        player.replaceCurrentItem(with: item)
+        player.play()
+        phase = .ready
+        playingOffline = offline
+        history.removeAll { $0.id == song.id }
+        history.insert(song, at: 0)
+        if history.count > 50 { history.removeLast(history.count - 50) }
+        library?.recordPlay(song)
+    }
+
+    private func fail(_ message: String) {
+        phase = .failed(message)
+        updateNowPlaying()
+    }
+
+    private func observe(_ item: AVPlayerItem, song: MediaItem, selection: UUID) {
         item.publisher(for: \.status)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] status in
                 guard status == .failed else { return }
-                Task { @MainActor [weak self] in self?.failed(song) }
+                Task { @MainActor [weak self] in self?.failed(song, selection: selection) }
             }
             .store(in: &itemObservers)
         item.publisher(for: \.duration)
@@ -195,7 +296,7 @@ final class PlayerModel: ObservableObject {
             .sink { [weak self] time in
                 let seconds = time.seconds
                 Task { @MainActor [weak self] in
-                    guard let self, self.current == song, seconds.isFinite, seconds > 0 else { return }
+                    guard let self, self.token == selection, seconds.isFinite, seconds > 0 else { return }
                     self.duration = seconds
                     self.updateNowPlaying()
                 }
@@ -207,25 +308,24 @@ final class PlayerModel: ObservableObject {
             .store(in: &itemObservers)
         NotificationCenter.default.publisher(for: AVPlayerItem.failedToPlayToEndTimeNotification, object: item)
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in Task { @MainActor [weak self] in self?.failed(song) } }
+            .sink { [weak self] _ in Task { @MainActor [weak self] in self?.failed(song, selection: selection) } }
             .store(in: &itemObservers)
     }
 
-    private func failed(_ song: MediaItem) {
-        guard current == song else { return }
-        guard refreshed != song.id else {
-            phase = .failed(String(localized: "Could not play this song"))
-            updateNowPlaying()
+    private func failed(_ song: MediaItem, selection: UUID) {
+        guard token == selection else { return }
+        guard refreshed != selection else {
+            fail(String(localized: "Could not play this song"))
             return
         }
-        refreshed = song.id
+        refreshed = selection
         let position = elapsed
         itemObservers.removeAll()
         player.replaceCurrentItem(with: nil)
         phase = .loading
         loadTask?.cancel()
         loadTask = Task { [weak self] in
-            await self?.resolve(song, refresh: true)
+            await self?.resolve(song, selection: selection, refresh: true)
             if position > 1 { self?.seek(to: position) }
         }
     }
@@ -282,14 +382,19 @@ final class PlayerModel: ObservableObject {
 
     // MARK: Artwork and lyrics
 
-    private func loadArtwork(for song: MediaItem) {
+    private func loadArtwork(for song: MediaItem, selection: UUID) {
         artworkTask?.cancel()
         artwork = nil
+        let local = downloads?.coverURL(for: song.id)
         artworkTask = Task { [weak self] in
-            guard let address = Core.art(song.artworkUrl, points: 360, scale: 2),
-                  let image = await ImagePipeline.shared.image(address) else { return }
+            var image: UIImage?
+            if let local, let data = try? Data(contentsOf: local) { image = UIImage(data: data) }
+            if image == nil, let address = Core.art(song.artworkUrl, points: 360, scale: 2) {
+                image = await ImagePipeline.shared.image(address)
+            }
+            guard let image else { return }
             let color = await Task.detached(priority: .utility) { image.averageColor() }.value
-            guard let self, !Task.isCancelled, self.current == song else { return }
+            guard let self, !Task.isCancelled, self.token == selection else { return }
             withAnimation(.easeInOut(duration: 0.4)) {
                 self.artwork = image
                 if let color { self.tint = color }
@@ -301,14 +406,15 @@ final class PlayerModel: ObservableObject {
     func loadLyrics() {
         guard let song = current, lyrics == .idle else { return }
         lyrics = .loading
+        let selection = token
         let length = duration > 0 ? duration : Double(song.durationSeconds ?? 0)
         lyricsTask = Task { [weak self] in
             do {
                 let found = try await Core.words(title: song.title, artist: song.artists.first ?? song.artistLine, duration: length)
-                guard let self, !Task.isCancelled, self.current == song else { return }
+                guard let self, !Task.isCancelled, self.token == selection else { return }
                 if let found { self.lyrics = .loaded(found) } else { self.lyrics = .missing }
             } catch {
-                guard let self, !Task.isCancelled, self.current == song else { return }
+                guard let self, !Task.isCancelled, self.token == selection else { return }
                 self.lyrics = .failed
             }
         }

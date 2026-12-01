@@ -5,6 +5,7 @@ import SwiftUI
 struct DetailView: View {
     let destination: Destination
     @EnvironmentObject private var player: PlayerModel
+    @EnvironmentObject private var library: LibraryStore
     @State private var page: CatalogPage?
     @State private var failure: String?
 
@@ -18,6 +19,12 @@ struct DetailView: View {
         case .item(let item): return item.title
         case .link(_, let title): return title
         }
+    }
+
+    /// An album, artist or catalog playlist page can be added to the library, with the page's cover.
+    private var savable: MediaItem? {
+        guard let item, [.album, .artist, .playlist].contains(item.kind), item.id.hasPrefix("MPRE") || item.id.hasPrefix("UC") || item.id.hasPrefix("VL") else { return nil }
+        return item.withArtwork(page?.artworkUrl)
     }
 
     private var cover: String? { page?.artworkUrl ?? item.map(\.artworkUrl) }
@@ -54,6 +61,16 @@ struct DetailView: View {
         .miniPlayerInset()
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if let item = savable {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button { library.toggleSaved(item) } label: {
+                        Image(systemName: library.isSaved(item) ? "checkmark.circle.fill" : "plus.circle")
+                    }
+                    .accessibilityLabel(library.isSaved(item) ? Text("Remove from Library") : Text("Add to Library"))
+                }
+            }
+        }
         .task { if page == nil { await load() } }
     }
 
@@ -81,6 +98,7 @@ struct DetailView: View {
                     Button { player.play(allSongs, shuffled: true) } label: {
                         Label("Shuffle", systemImage: "shuffle").frame(maxWidth: .infinity)
                     }
+                    DownloadButton(items: allSongs)
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.large)
@@ -107,6 +125,7 @@ struct DetailView: View {
                         SongRow(item: song, artworkSize: 48, number: numbered ? position + 1 : nil)
                     }
                     .buttonStyle(.plain)
+                    .itemMenu(song)
                     if position < rows.count - 1 { Divider().padding(.leading, numbered ? 40 : 60) }
                 }
             }

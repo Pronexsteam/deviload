@@ -48,7 +48,7 @@ struct SearchView: View {
             }
             .task(id: router.searchText) { await suggest(router.searchText) }
             .task(id: SearchKey(query: router.submittedQuery, filter: filter)) { await run() }
-            .navigationDestination(for: Destination.self) { DetailView(destination: $0) }
+            .navigationDestination(for: Destination.self) { DestinationView(destination: $0) }
         }
     }
 
@@ -95,8 +95,10 @@ struct SearchView: View {
         if item.isPlayable {
             Button { player.play(shelf.items, startAt: item) } label: { SongRow(item: item, artworkSize: 48) }
                 .buttonStyle(.plain)
+                .itemMenu(item)
         } else {
             NavigationLink(value: Destination.item(item)) { PageRow(item: item) }
+                .itemMenu(item)
         }
     }
 

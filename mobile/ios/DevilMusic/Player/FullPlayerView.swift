@@ -5,8 +5,13 @@ import SwiftUI
 /// synced lyrics, a scrubbable progress bar and the transport controls.
 struct FullPlayerView: View {
     @EnvironmentObject private var player: PlayerModel
+    @EnvironmentObject private var library: LibraryStore
+    @EnvironmentObject private var downloads: DownloadCenter
+    @EnvironmentObject private var router: Router
     @State private var scrubbing = false
     @State private var scrubValue: Double = 0
+    /// The full player is a sheet, so its song menu opens the playlist picker from here.
+    @State private var addToPlaylist: SongBatch?
 
     var body: some View {
         GeometryReader { geometry in
@@ -36,6 +41,18 @@ struct FullPlayerView: View {
         .background(backdrop)
         .environment(\.colorScheme, .dark)
         .presentationDragIndicator(.hidden)
+        .environment(\.pickPlaylist, { addToPlaylist = SongBatch(items: $0) })
+        .sheet(isPresented: $player.showQueue) {
+            QueueView()
+                .environmentObject(player)
+                .environmentObject(library)
+                .environmentObject(downloads)
+                .environmentObject(router)
+        }
+        .sheet(item: $addToPlaylist) { batch in
+            AddToPlaylistSheet(items: batch.items)
+                .environmentObject(library)
+        }
     }
 
     private var backdrop: some View {
@@ -78,6 +95,11 @@ struct FullPlayerView: View {
                     .font(.title3)
                     .foregroundStyle(.white.opacity(0.7))
                     .lineLimit(1)
+                if player.playingOffline {
+                    Label("Playing from this iPhone", systemImage: "arrow.down.circle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.7))
+                }
                 if case .failed(let message) = player.phase {
                     Text(message)
                         .font(.footnote)
@@ -87,6 +109,28 @@ struct FullPlayerView: View {
                 }
             }
             Spacer(minLength: 0)
+            if let song = player.current {
+                if song.isStreamable {
+                    Button { library.toggleLike(song) } label: {
+                        Image(systemName: library.isLiked(song) ? "heart.fill" : "heart")
+                            .font(.title3)
+                            .foregroundStyle(library.isLiked(song) ? Color.devil : Color.white.opacity(0.85))
+                            .frame(width: 36, height: 36)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(library.isLiked(song) ? Text("Remove from Liked") : Text("Like"))
+                }
+                Menu {
+                    SongMenu(item: song)
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.body.weight(.bold))
+                        .frame(width: 32, height: 32)
+                        .background(Color.white.opacity(0.15), in: Circle())
+                }
+                .accessibilityLabel(Text("More"))
+            }
         }
     }
 
@@ -173,11 +217,16 @@ struct FullPlayerView: View {
             RouteButton()
                 .frame(width: 44, height: 44)
             Spacer()
-            Image(systemName: "list.bullet")
-                .font(.title3)
-                .frame(width: 44, height: 44)
-                .opacity(0.35)
-                .accessibilityLabel(Text("Queue (coming soon)"))
+            if let song = player.current, song.isStreamable {
+                DownloadButton(items: [song], size: 20)
+                Spacer()
+            }
+            Button { player.showQueue = true } label: {
+                Image(systemName: "list.bullet")
+                    .font(.title3)
+                    .frame(width: 44, height: 44)
+            }
+            .accessibilityLabel(Text("Queue"))
         }
         .buttonStyle(.plain)
         .foregroundStyle(.white.opacity(0.8))

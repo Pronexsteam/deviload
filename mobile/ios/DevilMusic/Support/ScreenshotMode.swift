@@ -12,7 +12,7 @@ enum ScreenshotMode {
         return arguments[at + 1]
     }
 
-    /// home, search, album, player or lyrics.
+    /// home, search, album, player, lyrics, library, queue, settings, download or signin.
     static let scene: String? = value(after: "-screenshot")
     static let muted = arguments.contains("-mute")
     static var query: String { value(after: "-query") ?? "Daft Punk" }
@@ -22,13 +22,23 @@ enum ScreenshotMode {
               let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
         try? Data(name.utf8).write(to: folder.appendingPathComponent("screenshot-ready-\(name)"))
     }
+
+    /// Marks a screen ready after a pause (a web page or a sheet that settles on its own).
+    static func readyLater(_ name: String, after seconds: UInt64) {
+        guard scene == name else { return }
+        Task {
+            try? await Task.sleep(nanoseconds: seconds * 1_000_000_000)
+            ready(name)
+        }
+    }
 }
 
 /// Opens the screen the workflow asked for. Each step waits for real content, at most about 45 seconds, and marks
-/// the screen ready either way so a slow network gives a picture of the loading state instead of a hung run.
+/// the screen ready either way so a slow network gives a picture of the loading state instead of a hung run. The
+/// library scenes fill the simulator's own library with a few songs first.
 @MainActor
 enum ScreenshotDriver {
-    static func run(router: Router, player: PlayerModel) async {
+    static func run(router: Router, player: PlayerModel, library: LibraryStore, downloads: DownloadCenter) async {
         guard let scene = ScreenshotMode.scene else { return }
         switch scene {
         case "search":
@@ -43,9 +53,8 @@ enum ScreenshotDriver {
             } else {
                 ScreenshotMode.ready("album")
             }
-        case "player", "lyrics":
-            let page = try? await Core.find(ScreenshotMode.query, filter: .songs)
-            let songs = page?.shelves.flatMap(\.items).filter(\.isPlayable) ?? []
+        case "player", "lyrics", "queue":
+            let songs = await someSongs()
             guard let first = songs.first else { ScreenshotMode.ready(scene); return }
             player.showLyrics = scene == "lyrics"
             player.play(songs, startAt: first)
@@ -55,11 +64,49 @@ enum ScreenshotDriver {
                 player.loadLyrics()
                 await waitUntil { player.lyrics != .loading && player.lyrics != .idle }
             }
+            if scene == "queue" {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                player.showQueue = true
+                return
+            }
             try? await Task.sleep(nanoseconds: 1_500_000_000)
             ScreenshotMode.ready(scene)
+        case "library":
+            let songs = await someSongs()
+            seed(library, with: songs)
+            router.tab = .library
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            ScreenshotMode.ready("library")
+        case "download":
+            let songs = await someSongs()
+            seed(library, with: songs)
+            if let first = songs.first(where: \.isStreamable) { downloads.save(first) }
+            router.tab = .library
+            router.libraryPath.append(Destination.downloads)
+            // A picture while the song is on its way (or of the reason it stopped).
+            await waitUntil { downloads.active.values.contains { $0.phase == .downloading && $0.fraction > 0.05 } || (downloads.active.isEmpty && !downloads.saved.isEmpty) || downloads.message != nil }
+            ScreenshotMode.ready("download")
+        case "settings":
+            router.showSettings = true
+            ScreenshotMode.readyLater("settings", after: 2)
+        case "signin":
+            router.signIn = .youTube
         default:
             break
         }
+    }
+
+    private static func someSongs() async -> [MediaItem] {
+        let page = try? await Core.find(ScreenshotMode.query, filter: .songs)
+        return page?.shelves.flatMap(\.items).filter(\.isPlayable) ?? []
+    }
+
+    /// A few liked songs, a playlist and some history, so the library pages have something to show.
+    private static func seed(_ library: LibraryStore, with songs: [MediaItem]) {
+        guard !songs.isEmpty else { return }
+        for song in songs.prefix(4) where !library.isLiked(song) { library.toggleLike(song) }
+        if library.snapshot.playlists.isEmpty { library.makePlaylist(named: "Road Trip", with: Array(songs.prefix(6))) }
+        for song in songs.prefix(5).reversed() { library.recordPlay(song) }
     }
 
     private static func waitUntil(_ condition: () -> Bool) async {
