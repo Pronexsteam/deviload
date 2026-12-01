@@ -18,6 +18,8 @@ struct DetailView: View {
         switch destination {
         case .item(let item): return item.title
         case .link(_, let title): return title
+        // Only catalog pages open here (DestinationView sends the library's own pages elsewhere).
+        default: return ""
         }
     }
 
@@ -139,6 +141,7 @@ struct DetailView: View {
             switch destination {
             case .item(let item): page = try await Core.page(for: item)
             case .link(let link, _): page = try await Core.page(for: link)
+            default: break
             }
         } catch {
             failure = Core.message(for: error)
