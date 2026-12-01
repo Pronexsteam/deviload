@@ -10,11 +10,17 @@ import SwiftUI
 /// When AVPlayer fails, the song is asked for once more with `refresh` (a new link, under the core's rules: during
 /// YouTube's cooldown the core refuses at once without a request). After that the error is shown and nothing
 /// retries until the listener taps again.
+///
+/// Two players ("decks") take turns for crossfades and DJ mixes: the next song is prepared ahead (the core
+/// preloads it at its background pace), starts on the idle deck, the two volumes cross, and the decks swap. Each
+/// item carries the equalizer's audio tap. The speed, the sleep timer and smart shuffle are here too.
 @MainActor
 final class PlayerModel: ObservableObject {
     enum Phase: Equatable { case idle, loading, ready, failed(String) }
     enum RepeatMode { case off, all, one }
     enum LyricsState: Equatable { case idle, loading, loaded(Lyrics), missing, failed }
+    enum ShuffleMode { case off, on, smart }
+    enum SleepTimer: Equatable { case off, at(Date), endOfSong }
 
     @Published private(set) var queue: [MediaItem] = []
     @Published private(set) var index = 0
@@ -28,6 +34,8 @@ final class PlayerModel: ObservableObject {
     let clock = PlaybackClock()
     /// The song's music video, when the listener turns it on.
     let clip = ClipPlayer()
+    /// The song's Canvas, for a look that shows it.
+    let canvas = CanvasPlayer()
     /// A short line under the title while the player moves on from a song that could not play.
     @Published private(set) var notice: String?
     var elapsed: Double { clock.elapsed }
@@ -40,22 +48,36 @@ final class PlayerModel: ObservableObject {
     @Published var showFullPlayer = false
     @Published var showLyrics = false
     @Published var showQueue = false
-    @Published private(set) var shuffle = false
+    @Published var showSound = false
+    @Published private(set) var shuffleMode: ShuffleMode = .off
     @Published var repeatMode: RepeatMode = .off
+    /// The playback speed (1 = normal); the music video follows it.
+    @Published private(set) var speed: Double = 1
+    @Published private(set) var sleep: SleepTimer = .off
+    /// Whether two songs are crossing now (a crossfade or a DJ mix).
+    @Published private(set) var crossfading = false
 
+    var shuffle: Bool { shuffleMode != .off }
     var current: MediaItem? { queue.indices.contains(index) ? queue[index] : nil }
     var hasNext: Bool { index + 1 < queue.count || repeatMode == .all }
     /// The songs after the current one.
     var upNext: [MediaItem] { queue.count > index + 1 ? Array(queue[(index + 1)...]) : [] }
+    /// Whether a queued song is one of smart shuffle's recommendations.
+    func isRecommendation(_ item: MediaItem) -> Bool { shuffleMode == .smart && smart.isRecommendation(id: item.id) }
 
     private weak var library: LibraryStore?
     private weak var downloads: DownloadCenter?
-    private let player = AVPlayer()
+    private let settings = SoundSettings.shared
+    private var player = AVPlayer()
+    /// The idle deck: the next song starts here for a crossfade.
+    private var spare = AVPlayer()
+    private weak var boundDeck: AVPlayer?
     private var timeObserver: Any?
     private var loadTask: Task<Void, Never>?
     private var lyricsTask: Task<Void, Never>?
     private var artworkTask: Task<Void, Never>?
     private var itemObservers: Set<AnyCancellable> = []
+    private var deckObservers: Set<AnyCancellable> = []
     private var observers: Set<AnyCancellable> = []
     /// Names the current selection; work for an older selection is dropped when it finishes.
     private var token = UUID()
@@ -74,18 +96,26 @@ final class PlayerModel: ObservableObject {
     private var failuresInRow = 0
     private var sessionActive = false
 
+    // Transitions
+    private struct Prepared { let song: MediaItem; let url: URL; let offline: Bool; let length: Double? }
+    private var prepared: Prepared?
+    private var preparedFor: UUID?
+    private var analysedFor: UUID?
+    private var djPlan: MixPlan?
+    private var transitionTask: Task<Void, Never>?
+    private var sleepTask: Task<Void, Never>?
+    private var sleepFactor: Float = 1
+    // Smart shuffle
+    private let smart = SmartShuffle()
+    private var recommendationsFetched = false
+
     init() {
-        player.isMuted = ScreenshotMode.muted
-        timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.25, preferredTimescale: 600), queue: .main) { [weak self] time in
-            let seconds = time.seconds
-            Task { @MainActor [weak self] in self?.tick(seconds) }
+        speed = settings.speed
+        for deck in [player, spare] {
+            deck.isMuted = ScreenshotMode.muted
+            deck.defaultRate = Float(speed)
         }
-        player.publisher(for: \.timeControlStatus)
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] status in
-                Task { @MainActor [weak self] in self?.statusChanged(status) }
-            }
-            .store(in: &observers)
+        bind(player)
         NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] note in
@@ -95,6 +125,7 @@ final class PlayerModel: ObservableObject {
             }
             .store(in: &observers)
         configureRemoteCommands()
+        clip.attach(self)
     }
 
     /// The library (Recently played) and the saved songs (offline playback).
@@ -103,25 +134,44 @@ final class PlayerModel: ObservableObject {
         self.downloads = downloads
     }
 
+    /// The clock and the play state follow this deck.
+    private func bind(_ deck: AVPlayer) {
+        if let timeObserver, let boundDeck { boundDeck.removeTimeObserver(timeObserver) }
+        deckObservers.removeAll()
+        timeObserver = deck.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.25, preferredTimescale: 600), queue: .main) { [weak self] time in
+            let seconds = time.seconds
+            Task { @MainActor [weak self] in self?.tick(seconds) }
+        }
+        deck.publisher(for: \.timeControlStatus)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] status in
+                Task { @MainActor [weak self] in self?.statusChanged(status) }
+            }
+            .store(in: &deckObservers)
+        boundDeck = deck
+    }
+
     // MARK: Queue
 
     /// Plays `items` (their songs) starting from `start`.
     func play(_ items: [MediaItem], startAt start: MediaItem) {
         let songs = items.filter(\.isPlayable)
         guard !songs.isEmpty else { return }
+        resetSmart()
         queue = songs
         index = songs.firstIndex(of: start) ?? 0
-        shuffle = false
+        shuffleMode = .off
         load()
     }
 
     func play(_ items: [MediaItem], shuffled: Bool) {
         var songs = items.filter(\.isPlayable)
         guard !songs.isEmpty else { return }
+        resetSmart()
         if shuffled { songs.shuffle() }
         queue = songs
         index = 0
-        shuffle = shuffled
+        shuffleMode = shuffled ? .on : .off
         load()
     }
 
@@ -130,6 +180,7 @@ final class PlayerModel: ObservableObject {
         guard item.isPlayable else { return }
         if current == nil { play([item], startAt: item); return }
         queue.insert(item, at: index + 1)
+        forgetPrepared()
     }
 
     /// Puts a song at the end of the queue.
@@ -143,12 +194,15 @@ final class PlayerModel: ObservableObject {
         var rest = upNext
         rest.move(fromOffsets: source, toOffset: destination)
         queue = Array(queue.prefix(index + 1)) + rest
+        forgetPrepared()
     }
 
     func removeUpNext(at offsets: IndexSet) {
         var rest = upNext
+        for offset in offsets where rest.indices.contains(offset) { smart.forget(id: rest[offset].id) }
         rest.remove(atOffsets: offsets)
         queue = Array(queue.prefix(index + 1)) + rest
+        forgetPrepared()
     }
 
     /// Plays a song of Up Next now; the songs before it are skipped.
@@ -175,17 +229,22 @@ final class PlayerModel: ObservableObject {
         case .loading:
             break
         case .ready:
-            if isPlaying { player.pause() } else { resume() }
+            if isPlaying { pause() } else { resume() }
         }
     }
 
     func resume() {
         guard player.currentItem != nil else { return }
         activateSession()
+        player.defaultRate = Float(speed)
         player.play()
+        if crossfading { spare.play() }
     }
 
-    func pause() { player.pause() }
+    func pause() {
+        player.pause()
+        if crossfading { spare.pause() }
+    }
 
     func next() {
         guard !queue.isEmpty else { return }
@@ -203,16 +262,31 @@ final class PlayerModel: ObservableObject {
     func seek(to seconds: Double) {
         let target = max(0, duration > 0 ? min(seconds, duration - 0.5) : seconds)
         clock.elapsed = target
+        // A seek past the planned mix point leaves the old plan behind.
+        if let plan = djPlan, target > plan.startAt { djPlan = nil }
         player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
             Task { @MainActor [weak self] in self?.updateNowPlaying() }
         }
     }
 
+    /// Off, shuffle, then smart shuffle (when it is on in the sound settings), then off.
     func toggleShuffle() {
-        shuffle.toggle()
-        guard shuffle, index + 1 < queue.count else { return }
-        let upcoming = queue[(index + 1)...].shuffled()
-        queue = Array(queue[...index]) + upcoming
+        switch shuffleMode {
+        case .off:
+            shuffleMode = .on
+            if index + 1 < queue.count { queue = Array(queue[...index]) + queue[(index + 1)...].shuffled() }
+        case .on where settings.smartEnabled:
+            shuffleMode = .smart
+            if index + 1 < queue.count {
+                let bpm = current.flatMap { songTempo(id: $0.id) }
+                queue = Array(queue[...index]) + smartShuffleOrder(items: Array(queue[(index + 1)...]), dj: settings.dj, currentBpm: bpm)
+            }
+            fetchRecommendations()
+        default:
+            shuffleMode = .off
+            resetSmart()
+        }
+        forgetPrepared()
     }
 
     func cycleRepeat() {
@@ -221,6 +295,53 @@ final class PlayerModel: ObservableObject {
         case .all: repeatMode = .one
         case .one: repeatMode = .off
         }
+        forgetPrepared()
+    }
+
+    // MARK: Speed and sleep timer
+
+    func setSpeed(_ rate: Double) {
+        speed = max(0.5, min(2, rate))
+        settings.speed = speed
+        for deck in [player, spare] { deck.defaultRate = Float(speed) }
+        if isPlaying { player.rate = Float(speed) }
+        updateNowPlaying()
+    }
+
+    /// Minutes from now (0 turns it off), or the end of the song with `endOfSong`.
+    func setSleep(minutes: Int, endOfSong: Bool = false) {
+        sleepTask?.cancel()
+        sleepFactor = 1
+        applyVolume()
+        if endOfSong {
+            sleep = .endOfSong
+            forgetPrepared()
+            return
+        }
+        guard minutes > 0 else { sleep = .off; return }
+        let end = Date().addingTimeInterval(TimeInterval(minutes * 60))
+        sleep = .at(end)
+        sleepTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                guard let self, !Task.isCancelled else { return }
+                let remaining = end.timeIntervalSinceNow * 1000
+                self.sleepFactor = Float(sleepDim(remainingMs: remaining))
+                self.applyVolume()
+                if remaining <= 0 {
+                    self.pause()
+                    self.sleep = .off
+                    self.sleepFactor = 1
+                    self.applyVolume()
+                    Diagnostics.note("Sleep timer ended playback")
+                    return
+                }
+            }
+        }
+    }
+
+    private func applyVolume() {
+        if !crossfading { player.volume = sleepFactor }
     }
 
     // MARK: Loading
@@ -228,6 +349,7 @@ final class PlayerModel: ObservableObject {
     private func load() {
         guard let song = current else { return }
         reportListening(completed: false)
+        cancelTransition()
         let selection = UUID()
         token = selection
         loadTask?.cancel()
@@ -245,6 +367,7 @@ final class PlayerModel: ObservableObject {
         refreshed = nil
         attempts = 0
         notice = nil
+        forgetPrepared()
         loadTask = Task { [weak self] in await self?.begin(song, selection: selection) }
     }
 
@@ -275,9 +398,18 @@ final class PlayerModel: ObservableObject {
     }
 
     private func resolve(_ song: MediaItem, selection: UUID, refresh: Bool) async {
+        if song.isLocal {
+            guard let file = LocalLibrary.shared.fileURL(for: song.id) else {
+                fail(String(localized: "This file is no longer on this iPhone"), song: song)
+                return
+            }
+            useLength(LocalLibrary.shared.song(song.id)?.duration)
+            start(makeItem(file), song: song, selection: selection, offline: true)
+            return
+        }
         if !refresh, let file = downloads?.fileURL(for: song.id) {
             useLength(downloads?.lengthSeconds(for: song.id))
-            start(Self.item(for: file), song: song, selection: selection, offline: true)
+            start(makeItem(file), song: song, selection: selection, offline: true)
             return
         }
         do {
@@ -285,7 +417,7 @@ final class PlayerModel: ObservableObject {
             guard token == selection, let url = URL(string: found.url) else { return }
             useLength(found.durationMs.map { Double($0) / 1000 })
             lastStream = url
-            start(Self.item(for: url), song: song, selection: selection, offline: false)
+            start(makeItem(url), song: song, selection: selection, offline: false)
         } catch {
             guard token == selection else { return }
             if let core = error as? CoreError, core == .Cancelled { return }
@@ -295,7 +427,14 @@ final class PlayerModel: ObservableObject {
         }
     }
 
-    private static func item(for url: URL) -> AVPlayerItem { AVPlayerItem(url: url) }
+    /// An item with the equalizer's tap and pitch kept at other speeds.
+    private func makeItem(_ url: URL) -> AVPlayerItem {
+        let item = AVPlayerItem(url: url)
+        item.audioTimePitchAlgorithm = .spectral
+        item.preferredForwardBufferDuration = 30
+        EqualizerTap.attach(to: item)
+        return item
+    }
 
     private func useLength(_ seconds: Double?) {
         guard let seconds, seconds.isFinite, seconds > 1 else { return }
@@ -304,19 +443,26 @@ final class PlayerModel: ObservableObject {
         updateNowPlaying()
     }
 
-    /// Tells the library how far the song got (Listen again, favourite artists).
+    /// Tells the library how far the song got (Listen again, favourite artists, statistics).
     private func reportListening(completed: Bool) {
         guard let (song, furthest) = listening else { return }
         listening = nil
+        smart.finished(id: song.id, skipped: !completed)
         library?.recordListening(song, seconds: furthest, duration: duration, skipped: !completed)
     }
 
     private func start(_ item: AVPlayerItem, song: MediaItem, selection: UUID, offline: Bool) {
         activateSession()
-        item.preferredForwardBufferDuration = 30
         observe(item, song: song, selection: selection)
         player.replaceCurrentItem(with: item)
+        player.volume = sleepFactor
+        player.defaultRate = Float(speed)
         player.play()
+        began(song, offline: offline)
+    }
+
+    /// What every song that starts playing shares: the phase, history, Recently played and smart shuffle.
+    private func began(_ song: MediaItem, offline: Bool) {
         phase = .ready
         playingOffline = offline
         listening = (song, 0.0)
@@ -325,6 +471,12 @@ final class PlayerModel: ObservableObject {
         history.insert(song, at: 0)
         if history.count > 50 { history.removeLast(history.count - 50) }
         library?.recordPlay(song)
+        if shuffleMode == .smart, smart.started(id: song.id, playlistSize: UInt32(max(0, queue.count)), share: settings.smartShare),
+           let found = smart.take(queued: queue.map(\.id)) {
+            queue.insert(found, at: index + 1)
+        }
+        NowPlayingBridge.shared.songStarted(song, recent: history)
+        canvas.update(for: song, look: LookStore.shared.current)
     }
 
     private func fail(_ message: String, song: MediaItem? = nil, limited: Bool = false) {
@@ -379,6 +531,7 @@ final class PlayerModel: ObservableObject {
         guard token == selection else { return }
         let reason = player.currentItem?.error?.localizedDescription ?? "unknown"
         Diagnostics.note("AVPlayer stopped \u{201C}\(song.title)\u{201D} (attempt \(attempts + 1)): \(reason)")
+        cancelTransition()
         // Third try: the whole song through the relay into a file, which AVPlayer then plays from disk.
         if refreshed == selection, attempts == 1, let stream = lastStream {
             attempts = 2
@@ -416,7 +569,7 @@ final class PlayerModel: ObservableObject {
             let (temporary, response) = try await URLSession.shared.download(from: stream)
             guard token == selection, (response as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? false else { return }
             try FileManager.default.moveItem(at: temporary, to: file)
-            start(Self.item(for: file), song: song, selection: selection, offline: false)
+            start(makeItem(file), song: song, selection: selection, offline: false)
         } catch {
             guard token == selection else { return }
             fail(String(localized: "Could not play this song"), song: song)
@@ -425,6 +578,13 @@ final class PlayerModel: ObservableObject {
 
     private func finished() {
         reportListening(completed: true)
+        if sleep == .endOfSong {
+            sleep = .off
+            player.pause()
+            ended = false
+            seek(to: 0)
+            return
+        }
         switch repeatMode {
         case .one:
             ended = false
@@ -450,9 +610,11 @@ final class PlayerModel: ObservableObject {
         guard seconds.isFinite, phase == .ready else { return }
         let length = knownLength ?? 0
         clock.elapsed = length > 0 ? min(seconds, length) : seconds
+        clock.rate = isPlaying ? speed : 0
         if let current = listening, seconds > current.furthest { listening = (current.song, seconds) }
+        if length > 0 { considerTransition(at: seconds, length: length) }
         // The file's audio ends at the real length; AVPlayer would go on playing silence to the length it misread.
-        if length > 0, seconds >= length - 0.3, !ended {
+        if length > 0, seconds >= length - 0.3, !ended, !crossfading {
             ended = true
             finished()
         }
@@ -462,12 +624,14 @@ final class PlayerModel: ObservableObject {
         let playing = status != .paused
         guard playing != isPlaying else { return }
         isPlaying = playing
+        clock.rate = playing ? speed : 0
+        clock.elapsed = clock.elapsed
         updateNowPlaying()
     }
 
     private func interrupted(type: AVAudioSession.InterruptionType?, resume: Bool) {
         switch type {
-        case .began: player.pause()
+        case .began: pause()
         case .ended: if resume { self.resume() }
         default: break
         }
@@ -484,12 +648,200 @@ final class PlayerModel: ObservableObject {
         }
     }
 
+    // MARK: Crossfade and DJ mix
+
+    /// The next song a transition may start: none with Repeat One, the sleep timer at the song's end, or a song
+    /// that must first be found on YouTube Music.
+    private var transitionTarget: (index: Int, song: MediaItem)? {
+        guard repeatMode != .one, sleep != .endOfSong else { return nil }
+        let target = index + 1 < queue.count ? index + 1 : (repeatMode == .all && queue.count > 1 ? 0 : nil)
+        guard let target, queue[target].isStreamable || queue[target].isLocal else { return nil }
+        return (target, queue[target])
+    }
+
+    private func considerTransition(at seconds: Double, length: Double) {
+        guard !crossfading, settings.crossfade > 0 || settings.dj, let target = transitionTarget else { return }
+        let remaining = length - seconds
+        let lead = settings.dj ? 95.0 : Double(settings.crossfade) + 20
+        if remaining <= lead { prepareNext(target.song) }
+        if settings.dj, remaining <= 90, length >= 30 { analyse(length: length) }
+        if let plan = djPlan, settings.dj, seconds >= plan.startAt, seconds <= plan.startAt + 0.5 {
+            beginTransition(plan: plan)
+        } else if djPlan == nil, settings.crossfade > 0, remaining <= Double(settings.crossfade), remaining > 0.5 {
+            beginTransition(plan: nil)
+        }
+    }
+
+    /// The next song resolved ahead: preloaded by the core at its background pace, then its relay address (from
+    /// the core's cache, no new request), or its saved file.
+    private func prepareNext(_ song: MediaItem) {
+        guard preparedFor != token else { return }
+        preparedFor = token
+        let selection = token
+        if let file = downloads?.fileURL(for: song.id) {
+            prepared = Prepared(song: song, url: file, offline: true, length: downloads?.lengthSeconds(for: song.id))
+            return
+        }
+        if song.isLocal {
+            if let file = LocalLibrary.shared.fileURL(for: song.id) { prepared = Prepared(song: song, url: file, offline: true, length: LocalLibrary.shared.song(song.id)?.duration) }
+            return
+        }
+        Task { [weak self] in
+            do {
+                try await Core.preload(song.id)
+                guard let self, self.token == selection else { return }
+                let found = try await Core.audio(for: song.id)
+                guard self.token == selection, let url = URL(string: found.url) else { return }
+                self.prepared = Prepared(song: song, url: url, offline: false, length: found.durationMs.map { Double($0) / 1000 })
+            } catch {
+                Diagnostics.note("Next song not prepared: \(Core.message(for: error))")
+            }
+        }
+    }
+
+    /// DJ mix: the beat of this song's end and of the next song's start, then the plan (or none: a crossfade).
+    private func analyse(length: Double) {
+        guard analysedFor != token, let source = playingOffline ? player.currentItem.flatMap({ ($0.asset as? AVURLAsset)?.url }) : lastStream, let song = current else { return }
+        analysedFor = token
+        let selection = token
+        let config = djAnalysis()
+        Task { [weak self] in
+            let tail = await BeatReader.grid(url: source, from: max(0, length - config.tail), length: min(config.tail, length), songID: song.id)
+            var waited = 0
+            while self?.prepared == nil, waited < 40, self?.token == selection {
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                waited += 1
+            }
+            guard let self, self.token == selection, let next = self.prepared else { return }
+            let head = await BeatReader.grid(url: next.url, from: 0, length: config.head, songID: next.song.id)
+            guard self.token == selection, let tail, let head else { return }
+            if let plan = djMixPlan(outGrid: tail, inGrid: head, duration: length), self.elapsed < plan.startAt {
+                self.djPlan = plan
+                Diagnostics.note("DJ mix planned: \(Int(tail.bpm)) to \(Int(head.bpm)) BPM, \(plan.beats) beats")
+            }
+        }
+    }
+
+    private func beginTransition(plan: MixPlan?) {
+        guard let target = transitionTarget, let next = prepared, next.song.id == target.song.id else { return }
+        let length = plan?.length ?? Double(settings.crossfade)
+        guard length > 0 else { return }
+        crossfading = true
+        reportListening(completed: true)
+        let outgoing = player
+        let incoming = spare
+        let item = makeItem(next.url)
+        // The new selection: everything that follows the song now follows the incoming deck.
+        let selection = UUID()
+        token = selection
+        loadTask?.cancel()
+        lyricsTask?.cancel()
+        itemObservers.removeAll()
+        index = target.index
+        ended = false
+        refreshed = nil
+        attempts = 0
+        notice = nil
+        lyrics = .idle
+        knownLength = next.song.durationSeconds.map(Double.init)
+        useLength(next.length)
+        lastStream = next.offline ? nil : next.url
+        prepared = nil
+        djPlan = nil
+        observe(item, song: next.song, selection: selection)
+        incoming.volume = 0
+        incoming.replaceCurrentItem(with: item)
+        let bend = plan.map { Float(speed * $0.ratio) } ?? Float(speed)
+        if let plan { incoming.seek(to: CMTime(seconds: plan.inStart, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) }
+        incoming.defaultRate = bend
+        incoming.play()
+        player = incoming
+        spare = outgoing
+        bind(incoming)
+        clock.elapsed = plan?.inStart ?? 0
+        began(next.song, offline: next.offline)
+        loadArtwork(for: next.song, selection: selection)
+        updateNowPlaying()
+        if showLyrics { loadLyrics() }
+        clip.songChanged(to: next.song)
+        transitionTask = Task { [weak self] in
+            let steps = max(1, Int(length * 20))
+            for step in 0...steps {
+                guard let self, !Task.isCancelled else { return }
+                let progress = Double(step) / Double(steps)
+                let levels = plan != nil ? djFade(progress: progress) : FadeLevels(incoming: sin(progress * .pi / 2), outgoing: cos(progress * .pi / 2))
+                incoming.volume = Float(levels.incoming) * self.sleepFactor
+                outgoing.volume = Float(levels.outgoing) * self.sleepFactor
+                try? await Task.sleep(nanoseconds: UInt64(length / Double(steps) * 1_000_000_000))
+            }
+            guard let self, !Task.isCancelled else { return }
+            outgoing.pause()
+            outgoing.replaceCurrentItem(with: nil)
+            outgoing.volume = 1
+            self.crossfading = false
+            self.applyVolume()
+            // The next song eases back to its own tempo once the old one is gone.
+            if plan != nil {
+                for step in 1...20 {
+                    guard !Task.isCancelled else { return }
+                    let rate = Double(bend) + (self.speed - Double(bend)) * Double(step) / 20
+                    incoming.defaultRate = Float(rate)
+                    if self.isPlaying { incoming.rate = Float(rate) }
+                    try? await Task.sleep(nanoseconds: 200_000_000)
+                }
+            }
+        }
+    }
+
+    /// Stops a running transition (the listener chose another song): the idle deck goes quiet.
+    private func cancelTransition() {
+        transitionTask?.cancel()
+        transitionTask = nil
+        if crossfading {
+            spare.pause()
+            spare.replaceCurrentItem(with: nil)
+            spare.volume = 1
+            crossfading = false
+        }
+        player.defaultRate = Float(speed)
+        applyVolume()
+    }
+
+    /// The queue changed: what was prepared for the next song may not be the next song any more.
+    private func forgetPrepared() {
+        prepared = nil
+        preparedFor = nil
+        analysedFor = nil
+        djPlan = nil
+    }
+
+    // MARK: Smart shuffle
+
+    /// Recommendations in the spirit of the queue: the radio of the song playing (one catalog request).
+    private func fetchRecommendations() {
+        guard !recommendationsFetched, let seed = current, seed.isStreamable else { return }
+        recommendationsFetched = true
+        Task { [weak self] in
+            guard let page = try? await Core.page(for: seed) else { return }
+            guard let self, self.shuffleMode == .smart else { return }
+            let known = Set(self.queue.map(\.id))
+            self.smart.offer(items: page.shelves.flatMap(\.items).filter { $0.isStreamable && !known.contains($0.id) })
+        }
+    }
+
+    private func resetSmart() {
+        let taken = Set(smart.reset())
+        recommendationsFetched = false
+        guard !taken.isEmpty, index + 1 < queue.count else { return }
+        queue = Array(queue[...index]) + queue[(index + 1)...].filter { !taken.contains($0.id) }
+    }
+
     // MARK: Artwork and lyrics
 
     private func loadArtwork(for song: MediaItem, selection: UUID) {
         artworkTask?.cancel()
         artwork = nil
-        let local = downloads?.coverURL(for: song.id)
+        let local = song.isLocal ? LocalLibrary.shared.coverURL(for: song.id) : downloads?.coverURL(for: song.id)
         artworkTask = Task { [weak self] in
             var image: UIImage?
             if let local, let data = try? Data(contentsOf: local) { image = UIImage(data: data) }
@@ -506,19 +858,28 @@ final class PlayerModel: ObservableObject {
                 if colors.1.count == 3 { self.palette = colors.1 }
             }
             self.updateNowPlaying()
+            NowPlayingBridge.shared.artworkChanged(image, for: song)
         }
     }
 
+    /// The lyrics; when they are timed by line only, word timing is looked for afterwards (Better Lyrics, then the
+    /// Unison community lyrics) and replaces them when it fits.
     func loadLyrics() {
         guard let song = current, lyrics == .idle else { return }
         lyrics = .loading
         let selection = token
         let length = duration > 0 ? duration : Double(song.durationSeconds ?? 0)
+        let artist = song.artists.first ?? song.artistLine
         lyricsTask = Task { [weak self] in
             do {
-                let found = try await Core.words(title: song.title, artist: song.artists.first ?? song.artistLine, duration: length)
+                let found = try await Core.words(title: song.title, artist: artist, duration: length)
                 guard let self, !Task.isCancelled, self.token == selection else { return }
-                if let found { self.lyrics = .loaded(found) } else { self.lyrics = .missing }
+                guard let found else { self.lyrics = .missing; return }
+                self.lyrics = .loaded(found)
+                guard !found.instrumental, length > 0, !found.lines.contains(where: { !$0.words.isEmpty }) else { return }
+                let worded = try? await Core.wordLines(title: song.title, artist: artist, duration: length, videoID: song.isStreamable ? song.id : nil, lyrics: found)
+                guard !Task.isCancelled, self.token == selection, let worded, !worded.isEmpty else { return }
+                self.lyrics = .loaded(Lyrics(lines: worded, plain: found.plain, instrumental: false))
             } catch {
                 guard let self, !Task.isCancelled, self.token == selection else { return }
                 self.lyrics = .failed
@@ -537,12 +898,14 @@ final class PlayerModel: ObservableObject {
             MPMediaItemPropertyTitle: song.title,
             MPMediaItemPropertyArtist: song.artistLine,
             MPNowPlayingInfoPropertyElapsedPlaybackTime: elapsed,
-            MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? 1.0 : 0.0,
+            MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? speed : 0.0,
+            MPNowPlayingInfoPropertyDefaultPlaybackRate: speed,
             MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
         ]
         if duration > 0 { info[MPMediaItemPropertyPlaybackDuration] = duration }
         if let artwork { info[MPMediaItemPropertyArtwork] = Self.nowPlayingArtwork(artwork) }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+        NowPlayingBridge.shared.update(song: song, isPlaying: isPlaying, elapsed: elapsed, duration: duration)
     }
 
     /// Built outside the main actor: the system asks for the picture on its own queue.
@@ -578,5 +941,60 @@ final class PlayerModel: ObservableObject {
             Task { @MainActor [weak self] in self?.seek(to: position) }
             return .success
         }
+    }
+}
+
+/// Decodes a stretch of a song for DJ mix's beat finder (the desktop's ffmpeg step): the relay's song is fetched
+/// whole into Caches (the relay usually has it in memory already), a saved song is read in place, and AVAssetReader
+/// turns it into mono samples at the core's rate. Counted from the start, so the fragmented files' misread
+/// timing does not matter.
+enum BeatReader {
+    static func grid(url: URL, from: Double, length: Double, songID: String) async -> BeatGrid? {
+        let rate = djAnalysis().sampleRate
+        let file: URL
+        var temporary: URL?
+        if url.isFileURL {
+            file = url
+        } else {
+            guard let result = try? await URLSession.shared.download(from: url),
+                  (result.1 as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? false else { return nil }
+            let downloaded = result.0
+            let moved = FileManager.default.temporaryDirectory.appendingPathComponent("beat-\(UUID().uuidString).m4a")
+            guard (try? FileManager.default.moveItem(at: downloaded, to: moved)) != nil else { return nil }
+            file = moved
+            temporary = moved
+        }
+        defer { if let temporary { try? FileManager.default.removeItem(at: temporary) } }
+        let samples = await Task.detached(priority: .utility) { BeatReader.decode(file, rate: rate, from: from, length: length) }.value
+        guard let samples, samples.count > Int(rate * 4) else { return nil }
+        return beatGrid(samples: samples, from: from, songId: songID)
+    }
+
+    fileprivate static func decode(_ file: URL, rate: Double, from: Double, length: Double) -> [Float]? {
+        let asset = AVURLAsset(url: file)
+        guard let track = asset.tracks(withMediaType: .audio).first, let reader = try? AVAssetReader(asset: asset) else { return nil }
+        let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
+            AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: rate, AVNumberOfChannelsKey: 1,
+            AVLinearPCMBitDepthKey: 32, AVLinearPCMIsFloatKey: true, AVLinearPCMIsNonInterleaved: false, AVLinearPCMIsBigEndianKey: false,
+        ])
+        guard reader.canAdd(output) else { return nil }
+        reader.add(output)
+        guard reader.startReading() else { return nil }
+        let first = Int(from * rate), last = Int((from + length) * rate)
+        var samples: [Float] = []
+        samples.reserveCapacity(max(0, last - first))
+        var position = 0
+        while let buffer = output.copyNextSampleBuffer() {
+            guard let block = CMSampleBufferGetDataBuffer(buffer) else { continue }
+            let bytes = CMBlockBufferGetDataLength(block)
+            var chunk = [Float](repeating: 0, count: bytes / MemoryLayout<Float>.size)
+            let status = chunk.withUnsafeMutableBytes { raw in CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: bytes, destination: raw.baseAddress!) }
+            guard status == kCMBlockBufferNoErr else { break }
+            let start = position, end = position + chunk.count
+            if end > first, start < last { samples.append(contentsOf: chunk[max(0, first - start)..<min(chunk.count, last - start)]) }
+            position = end
+            if position >= last { reader.cancelReading(); break }
+        }
+        return samples
     }
 }

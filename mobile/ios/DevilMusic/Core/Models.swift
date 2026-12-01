@@ -15,6 +15,10 @@ enum Destination: Hashable {
     case lookup(Lookup)
     /// A plain grid of cards (the home's mixes).
     case items(title: String, items: [MediaItem])
+    /// Listening statistics and Wrapped.
+    case stats
+    /// The listener's own music files (On this iPhone).
+    case local
 }
 
 struct Lookup: Hashable {
@@ -88,8 +92,15 @@ extension MediaItem {
     /// A YouTube song the core can stream or save.
     var isStreamable: Bool { kind == .song && id.count == 11 }
 
-    /// Songs only: YouTube ones, and Spotify ones that are matched when played. Local desktop files are not.
-    var isPlayable: Bool { kind == .song && (id.count == 11 || needsMatch) }
+    /// A file of the listener's own on this iPhone (On this iPhone): "local:" and the SHA-256 of the file.
+    var isLocal: Bool { kind == .song && id.hasPrefix("local:") }
+
+    /// Songs only: YouTube ones, Spotify ones that are matched when played, and the listener's own files (played
+    /// when the file is on this iPhone).
+    var isPlayable: Bool { kind == .song && (id.count == 11 || needsMatch || isLocal) }
+
+    /// Songs that can go in a playlist: YouTube songs and the listener's own files.
+    var canFile: Bool { isStreamable || isLocal }
 
     /// The artist line for rows and the player: the linked artists, else the subtitle's first part.
     var artistLine: String {

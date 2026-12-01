@@ -12,7 +12,7 @@ use base64::Engine as _;
 use reqwest::{blocking::Client, header};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::{collections::HashMap, io::Read, path::{Path, PathBuf}, sync::{Arc, Mutex, OnceLock, atomic::{AtomicU64, Ordering}}, time::{Duration, Instant, SystemTime, UNIX_EPOCH}};
+use std::{collections::HashMap, io::Read, path::{Path, PathBuf}, sync::{Arc, Mutex, OnceLock, atomic::{AtomicBool, AtomicU64, Ordering}}, time::{Duration, Instant, SystemTime, UNIX_EPOCH}};
 
 /// The VISIONOS client presents itself as Safari on a Mac; the audio links are fetched with the same agent.
 pub(crate) const VISIONOS_UA: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15";
@@ -23,6 +23,14 @@ const BOT_RESET_INTERVAL: Duration = Duration::from_secs(600);
 /// The relay's own bound for one track (`music_audio::Source::new`).
 const TRACK_LIMIT: u64 = 2 * 1024 * 1024 * 1024;
 const AUDIO_ITAG: u64 = 140;
+/// AAC at 256 kbps: YouTube offers it to YouTube Music Premium sign-ins only, never to the guest requests made here
+/// today, so "best quality" takes it when an answer has it and otherwise keeps itag 140.
+const HIGH_AUDIO_ITAG: u64 = 141;
+static PREFER_HIGH: AtomicBool = AtomicBool::new(false);
+
+/// The native app's "best quality" setting: itag 141 before 140 when the player answer offers it.
+#[allow(dead_code)]
+pub(crate) fn set_prefer_high(on: bool) { PREFER_HIGH.store(on, Ordering::Relaxed); }
 
 // The desktop's words (`music.rs` stream_error), so the page shows and classifies the same messages.
 const LIMITED: &str = "YouTube is temporarily limiting playback. Try again later.";
@@ -214,12 +222,19 @@ fn is_drc(format: &Value) -> bool {
 
 fn loudness(value: &Value) -> Option<f64> { value.as_f64().filter(|db| db.is_finite() && db.abs() <= 60.0) }
 
-/// The plain AAC format (itag 140, not the DRC copy) with a direct googlevideo link of a bounded size.
+/// The plain AAC format (itag 140, not the DRC copy; 141 first with "best quality" when offered) with a direct
+/// googlevideo link of a bounded size.
 fn pick_audio(response: &Value) -> Result<Audio, Failure> {
+    let high = PREFER_HIGH.load(Ordering::Relaxed);
+    let itags: &[u64] = if high { &[HIGH_AUDIO_ITAG, AUDIO_ITAG] } else { &[AUDIO_ITAG] };
+    itags.iter().find_map(|itag| pick_audio_itag(response, *itag).ok()).ok_or(Failure::retry(UNSUPPORTED))
+}
+
+fn pick_audio_itag(response: &Value, itag: u64) -> Result<Audio, Failure> {
     let formats = response["streamingData"]["adaptiveFormats"].as_array().ok_or(Failure::retry(UNSUPPORTED))?;
     let fallback_loudness = loudness(&response["playerConfig"]["audioConfig"]["loudnessDb"]);
     formats.iter()
-        .filter(|format| format["itag"].as_u64() == Some(AUDIO_ITAG) && !is_drc(format))
+        .filter(|format| format["itag"].as_u64() == Some(itag) && !is_drc(format))
         .filter(|format| format.get("signatureCipher").is_none() && format.get("cipher").is_none())
         .find_map(|format| {
             let url = url::Url::parse(format["url"].as_str()?).ok().filter(crate::music_audio::trusted_url)?;
@@ -304,10 +319,46 @@ fn pick_clip(response: &Value, height: u64) -> Option<(url::Url, u64, u64, u64)>
     match fit { Some(at) => Some(usable.swap_remove(at)), None => usable.pop() }
 }
 
-/// A music video's picture link (see `pick_clip`) under playback's rules: nothing during YouTube's cooldown, one
-/// resolution at a time, a deliberate tap waits at most a second for the pace. Returns link, size, width, height.
+/// A progressive MP4 with picture and sound (the classic itag 18, 360 lines): an ordinary MP4 with its index at
+/// the start, which AVPlayer reads without the fragmented-file quirks. Returns link, size (0 when not given),
+/// width, height.
+fn pick_muxed(response: &Value) -> Option<(url::Url, u64, u64, u64)> {
+    let formats = response["streamingData"]["formats"].as_array()?;
+    formats.iter().filter_map(|format| {
+        let mime = format["mimeType"].as_str()?;
+        if !mime.starts_with("video/mp4") || !mime.contains("avc1") || format.get("signatureCipher").is_some() || format.get("cipher").is_some() { return None; }
+        let url = url::Url::parse(format["url"].as_str()?).ok().filter(crate::music_audio::trusted_url)?;
+        let size = format["contentLength"].as_str().and_then(|v| v.parse::<u64>().ok()).or_else(|| format["contentLength"].as_u64())
+            .or_else(|| url.query_pairs().find(|(key, _)| key == "clen").and_then(|(_, v)| v.parse().ok())).unwrap_or(0);
+        if size > CLIP_LIMIT { return None; }
+        Some((url, size, format["width"].as_u64().unwrap_or(0), format["height"].as_u64().unwrap_or(0)))
+    }).max_by_key(|format| format.3)
+}
+
+/// The HLS master playlist of the player answer (`streamingData.hlsManifestUrl`, given to Apple clients), which
+/// AVPlayer plays natively with correct timing; only a googlevideo address is taken.
+fn pick_hls(response: &Value) -> Option<url::Url> {
+    url::Url::parse(response["streamingData"]["hlsManifestUrl"].as_str()?).ok().filter(crate::music_audio::trusted_url)
+}
+
+/// What a music video can be shown from, best first: the HLS playlist, the progressive MP4 with sound (muted by
+/// the app), the picture-only adaptive MP4 (link, size, width, height).
+#[derive(Debug, Default)]
+pub(crate) struct ClipSources {
+    pub(crate) hls: Option<url::Url>,
+    pub(crate) muxed: Option<(url::Url, u64, u64, u64)>,
+    pub(crate) adaptive: Option<(url::Url, u64, u64, u64)>,
+}
+
+fn clip_sources(response: &Value, height: u64) -> Option<ClipSources> {
+    let sources = ClipSources { hls: pick_hls(response), muxed: pick_muxed(response), adaptive: pick_clip(response, height) };
+    (sources.hls.is_some() || sources.muxed.is_some() || sources.adaptive.is_some()).then_some(sources)
+}
+
+/// A music video's sources (see `clip_sources`) under playback's rules: nothing during YouTube's cooldown, one
+/// resolution at a time, a deliberate tap waits at most a second for the pace.
 #[allow(dead_code)]
-pub(crate) fn resolve_clip(id: &str, dir: &Path, height: u64, cancelled: &dyn Fn() -> bool) -> Result<(url::Url, u64, u64, u64), String> {
+pub(crate) fn resolve_clip(id: &str, dir: &Path, height: u64, cancelled: &dyn Fn() -> bool) -> Result<ClipSources, String> {
     if !video_id(id) { return Err(INVALID.into()); }
     let limit = playback_limit();
     if limit.active() { return Err(LIMITED.into()); }
@@ -325,7 +376,7 @@ pub(crate) fn resolve_clip(id: &str, dir: &Path, height: u64, cancelled: &dyn Fn
     }
     streams().lock().unwrap().next_request = Some(Instant::now() + Duration::from_secs(5));
     let response = player_response(id, dir, &limit, Duration::from_secs(20), cancelled, false).map_err(|failure| failure.message.to_owned())?;
-    pick_clip(&response, height).ok_or_else(|| NO_CLIP.to_owned())
+    clip_sources(&response, height).ok_or_else(|| NO_CLIP.to_owned())
 }
 
 /// A song's plain AAC link for saving it on the phone (`offline`), under playback's own rules: nothing while the
@@ -701,6 +752,16 @@ mod tests {
     }
 
     #[test]
+    fn best_quality_takes_itag_141_only_when_offered() {
+        let good = "https://rr3---sn-abc.googlevideo.com/videoplayback";
+        let both = json!({"streamingData":{"adaptiveFormats":[format(140, good, json!({"contentLength": "1000"})), format(141, good, json!({"contentLength": "2000"}))]}});
+        assert_eq!(pick_audio_itag(&both, HIGH_AUDIO_ITAG).unwrap().size, 2000);
+        assert_eq!(pick_audio_itag(&both, AUDIO_ITAG).unwrap().size, 1000);
+        let guest = json!({"streamingData":{"adaptiveFormats":[format(140, good, json!({"contentLength": "1000"}))]}});
+        assert!(pick_audio_itag(&guest, HIGH_AUDIO_ITAG).is_err());
+    }
+
+    #[test]
     fn the_format_length_comes_with_the_audio() {
         let good = "https://rr3---sn-abc.googlevideo.com/videoplayback";
         let exact = json!({"streamingData":{"adaptiveFormats":[format(140, good, json!({"approxDurationMs": "123456"}))]}});
@@ -728,6 +789,22 @@ mod tests {
         assert_eq!(pick_clip(&response, 2160).unwrap().3, 1080);
         assert_eq!(pick_clip(&response, 240).unwrap().3, 360, "nothing fits: the smallest");
         assert!(pick_clip(&json!({"streamingData":{"adaptiveFormats":[format(140, good, json!({}))]}}), 720).is_none());
+    }
+
+    #[test]
+    fn clip_sources_prefer_hls_then_the_muxed_mp4() {
+        let good = "https://rr3---sn-abc.googlevideo.com/videoplayback";
+        let response = json!({"streamingData":{
+            "hlsManifestUrl": "https://manifest.googlevideo.com/api/manifest/hls_variant/expire/1/file/index.m3u8",
+            "formats": [{"itag": 18, "url": good, "mimeType": "video/mp4; codecs=\"avc1.42001E, mp4a.40.2\"", "width": 640, "height": 360}],
+            "adaptiveFormats": [{"itag": 136, "url": good, "mimeType": "video/mp4; codecs=\"avc1.4d401f\"", "contentLength": "1000", "width": 1280, "height": 720}]
+        }});
+        let sources = clip_sources(&response, 720).unwrap();
+        assert_eq!(sources.hls.unwrap().host_str(), Some("manifest.googlevideo.com"));
+        assert_eq!(sources.muxed.unwrap().1, 0, "a missing size is probed later");
+        assert_eq!(sources.adaptive.unwrap().3, 720);
+        let foreign = json!({"streamingData":{"hlsManifestUrl": "https://evil.example/index.m3u8", "formats": [{"url": "https://evil.example/v", "mimeType": "video/mp4; codecs=\"avc1\""}]}});
+        assert!(clip_sources(&foreign, 720).is_none());
     }
 
     #[test]

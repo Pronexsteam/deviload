@@ -106,13 +106,62 @@ fn probe() {
     match block_on(clip_for_song(song.clone(), "en".into())) {
         Ok(Some(video)) => match block_on(clip_stream(video.clone(), 720)) {
             Ok(clip) => {
-                let answer = reqwest::blocking::Client::new().get(&clip.url).header("Range", "bytes=0-1023").send().expect("relay");
-                println!("clip: {}x{}, relay HTTP {} {:?}", clip.width, clip.height, answer.status(), answer.headers().get("content-type"));
-                release_clip(clip.url);
+                println!("clip: hls {}, fallback relay {}, {}x{}", clip.hls_url.is_some(), clip.url.is_some(), clip.width, clip.height);
+                if let Some(hls) = &clip.hls_url { check_hls(hls, &clip.user_agent); }
+                let fallback = clip.url.clone().or_else(|| clip_fallback(video.clone()).ok().flatten().and_then(|found| found.url));
+                if let Some(url) = fallback {
+                    let answer = reqwest::blocking::Client::new().get(&url).header("Range", "bytes=0-1023").send().expect("relay");
+                    println!("clip fallback: relay HTTP {} {:?}", answer.status(), answer.headers().get("content-type"));
+                    release_clip(url);
+                }
             }
             Err(error) => println!("clip stream failed: {error:?}"),
         },
         Ok(None) => println!("clip: none for this song"),
         Err(error) => println!("clip lookup failed: {error:?}"),
+    }
+    // Lyrics, with word timing from the line lyrics or else Better Lyrics / Unison.
+    let artist = song.artists.first().cloned().unwrap_or_default();
+    let length = song.duration_seconds.unwrap_or(0) as f64;
+    if let Ok(Some(found)) = block_on(lyrics(song.title.clone(), artist.clone(), length)) {
+        let worded = found.lines.iter().filter(|line| !line.words.is_empty()).count();
+        println!("lyrics: {} lines, {worded} with words", found.lines.len());
+        if worded == 0 {
+            match block_on(word_lyrics(song.title.clone(), artist, length, Some(song.id.clone()), found.plain.clone(), found.lines.clone())) {
+                Ok(Some(lines)) => println!("word lyrics: {} lines, {} with words", lines.len(), lines.iter().filter(|line| !line.words.is_empty()).count()),
+                Ok(None) => println!("word lyrics: none"),
+                Err(error) => println!("word lyrics failed: {error:?}"),
+            }
+        }
+    }
+}
+
+/// The HLS master playlist and its first video variant, fetched as AVPlayer would: once with the client's agent,
+/// once with none (counts and statuses only).
+fn check_hls(master: &str, agent: &str) {
+    let client = reqwest::blocking::Client::new();
+    for (label, ua) in [("agent", agent), ("no agent", "")] {
+        let mut request = client.get(master);
+        if !ua.is_empty() { request = request.header("User-Agent", ua); }
+        let answer = request.send().expect("master");
+        let status = answer.status();
+        let text = answer.text().unwrap_or_default();
+        let variants: Vec<&str> = text.lines().filter(|line| !line.starts_with('#') && !line.trim().is_empty()).collect();
+        let streams: Vec<&str> = text.lines().filter(|line| line.starts_with("#EXT-X-STREAM-INF")).collect();
+        println!("hls master ({label}): HTTP {status}, {} variants; first: {:?}", variants.len(), streams.first().map(|line| line.chars().take(160).collect::<String>()));
+        if let Some(variant) = variants.first() {
+            let mut request = client.get(*variant);
+            if !ua.is_empty() { request = request.header("User-Agent", ua); }
+            let answer = request.send().expect("variant");
+            let status = answer.status();
+            let text = answer.text().unwrap_or_default();
+            let segments: Vec<&str> = text.lines().filter(|line| !line.starts_with('#') && !line.trim().is_empty()).collect();
+            println!("hls variant ({label}): HTTP {status}, {} segments, map {}", segments.len(), text.contains("#EXT-X-MAP"));
+            if let Some(segment) = segments.first() {
+                let mut request = client.get(*segment).header("Range", "bytes=0-1023");
+                if !ua.is_empty() { request = request.header("User-Agent", ua); }
+                println!("hls segment ({label}): HTTP {}", request.send().map(|r| r.status().as_u16()).unwrap_or(0));
+            }
+        }
     }
 }

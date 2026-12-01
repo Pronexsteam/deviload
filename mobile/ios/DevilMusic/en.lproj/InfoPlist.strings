@@ -1,2 +1,3 @@
 "NSCameraUsageDescription" = "Devil Music reads the sync code shown by Devil Music on your computer.";
 "NSLocalNetworkUsageDescription" = "Devil Music syncs your library with Devil Music on your computer over your home Wi-Fi.";
+"NSMicrophoneUsageDescription" = "Devil Music listens for a moment to recognize the song playing around you.";

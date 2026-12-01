@@ -15,6 +15,7 @@ struct SettingsView: View {
     @State private var exportDocument = ProfileDocument(text: "")
     @State private var notice: String?
     @State private var cacheCleared = false
+    @State private var liveActivity = NowPlayingBridge.liveActivityEnabled
 
     var body: some View {
         NavigationStack {
@@ -63,8 +64,19 @@ struct SettingsView: View {
                         }
                     }
                     Button(role: .destructive) { library.clearRecent() } label: { Text("Clear Recently Played") }
+                    Button(role: .destructive) { try? clearListeningStats() } label: { Text("Clear Listening Stats") }
                 } header: {
                     Text("Playback")
+                }
+
+                Section {
+                    Toggle("Live Activity", isOn: $liveActivity)
+                        .onChange(of: liveActivity) { on in
+                            NowPlayingBridge.liveActivityEnabled = on
+                            if !on { NowPlayingBridge.shared.endActivity() }
+                        }
+                } footer: {
+                    Text("The song playing on the Lock Screen and in the Dynamic Island. The home-screen widget needs an App Group, which some sideloading tools do not grant; it then asks you to open Devil Music.")
                 }
 
                 Section {

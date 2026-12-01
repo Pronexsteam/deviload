@@ -16,6 +16,9 @@ pub(crate) fn binary(name: &str) -> Result<PathBuf, String> {
     Err(format!("{name} is not available on this device"))
 }
 
+/// Desktop `command`: a process for a bundled tool; only reached after `binary` has already failed.
+pub(crate) fn command(program: &Path) -> Command { Command::new(program) }
+
 // Same arguments as the desktop; only reached after `binary` has already failed.
 pub(crate) fn ytdlp_command_with(exe: &Path, proxy: &str) -> Command {
     let mut command = Command::new(exe);

@@ -1,2 +1,3 @@
 "NSCameraUsageDescription" = "Devil Music читает код синхронизации, который показывает Devil Music на компьютере.";
 "NSLocalNetworkUsageDescription" = "Devil Music синхронизирует медиатеку с Devil Music на компьютере через домашний Wi-Fi.";
+"NSMicrophoneUsageDescription" = "Devil Music ненадолго слушает микрофон, чтобы распознать песню, которая играет рядом.";

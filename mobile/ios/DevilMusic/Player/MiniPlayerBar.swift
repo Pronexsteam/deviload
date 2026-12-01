@@ -14,14 +14,10 @@ struct MiniPlayerBar: View {
             ArtworkView(url: player.current?.artworkUrl ?? "", size: style == .accessory ? 32 : 42, cornerRadius: style == .accessory ? 6 : 8)
                 .playerTransitionSource()
             VStack(alignment: .leading, spacing: 1) {
-                Text(player.current?.title ?? String(localized: "Not Playing"))
-                    .font(.subheadline.weight(.semibold))
-                    .lineLimit(1)
+                MarqueeText(text: player.current?.title ?? String(localized: "Not Playing"), font: .subheadline.weight(.semibold))
                 if let song = player.current {
-                    Text(subtitle(for: song))
-                        .font(.caption)
+                    MarqueeText(text: subtitle(for: song), font: .caption)
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
                 }
             }
             Spacer(minLength: 4)

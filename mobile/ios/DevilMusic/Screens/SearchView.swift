@@ -10,6 +10,7 @@ struct SearchView: View {
     @State private var page: CatalogPage?
     @State private var failure: String?
     @State private var searching = false
+    @State private var recognizing = false
 
     var body: some View {
         NavigationStack(path: $router.searchPath) {
@@ -49,6 +50,17 @@ struct SearchView: View {
             .task(id: router.searchText) { await suggest(router.searchText) }
             .task(id: SearchKey(query: router.submittedQuery, filter: filter)) { await run() }
             .navigationDestination(for: Destination.self) { DestinationView(destination: $0) }
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    if #available(iOS 17.0, *) {
+                        Button { recognizing = true } label: { Image(systemName: "waveform.badge.magnifyingglass") }
+                            .accessibilityLabel(Text("What's Playing?"))
+                    }
+                }
+            }
+            .sheet(isPresented: $recognizing) {
+                if #available(iOS 17.0, *) { RecognizeView().environmentObject(router) }
+            }
         }
     }
 

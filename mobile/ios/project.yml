@@ -22,8 +22,19 @@ targets:
     deploymentTarget: "16.0"
     sources:
       - path: DevilMusic
+      - path: Shared
       - path: Generated/DevilMusicCore.swift
         group: Generated
+    dependencies:
+      # The widget and Live Activity, embedded in the app's PlugIns folder.
+      - target: DevilMusicWidget
+    entitlements:
+      # Applied by the sideloading tool when it signs (the CI build is unsigned; the IPA step signs ad hoc with
+      # this file so the tool can see it). The tools may rename the group: see Shared/NowPlayingShared.swift.
+      path: DevilMusic/DevilMusic.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.deviload.music.native
     info:
       # Written by XcodeGen from these properties (the file itself is not kept in git).
       path: DevilMusic/Info.plist
@@ -48,6 +59,13 @@ targets:
         # Syncing with desktop Devil Music: the camera reads its QR code, the library travels over the home Wi-Fi,
         # and the Camera app can open a code straight in the app (devilmusic://sync?...).
         NSCameraUsageDescription: Devil Music reads the sync code shown by Devil Music on your computer.
+        # "What's playing?" listens for a moment to name a song (ShazamKit, iOS 17).
+        NSMicrophoneUsageDescription: Devil Music listens for a moment to recognize the song playing around you.
+        # The song playing on the Lock Screen and in the Dynamic Island.
+        NSSupportsLiveActivities: true
+        # AltStore and SideStore rename App Groups per team and rewrite this list; the app reads the group from it.
+        ALTAppGroups:
+          - group.com.deviload.music.native
         NSLocalNetworkUsageDescription: Devil Music syncs your library with Devil Music on your computer over your home Wi-Fi.
         CFBundleURLTypes:
           - CFBundleURLName: com.deviload.music.native.sync
@@ -64,8 +82,9 @@ targets:
         TARGETED_DEVICE_FAMILY: "1"
         GENERATE_INFOPLIST_FILE: NO
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
-        # No app icon yet (the new icon is still being chosen).
-        ASSETCATALOG_COMPILER_APPICON_NAME: ""
+        # A placeholder from the Devil Music artwork (src/assets/devil-music-noir.png) until the new icon is chosen:
+        # replace Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png (1024x1024, no transparency) to change it.
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         SWIFT_EMIT_LOC_STRINGS: YES
         ENABLE_BITCODE: NO
         DEAD_CODE_STRIPPING: YES
@@ -84,6 +103,40 @@ targets:
           - CoreFoundation
           - -framework
           - SystemConfiguration
+  DevilMusicWidget:
+    type: app-extension
+    platform: iOS
+    # Live Activities need iOS 16.1; on 16.0 the app runs without its widget.
+    deploymentTarget: "16.1"
+    sources:
+      - path: DevilMusicWidget
+      - path: Shared
+    entitlements:
+      path: DevilMusicWidget/DevilMusicWidget.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.deviload.music.native
+    info:
+      path: DevilMusicWidget/Info.plist
+      properties:
+        CFBundleDisplayName: Devil Music
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDevelopmentRegion: en
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+        ALTAppGroups:
+          - group.com.deviload.music.native
+    settings:
+      base:
+        PRODUCT_NAME: DevilMusicWidget
+        PRODUCT_BUNDLE_IDENTIFIER: com.deviload.music.native.widget
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: NO
+        SKIP_INSTALL: YES
+        SWIFT_EMIT_LOC_STRINGS: YES
+        ENABLE_BITCODE: NO
+        IPHONEOS_DEPLOYMENT_TARGET: "16.1"
 schemes:
   DevilMusic:
     build:

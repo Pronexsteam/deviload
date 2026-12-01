@@ -15,6 +15,8 @@ on:
       - "src-tauri/src/music.rs"
       - "src-tauri/src/music_audio.rs"
       - "src-tauri/src/music_lyrics.rs"
+      - "src-tauri/src/music_word_lyrics.rs"
+      - "src-tauri/src/music_beats.rs"
       - "src-tauri/src/music_engine_diagnostics.rs"
       - "src-tauri/src/music_engine_protection.rs"
       - "mobile/src-tauri/src/music_engine.rs"
@@ -106,14 +108,88 @@ jobs:
           app=$(find "$RUNNER_TEMP/DevilMusic.xcarchive/Products/Applications" -maxdepth 1 -name '*.app' | head -n 1)
           test -n "$app"
           plutil -p "$app/Info.plist" | head -40
+          ls "$app/PlugIns" || echo "::warning::The widget extension is not in the app"
           mkdir -p "$RUNNER_TEMP/ipa/Payload"
           cp -R "$app" "$RUNNER_TEMP/ipa/Payload/"
+          staged="$RUNNER_TEMP/ipa/Payload/$(basename "$app")"
+          # An ad-hoc signature carries the App Group entitlement, so the sideloading tool sees it and grants the
+          # group when it signs with the listener's team (the extension first, then the app around it).
+          if [ -d "$staged/PlugIns/DevilMusicWidget.appex" ]; then
+            codesign --force --sign - --entitlements mobile/ios/DevilMusicWidget/DevilMusicWidget.entitlements "$staged/PlugIns/DevilMusicWidget.appex"
+          fi
+          codesign --force --sign - --entitlements mobile/ios/DevilMusic/DevilMusic.entitlements "$staged"
+          codesign -d --entitlements - "$staged" || true
           (cd "$RUNNER_TEMP/ipa" && zip -qry "$GITHUB_WORKSPACE/Devil-Music-native-unsigned.ipa" Payload)
           ls -l Devil-Music-native-unsigned.ipa
+          plutil -extract CFBundleShortVersionString raw "$app/Info.plist" > "$RUNNER_TEMP/app-version"
+          plutil -extract CFBundleVersion raw "$app/Info.plist" > "$RUNNER_TEMP/app-build"
       - uses: actions/upload-artifact@v4
         with:
           name: Devil-Music-native-unsigned-ipa
           path: Devil-Music-native-unsigned.ipa
+          if-no-files-found: error
+      # An AltStore / SideStore source for this build. Its download link names the GitHub release asset the IPA
+      # will be when the owner publishes a release with the tag below; nothing is released or tagged here.
+      - name: Write the AltStore source
+        env:
+          REPOSITORY: ${{ github.repository }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import datetime, json, os
+          temp = os.environ["RUNNER_TEMP"]
+          version = open(f"{temp}/app-version").read().strip()
+          build = open(f"{temp}/app-build").read().strip()
+          repo = os.environ["REPOSITORY"]
+          tag = f"devil-music-ios-v{version}"
+          ipa = "Devil-Music-native-unsigned.ipa"
+          size = os.path.getsize(ipa)
+          raw = f"https://raw.githubusercontent.com/{repo}/{os.environ['COMMIT']}/mobile/ios/DevilMusic/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png"
+          source = {
+              "name": "Devil Music",
+              "identifier": "com.deviload.music.native.source",
+              "subtitle": "Devil Music for iPhone",
+              "website": f"https://github.com/{repo}",
+              "iconURL": raw,
+              "tintColor": "#FF2D55",
+              "apps": [{
+                  "name": "Devil Music",
+                  "bundleIdentifier": "com.deviload.music.native",
+                  "developerName": "Deviload",
+                  "subtitle": "A YouTube Music player",
+                  "localizedDescription": "Devil Music plays YouTube Music with lyrics, music videos, downloads for offline listening, an equalizer, crossfade and DJ mix, and syncs its library with Devil Music on the computer.",
+                  "iconURL": raw,
+                  "tintColor": "#FF2D55",
+                  "category": "entertainment",
+                  "versions": [{
+                      "version": version,
+                      "buildVersion": build,
+                      "date": datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat(),
+                      "size": size,
+                      "downloadURL": f"https://github.com/{repo}/releases/download/{tag}/{ipa}",
+                      "minOSVersion": "16.0",
+                      "localizedDescription": f"Build {build} from {os.environ['COMMIT'][:7]}.",
+                  }],
+                  "appPermissions": {
+                      "entitlements": ["com.apple.security.application-groups"],
+                      "privacy": {
+                          "NSCameraUsageDescription": "Devil Music reads the sync code shown by Devil Music on your computer.",
+                          "NSLocalNetworkUsageDescription": "Devil Music syncs your library with Devil Music on your computer over your home Wi-Fi.",
+                          "NSMicrophoneUsageDescription": "Devil Music listens for a moment to recognize the song playing around you.",
+                      },
+                  },
+              }],
+              "news": [],
+          }
+          with open("altstore-source.json", "w", encoding="utf-8") as out:
+              json.dump(source, out, indent=2, ensure_ascii=False)
+          print(f"Source for {version} ({build}), {size} bytes, release tag {tag}")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: altstore-source
+          path: altstore-source.json
           if-no-files-found: error
 
   simulator:
@@ -222,6 +298,9 @@ jobs:
           shoot liked liked-ru light -AppleLanguages "(ru)" -AppleLocale ru_RU
           shoot player player-ru dark -AppleLanguages "(ru)" -AppleLocale ru_RU
           shoot settings settings light
+          shoot sound sound dark
+          shoot stats stats light
+          shoot lyrics lyrics-ru dark -AppleLanguages "(ru)" -AppleLocale ru_RU
           shoot signin signin light
           xcrun simctl terminate "$SIM" "$BUNDLE_ID" >/dev/null 2>&1 || true
           # What the app noted (a start failure, if any) and its log, for debugging. No cookies are written there.

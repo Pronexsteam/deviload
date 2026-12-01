@@ -71,18 +71,32 @@ enum Core {
 
     static func stopWaiting() { cancelStream() }
 
+    /// Gets the next song ready ahead (crossfade, DJ mix), at the core's background pace.
+    static func preload(_ id: String) async throws { try await preloadStream(id: id) }
+
     /// The song's music video id (paired by YouTube Music, else found once by a video search), nil when none.
     static func clipID(for item: MediaItem) async throws -> String? {
         try await clipForSong(item: item, language: language)
     }
 
-    /// The music video's picture through the local relay (720 lines at most: sharp on a phone, light on its battery).
+    /// The music video: its HLS playlist, else an MP4 through the local relay (720 lines at most: sharp on a
+    /// phone, light on its battery).
     static func clip(_ videoID: String) async throws -> ClipStream {
         try await clipStream(videoId: videoID, maxHeight: 720)
     }
 
+    /// The MP4 of a music video whose HLS playlist would not play (no new request to YouTube), nil when none.
+    static func clipFile(_ videoID: String) throws -> ClipStream? {
+        try clipFallback(videoId: videoID)
+    }
+
     static func words(title: String, artist: String, duration: Double) async throws -> Lyrics? {
         try await lyrics(title: title, artist: artist, durationSeconds: duration)
+    }
+
+    /// Word-by-word timing for lyrics timed by line only (Better Lyrics, then Unison), nil when neither has it.
+    static func wordLines(title: String, artist: String, duration: Double, videoID: String?, lyrics found: Lyrics) async throws -> [LyricLine]? {
+        try await wordLyrics(title: title, artist: artist, durationSeconds: duration, videoId: videoID, plain: found.plain, lines: found.lines)
     }
 
     /// A cover address at about `points` × the screen scale pixels.

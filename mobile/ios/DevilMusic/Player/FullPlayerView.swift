@@ -10,61 +10,139 @@ struct FullPlayerView: View {
     @EnvironmentObject private var router: Router
     /// The full player is a sheet, so its song menu opens the playlist picker from here.
     @State private var addToPlaylist: SongBatch?
+    /// A lyric line the listener long-pressed, for its card.
+    @State private var sharedLine: SharedLine?
+    @State private var showLooks = false
+    @ObservedObject private var looks = LookStore.shared
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         GeometryReader { geometry in
-            let side = max(120, min(geometry.size.width - 56, geometry.size.height * 0.44))
+            let full = max(120, min(geometry.size.width - 56, geometry.size.height * 0.44))
+            let side = looks.current.layout == .compact ? full * 0.62 : full
             VStack(spacing: 0) {
-                // The grabber: drag it down or tap it to close.
-                Capsule()
-                    .fill(.white.opacity(0.4))
-                    .frame(width: 38, height: 5)
-                    .padding(.vertical, 10)
-                    .frame(maxWidth: .infinity)
-                    .contentShape(Rectangle())
-                    .onTapGesture { player.showFullPlayer = false }
-                    .gesture(DragGesture(minimumDistance: 8).onEnded { drag in
-                        if drag.translation.height > 50 { player.showFullPlayer = false }
-                    })
-                    .accessibilityLabel(Text("Close"))
-                    .accessibilityAddTraits(.isButton)
                 if player.showLyrics {
-                    LyricsPanel(clock: player.clock)
+                    // Full-screen lyrics: the header, the lines, a grabber back to the player.
+                    LyricsHeader()
+                    LyricsPanel(clock: player.clock) { line in sharedLine = SharedLine(line: line) }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    lyricsGrabber
                 } else {
+                    topBar
                     Spacer(minLength: 12)
                     ClipArea(clip: player.clip, side: side) { cover(side: side) }
                     Spacer(minLength: 12)
+                    titleRow
+                    if looks.current.layout == .compact {
+                        LyricPreview(clock: player.clock).padding(.top, 14)
+                    } else {
+                        LyricChip(clock: player.clock).padding(.top, 12)
+                    }
+                    PlayerProgress(clock: player.clock).padding(.top, 8)
+                    controls.padding(.top, 14)
+                    bottomRow.padding(.top, 22)
                 }
-                titleRow.padding(.top, player.showLyrics ? 8 : 0)
-                PlayerProgress(clock: player.clock).padding(.top, 18)
-                controls.padding(.top, 14)
-                bottomRow.padding(.top, 22)
             }
             .padding(.horizontal, 28)
             .padding(.bottom, 8)
         }
         .foregroundStyle(.white)
-        .background(AmbientBackground(palette: player.palette, dim: 0.22))
+        .lookFont(looks.current)
+        .background(LookBackground(look: looks.current, canvas: player.canvas, palette: player.palette, artwork: player.artwork, dim: player.showLyrics ? 0.38 : 0.22))
+        .onChange(of: looks.current) { look in player.canvas.update(for: player.current, look: look) }
         .environment(\.colorScheme, .dark)
         .presentationDragIndicator(.hidden)
         .environment(\.pickPlaylist, { addToPlaylist = SongBatch(items: $0) })
-        .sheet(isPresented: $player.showQueue) {
-            QueueView()
-                .environmentObject(player)
-                .environmentObject(library)
-                .environmentObject(downloads)
-                .environmentObject(router)
-        }
-        .sheet(item: $addToPlaylist) { batch in
-            AddToPlaylistSheet(items: batch.items)
-                .environmentObject(library)
+        .background {
+            // Separate hosts, so two kinds of sheet never compete for the same view.
+            Color.clear.sheet(isPresented: $player.showQueue) {
+                QueueView()
+                    .environmentObject(player)
+                    .environmentObject(library)
+                    .environmentObject(downloads)
+                    .environmentObject(router)
+            }
+            Color.clear.sheet(item: $addToPlaylist) { batch in
+                AddToPlaylistSheet(items: batch.items)
+                    .environmentObject(library)
+            }
+            Color.clear.sheet(isPresented: $player.showSound) {
+                SoundSheet().environmentObject(player)
+            }
+            Color.clear.sheet(isPresented: $showLooks) { LooksSheet() }
+            Color.clear.sheet(item: $sharedLine) { shared in
+                if let song = player.current {
+                    LyricCardSheet(line: shared.line, song: song, artwork: player.artwork, palette: player.palette)
+                }
+            }
         }
         // The video stops while nobody can see it; the audio goes on.
-        .onAppear { player.clip.setVisible(scenePhase == .active) }
-        .onDisappear { player.clip.setVisible(false) }
-        .onChange(of: scenePhase) { phase in player.clip.setVisible(phase == .active) }
+        .onAppear {
+            player.clip.setVisible(scenePhase == .active)
+            player.canvas.setVisible(scenePhase == .active)
+        }
+        .onDisappear {
+            player.clip.setVisible(false)
+            player.canvas.setVisible(false)
+        }
+        .onChange(of: scenePhase) { phase in
+            player.clip.setVisible(phase == .active)
+            player.canvas.setVisible(phase == .active)
+        }
+    }
+
+    /// As YouTube Music: close at the left, the Song | Video switch in the middle, the song menu at the right.
+    /// Dragging the bar down closes the player too.
+    private var topBar: some View {
+        ZStack {
+            PlayerModeSwitch(clip: player.clip)
+            HStack {
+                Button { player.showFullPlayer = false } label: {
+                    Image(systemName: "chevron.down")
+                        .font(.title3.weight(.semibold))
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text("Close"))
+                Spacer()
+                if let song = player.current {
+                    Menu {
+                        Button { showLooks = true } label: { Label("Looks", systemImage: "paintpalette") }
+                        Divider()
+                        SongMenu(item: song)
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .font(.title3.weight(.bold))
+                            .rotationEffect(.degrees(90))
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel(Text("More"))
+                }
+            }
+        }
+        .padding(.top, 8)
+        .padding(.horizontal, -8)
+        .contentShape(Rectangle())
+        .gesture(DragGesture(minimumDistance: 8).onEnded { drag in
+            if drag.translation.height > 50 { player.showFullPlayer = false }
+        })
+    }
+
+    /// Back from the lyrics to the player.
+    private var lyricsGrabber: some View {
+        Capsule()
+            .fill(.white.opacity(0.45))
+            .frame(width: 40, height: 5)
+            .frame(maxWidth: .infinity, minHeight: 34)
+            .contentShape(Rectangle())
+            .onTapGesture { withAnimation(.easeInOut(duration: 0.35)) { player.showLyrics = false } }
+            .gesture(DragGesture(minimumDistance: 8).onEnded { drag in
+                if abs(drag.translation.height) > 30 { withAnimation(.easeInOut(duration: 0.35)) { player.showLyrics = false } }
+            })
+            .accessibilityLabel(Text("Back to the Player"))
+            .accessibilityAddTraits(.isButton)
     }
 
     private func cover(side: CGFloat) -> some View {
@@ -89,17 +167,10 @@ struct FullPlayerView: View {
 
     private var titleRow: some View {
         HStack(alignment: .center, spacing: 12) {
-            if player.showLyrics {
-                ArtworkView(url: player.current?.artworkUrl ?? "", size: 48, cornerRadius: 6)
-            }
             VStack(alignment: .leading, spacing: 3) {
-                Text(player.current?.title ?? "")
-                    .font(.title3.weight(.bold))
-                    .lineLimit(1)
-                Text(player.current?.artistLine ?? "")
-                    .font(.title3)
+                MarqueeText(text: player.current?.title ?? "", font: .title3.weight(.bold))
+                MarqueeText(text: player.current?.artistLine ?? "", font: .title3)
                     .foregroundStyle(.white.opacity(0.7))
-                    .lineLimit(1)
                 if player.playingOffline {
                     Label("Playing from this iPhone", systemImage: "arrow.down.circle.fill")
                         .font(.caption)
@@ -129,15 +200,6 @@ struct FullPlayerView: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel(library.isLiked(song) ? Text("Remove from Liked") : Text("Like"))
                 }
-                Menu {
-                    SongMenu(item: song)
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.body.weight(.bold))
-                        .frame(width: 32, height: 32)
-                        .background(Color.white.opacity(0.15), in: Circle())
-                }
-                .accessibilityLabel(Text("More"))
             }
         }
     }
@@ -145,11 +207,11 @@ struct FullPlayerView: View {
     private var controls: some View {
         HStack {
             Button { player.toggleShuffle() } label: {
-                Image(systemName: "shuffle")
+                Image(systemName: player.shuffleMode == .smart ? "sparkles" : "shuffle")
                     .font(.body.weight(.semibold))
                     .foregroundStyle(player.shuffle ? Color.white : Color.white.opacity(0.55))
             }
-            .accessibilityLabel(Text("Shuffle"))
+            .accessibilityLabel(player.shuffleMode == .smart ? Text("Smart Shuffle") : Text("Shuffle"))
             Spacer()
             Button { Haptics.tap(); player.previous() } label: {
                 Image(systemName: "backward.fill").font(.system(size: 30))
@@ -203,10 +265,15 @@ struct FullPlayerView: View {
             }
             .accessibilityLabel(Text("Lyrics"))
             Spacer()
-            ClipButton(clip: player.clip)
-            Spacer()
             RouteButton()
                 .frame(width: 44, height: 44)
+            Spacer()
+            Button { player.showSound = true } label: {
+                Image(systemName: player.sleep != .off ? "moon.zzz.fill" : "slider.horizontal.3")
+                    .font(.title3)
+                    .frame(width: 44, height: 44)
+            }
+            .accessibilityLabel(Text("Sound"))
             Spacer()
             if let song = player.current, song.isStreamable {
                 DownloadButton(items: [song], size: 20)
@@ -233,20 +300,25 @@ private struct ClipArea<Cover: View>: View {
     var body: some View {
         if clip.isOn {
             ZStack {
+                // The layer is attached as soon as there is an item, and shows once its first picture is ready.
+                if clip.state != .playing || !clip.ready {
+                    cover().opacity(0.55)
+                    status
+                }
                 if clip.state == .playing {
                     VideoLayerView(player: clip.video)
                         .frame(width: side, height: side)
                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                         .shadow(color: .black.opacity(0.35), radius: 24, y: 12)
+                        .opacity(clip.ready ? 1 : 0)
                         .onTapGesture { clip.fullScreen = true }
-                        .transition(.opacity)
-                } else {
-                    cover().opacity(0.55)
-                    status
+                        .accessibilityLabel(Text("Video"))
+                        .accessibilityAddTraits(.isButton)
                 }
             }
             .frame(maxWidth: .infinity)
             .animation(.easeInOut(duration: 0.3), value: clip.state)
+            .animation(.easeInOut(duration: 0.35), value: clip.ready)
             .fullScreenCover(isPresented: $clip.fullScreen) { ClipFullScreen(clip: clip) }
         } else {
             cover()
@@ -256,7 +328,7 @@ private struct ClipArea<Cover: View>: View {
     @ViewBuilder
     private var status: some View {
         switch clip.state {
-        case .finding, .loading:
+        case .finding, .loading, .playing:
             ProgressView().tint(.white).scaleEffect(1.3)
         case .none:
             Label("No video for this song", systemImage: "film")
@@ -276,22 +348,64 @@ private struct ClipArea<Cover: View>: View {
     }
 }
 
-/// Turns the music video on and off.
-private struct ClipButton: View {
+/// The Song | Video switch of the top bar, as YouTube Music's: two icons in a glass capsule, a lighter pill behind
+/// the chosen one sliding between them. Without a video the Video icon is dimmed, and a tap on it says why.
+private struct PlayerModeSwitch: View {
     @ObservedObject var clip: ClipPlayer
     @EnvironmentObject private var player: PlayerModel
+    @Namespace private var pill
 
     var body: some View {
-        Button {
-            Haptics.tap()
-            withAnimation(.easeInOut(duration: 0.3)) { clip.toggle(for: player) }
-        } label: {
-            Image(systemName: clip.isOn ? "film.fill" : "film")
-                .font(.title3)
-                .frame(width: 44, height: 44)
+        HStack(spacing: 2) {
+            segment(.song, symbol: "headphones", label: "Song", dimmed: false)
+            segment(.video, symbol: "play.rectangle.fill", label: "Video", dimmed: !videoPossible)
         }
-        .disabled(player.current?.isStreamable != true)
-        .accessibilityLabel(Text("Video"))
+        .padding(3)
+        .capsuleGlass()
+        .animation(.spring(response: 0.32, dampingFraction: 0.78), value: clip.mode)
+        .overlay(alignment: .top) {
+            if let hint = clip.hint {
+                Text(hint)
+                    .font(.caption.weight(.semibold))
+                    .lineLimit(1)
+                    .fixedSize()
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .capsuleGlass()
+                    .offset(y: 46)
+                    .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .top)))
+                    .allowsHitTesting(false)
+            }
+        }
+    }
+
+    private var videoPossible: Bool {
+        player.current?.isStreamable == true && clip.availability != .none
+    }
+
+    private func segment(_ mode: ClipPlayer.Mode, symbol: String, label: LocalizedStringKey, dimmed: Bool) -> some View {
+        let selected = clip.mode == mode
+        return Button {
+            Haptics.tap()
+            clip.select(mode, for: player)
+        } label: {
+            Image(systemName: symbol)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Color.white.opacity(selected ? 1 : (dimmed ? 0.28 : 0.6)))
+                .frame(width: 48, height: 32)
+                .background {
+                    if selected {
+                        Capsule()
+                            .fill(Color.white.opacity(0.24))
+                            .matchedGeometryEffect(id: "pill", in: pill)
+                    }
+                }
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(label))
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+        .accessibilityHint(dimmed ? Text("No video for this song") : Text(""))
     }
 }
 
@@ -364,73 +478,8 @@ extension View {
     }
 }
 
-/// Synced lyrics: the current line bright and centred, the others dim; tapping a line seeks to it.
-struct LyricsPanel: View {
-    @ObservedObject var clock: PlaybackClock
-    @EnvironmentObject private var player: PlayerModel
-
-    var body: some View {
-        Group {
-            switch player.lyrics {
-            case .idle, .loading:
-                ProgressView().tint(.white)
-            case .missing:
-                note("No lyrics for this song")
-            case .failed:
-                note("Lyrics are unavailable right now")
-            case .loaded(let lyrics):
-                if lyrics.instrumental {
-                    note("Instrumental")
-                } else if lyrics.lines.isEmpty {
-                    ScrollView(showsIndicators: false) {
-                        Text(lyrics.plain ?? "")
-                            .font(.title3.weight(.semibold))
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.vertical, 24)
-                    }
-                } else {
-                    synced(lyrics.lines)
-                }
-            }
-        }
-        .onAppear { player.loadLyrics() }
-    }
-
-    private func note(_ text: LocalizedStringKey) -> some View {
-        Text(text)
-            .font(.title3.weight(.semibold))
-            .foregroundStyle(.white.opacity(0.6))
-            .multilineTextAlignment(.center)
-    }
-
-    private func synced(_ lines: [LyricLine]) -> some View {
-        let active = lines.lastIndex { $0.start <= clock.elapsed + 0.3 }
-        return ScrollViewReader { proxy in
-            ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 22) {
-                    ForEach(Array(lines.enumerated()), id: \.offset) { position, line in
-                        Text(line.text.isEmpty ? "\u{266A}" : line.text)
-                            .font(.title2.weight(.bold))
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .opacity(position == active ? 1 : 0.38)
-                            .scaleEffect(position == active ? 1 : 0.97, anchor: .leading)
-                            .animation(.easeOut(duration: 0.25), value: active)
-                            .id(position)
-                            .onTapGesture { player.seek(to: line.start) }
-                    }
-                }
-                .padding(.vertical, 140)
-            }
-            .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.12),
-                                         .init(color: .black, location: 0.88), .init(color: .clear, location: 1)],
-                                 startPoint: .top, endPoint: .bottom))
-            .onChange(of: active) { position in
-                guard let position else { return }
-                withAnimation(.easeInOut(duration: 0.45)) { proxy.scrollTo(position, anchor: .center) }
-            }
-            .onAppear {
-                if let active { proxy.scrollTo(active, anchor: .center) }
-            }
-        }
-    }
+/// A lyric line chosen for a card (the sheet needs an identity).
+struct SharedLine: Identifiable {
+    let id = UUID()
+    let line: LyricLine
 }

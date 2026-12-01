@@ -26,6 +26,13 @@ mod music_audio;
 #[path = "../../../src-tauri/src/music_lyrics.rs"]
 #[allow(dead_code)]
 mod music_lyrics;
+#[path = "../../../src-tauri/src/music_word_lyrics.rs"]
+#[allow(dead_code)]
+mod music_word_lyrics;
+// The beat finder of DJ mix; the app decodes the audio itself (the desktop's ffmpeg step cannot run on iOS).
+#[path = "../../../src-tauri/src/music_beats.rs"]
+#[allow(dead_code)]
+mod music_beats;
 
 // Tauri phone build modules, unchanged: the engine stand-in (with the desktop's diagnostics ring and refusal
 // guard) and VISIONOS playback.
@@ -48,21 +55,29 @@ mod youtube_library;
 
 // The core's own: sign-in files from the app's web view, the library store, LRC lines, crate items for the above.
 mod accounts;
+mod canvas;
 mod clips;
 mod desktop_sync;
+mod dj;
 mod home;
 mod library;
 mod lrc;
 mod mp4;
 mod shims;
+mod sound;
+mod stats;
+mod ttml;
 
 pub use accounts::WebCookie;
 pub use desktop_sync::SyncSummary;
 pub use home::{HomePage, HomeShelf, HomeShelfKind};
+pub use dj::{BeatGrid, FadeLevels, MixPlan, SmartShuffle};
 pub use library::{ImportSummary, LibrarySnapshot, Playlist, SyncedList};
+pub use sound::EqualizerPreset;
+pub use stats::{ListeningStats, StatArtist, StatDay, StatSong, StatsPeriod};
 
 #[allow(unused_imports)]
-pub(crate) use shims::{binary, cinema, engine_update, stored_proxy, ytdlp_command_with, YOUTUBE_SIGNED_IN};
+pub(crate) use shims::{binary, cinema, command, engine_update, stored_proxy, ytdlp_command_with, YOUTUBE_SIGNED_IN};
 
 uniffi::setup_scaffolding!();
 
@@ -204,6 +219,16 @@ pub struct LyricLine {
     pub start: f64,
     pub end: Option<f64>,
     pub text: String,
+    /// The line's words with their own times, for karaoke; empty when only the line is timed. Each word holds the
+    /// spaces after it, so the words joined are the line.
+    pub words: Vec<LyricWord>,
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct LyricWord {
+    pub start: f64,
+    pub end: Option<f64>,
+    pub text: String,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -264,10 +289,17 @@ fn lyrics_from(value: &Value) -> Option<Lyrics> {
         start: line["at"].as_f64().filter(|at| at.is_finite() && *at >= 0.0)?,
         end: line["end"].as_f64().filter(|end| end.is_finite()),
         text: line["text"].as_str()?.to_owned(),
+        words: line["words"].as_array().map(|words| words.iter().filter_map(|word| Some(LyricWord {
+            start: word["at"].as_f64().filter(|at| at.is_finite() && *at >= 0.0)?,
+            end: word["end"].as_f64().filter(|end| end.is_finite()),
+            text: word["text"].as_str()?.to_owned(),
+        })).collect()).unwrap_or_default(),
     })).collect()).unwrap_or_default();
     if lines.is_empty() {
-        lines = value["synced"].as_str().map(lrc::parse).unwrap_or_default().into_iter().map(|line| LyricLine { start: line.start, end: None, text: line.text }).collect();
+        lines = value["synced"].as_str().map(lrc::parse).unwrap_or_default().into_iter().map(|line| LyricLine { start: line.start, end: None, text: line.text, words: Vec::new() }).collect();
     }
+    // Words out of order or outside their line fall back to line timing, as on the desktop.
+    lines = ttml::checked(lines);
     if instrumental { lines.clear(); }
     if lines.is_empty() && plain.is_none() && !instrumental { return None; }
     Some(Lyrics { lines, plain: if instrumental { None } else { plain }, instrumental })
@@ -404,23 +436,61 @@ pub async fn clip_for_song(item: MediaItem, language: String) -> Result<Option<S
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct ClipStream {
-    /// A local relay address (http://127.0.0.1:port/token) for AVPlayer: picture only, no sound.
-    pub url: String,
+    /// The HLS master playlist (a direct googlevideo address), which AVPlayer plays natively with correct timing.
+    /// Muxed with sound: the app mutes it. None when YouTube gave none.
+    pub hls_url: Option<String>,
+    /// The User-Agent to send with the HLS requests (the client the playlist was made for).
+    pub user_agent: String,
+    /// A local relay address (http://127.0.0.1:port/token) of an MP4 for when there is no HLS playlist: the
+    /// progressive MP4 with sound, else the picture-only one. None when an HLS playlist is given (ask
+    /// `clip_fallback` if it fails) or when there is neither.
+    pub url: Option<String>,
+    /// The size of the fallback MP4 (0 when unknown); the HLS playlist picks its own.
     pub width: u32,
     pub height: u32,
 }
 
-/// The music video's picture (H.264 MP4 without sound, at most `max_height` lines when it has that) through the
-/// local relay, under playback's rules: nothing during YouTube's cooldown, the foreground pace.
+/// The MP4 sources of the last music videos, for `clip_fallback` without another request to YouTube.
+static CLIP_FALLBACKS: std::sync::Mutex<Vec<(String, (url::Url, u64, u64, u64))>> = std::sync::Mutex::new(Vec::new());
+
+fn register_clip(found: (url::Url, u64, u64, u64)) -> Result<(String, u32, u32), String> {
+    let (url, size, width, height) = found;
+    let source = music_audio::Source::video(url, size, playback::VISIONOS_UA, "")?;
+    let address = music_audio::register_video(std::sync::Arc::new(source))?;
+    Ok((address, width as u32, height as u32))
+}
+
+/// The music video (see `ClipStream`) under playback's rules: nothing during YouTube's cooldown, the foreground
+/// pace. The picture-only MP4 is at most `max_height` lines when it has that.
 #[uniffi::export]
 pub async fn clip_stream(video_id: String, max_height: u32) -> Result<ClipStream, CoreError> {
     let dir = engine_dir()?;
     tauri::async_runtime::spawn_blocking(move || {
-        let (url, size, width, height) = playback::resolve_clip(&video_id, &dir, u64::from(max_height), &|| false)?;
-        let source = music_audio::Source::video(url, size, playback::VISIONOS_UA, "")?;
-        let address = music_audio::register_video(std::sync::Arc::new(source))?;
-        Ok(ClipStream { url: address, width: width as u32, height: height as u32 })
+        let sources = playback::resolve_clip(&video_id, &dir, u64::from(max_height), &|| false)?;
+        let fallback = sources.muxed.or(sources.adaptive);
+        let hls_url = sources.hls.map(|url| url.to_string());
+        if let Some(found) = fallback.clone() {
+            let mut kept = CLIP_FALLBACKS.lock().unwrap_or_else(|p| p.into_inner());
+            kept.retain(|(id, _)| id != &video_id);
+            kept.push((video_id.clone(), found));
+            if kept.len() > 4 { kept.remove(0); }
+        }
+        let (url, width, height) = match (&hls_url, fallback) {
+            (None, Some(found)) => { let (address, width, height) = register_clip(found)?; (Some(address), width, height) }
+            _ => (None, 0, 0),
+        };
+        Ok(ClipStream { hls_url, user_agent: playback::VISIONOS_UA.to_owned(), url, width, height })
     }).await.map_err(|_| CoreError::Failed { message: "Could not open the video".into() })?.map_err(CoreError::from_message)
+}
+
+/// The MP4 of a music video whose HLS playlist would not play, through the local relay, from the sources
+/// `clip_stream` found (no new request to YouTube). None when it had no MP4.
+#[uniffi::export]
+pub fn clip_fallback(video_id: String) -> Result<Option<ClipStream>, CoreError> {
+    let found = CLIP_FALLBACKS.lock().unwrap_or_else(|p| p.into_inner()).iter().find(|(id, _)| id == &video_id).map(|(_, found)| found.clone());
+    let Some(found) = found else { return Ok(None) };
+    let (address, width, height) = register_clip(found).map_err(CoreError::from_message)?;
+    Ok(Some(ClipStream { hls_url: None, user_agent: playback::VISIONOS_UA.to_owned(), url: Some(address), width, height }))
 }
 
 /// Stops serving a music video the app no longer shows.
@@ -450,6 +520,28 @@ pub async fn stream(id: String, refresh: bool) -> Result<StreamInfo, CoreError> 
     Ok(StreamInfo { url, loudness_db, duration_ms: playback::stream_duration_ms(&id) })
 }
 
+/// Gets the next song ready ahead of time (crossfade, DJ mix): resolved at the background pace and kept by the
+/// relay, so `stream` then answers at once without another request. Never during YouTube's cooldown; it never
+/// changes which song is playing.
+#[uniffi::export]
+pub async fn preload_stream(id: String) -> Result<(), CoreError> {
+    playback::mobile_music_stream(id, Some(false), Some(true), None, None, None, None, engine()?).await.map(|_| ()).map_err(CoreError::from_message)
+}
+
+/// "Best quality": AAC 256 (itag 141) instead of AAC 128 when YouTube offers it, which it does only for YouTube
+/// Music Premium sign-ins; the guest requests the app makes today get AAC 128 either way.
+#[uniffi::export]
+pub fn set_best_quality(on: bool) { playback::set_prefer_high(on); }
+
+/// The song's Canvas (a short looping video from the community Canvas collection, canvas.rs) as a local MP4
+/// file, or None.
+#[uniffi::export]
+pub async fn canvas_file(title: String, artist: String, album: Option<String>) -> Result<Option<String>, CoreError> {
+    let dir = engine_dir()?;
+    tauri::async_runtime::spawn_blocking(move || canvas::fetch(&dir, &title, &artist, album.as_deref().unwrap_or("")).map(|file| file.to_string_lossy().into_owned()))
+        .await.map_err(|_| CoreError::Failed { message: "Canvas is unavailable".into() })
+}
+
 /// Stops waiting for a song the listener has moved away from.
 #[uniffi::export]
 pub fn cancel_stream() { playback::mobile_music_cancel_stream(Some(false)); }
@@ -459,6 +551,25 @@ pub fn cancel_stream() { playback::mobile_music_cancel_stream(Some(false)); }
 pub async fn lyrics(title: String, artist: String, duration_seconds: f64) -> Result<Option<Lyrics>, CoreError> {
     let value = music_lyrics::music_lyrics(title, artist, duration_seconds, engine()?).await.map_err(CoreError::from_message)?;
     Ok(lyrics_from(&value))
+}
+
+/// Word-by-word timing for a song whose lyrics have lines only (desktop `src/music-lyrics.js`): Better Lyrics,
+/// then the Unison community lyrics of the song's own video, each taken only when it is word timing of the same
+/// length and holds the song's own words (`lines` and `plain` are the lyrics already shown). None when neither
+/// has it. One request to each at most; nothing is retried.
+#[uniffi::export]
+pub async fn word_lyrics(title: String, artist: String, duration_seconds: f64, video_id: Option<String>, plain: Option<String>, lines: Vec<LyricLine>) -> Result<Option<Vec<LyricLine>>, CoreError> {
+    let better = music_word_lyrics::music_word_lyrics(title.clone(), artist.clone(), None, duration_seconds, Some("better".into()), None, engine()?).await.map_err(failed)?;
+    let fits = |found: &[LyricLine]| ttml::richer_fit(found, plain.as_deref(), &lines);
+    if let Some(found) = better.as_ref().and_then(|value| value["ttml"].as_str()).map(|raw| ttml::parse_ttml(raw, duration_seconds, None)).filter(|found| fits(found)) {
+        return Ok(Some(found));
+    }
+    let Some(video) = video_id.filter(|id| id.len() == 11) else { return Ok(None) };
+    let unison = music_word_lyrics::music_word_lyrics(title, artist, None, duration_seconds, Some("unison".into()), Some(video), engine()?).await.map_err(failed)?;
+    Ok(unison.and_then(|value| {
+        let verified = value["duration"].as_f64();
+        value["ttml"].as_str().map(|raw| ttml::parse_ttml(raw, duration_seconds, verified))
+    }).filter(|found| fits(found)))
 }
 
 /// A cover address at about `size` pixels (as the desktop's `artworkCandidates`): YouTube video stills switch to
@@ -555,8 +666,115 @@ pub fn set_saved(item: MediaItem, saved: bool) -> Result<LibrarySnapshot, CoreEr
 /// score and last play feed Listen again, You haven't listened in a while and the favourite artists).
 #[uniffi::export]
 pub fn note_listened(item: MediaItem, seconds: f64, duration_seconds: f64, skipped: bool) -> Result<(), CoreError> {
+    let dir = engine_dir()?;
+    stats::note(&dir, &item, seconds, unix_now());
     library::note_listened(&item, seconds, duration_seconds, skipped).map_err(failed)
 }
+
+fn unix_now() -> i64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0) }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Statistics and Wrapped (stats.rs)
+
+/// Minutes, plays, top songs and artists and the listening per day (per month for a year) of the current week
+/// (the last seven days), month or year, or `back` periods before it, in local time (`utc_offset_minutes`).
+#[uniffi::export]
+pub fn listening_stats(period: StatsPeriod, back: u32, utc_offset_minutes: i32) -> Result<ListeningStats, CoreError> {
+    Ok(stats::summary(&engine_dir()?, period, back, utc_offset_minutes, unix_now()))
+}
+
+/// Forgets the listening statistics.
+#[uniffi::export]
+pub fn clear_listening_stats() -> Result<(), CoreError> { stats::clear(&engine_dir()?); Ok(()) }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Smart shuffle and DJ mix (dj.rs, desktop music_beats.rs)
+
+/// The beat of a stretch of a song from its samples (mono, 11025 per second, decoded by the app) starting `from`
+/// seconds into the song. A clear beat's tempo is kept for smart shuffle under `song_id`.
+#[uniffi::export]
+pub fn beat_grid(samples: Vec<f32>, from: f64, song_id: Option<String>) -> Option<BeatGrid> {
+    let found = music_beats::beat_grid(&samples, from)?;
+    let grid = BeatGrid { bpm: found.bpm, first: found.first, confidence: found.confidence };
+    if let (Some(id), Ok(dir)) = (song_id, engine_dir()) { dj::learn(&dir, &id, &grid); }
+    Some(grid)
+}
+
+/// The samples per second `beat_grid` expects, and how much of each song DJ mix analyses (the end of the one
+/// playing, the start of the next), in seconds.
+#[derive(Debug, Clone, Copy, PartialEq, uniffi::Record)]
+pub struct DjAnalysis { pub sample_rate: f64, pub tail: f64, pub head: f64 }
+
+#[uniffi::export]
+pub fn dj_analysis() -> DjAnalysis { DjAnalysis { sample_rate: 11025.0, tail: dj::TAIL, head: dj::HEAD } }
+
+/// A DJ transition from the end of the current song (`out_grid`, its length `duration`) into the start of the
+/// next (`in_grid`), or None for an ordinary crossfade.
+#[uniffi::export]
+pub fn dj_mix_plan(out_grid: BeatGrid, in_grid: BeatGrid, duration: f64) -> Option<MixPlan> { dj::mix_plan(&out_grid, &in_grid, duration) }
+
+/// The two volumes at `progress` (0 to 1) through a DJ transition.
+#[uniffi::export]
+pub fn dj_fade(progress: f64) -> FadeLevels { dj::dj_fade(progress) }
+
+/// How far the next song's beats are from the current one's, in its own seconds (positive: ahead).
+#[uniffi::export]
+pub fn dj_beat_offset(out_time: f64, out_grid: BeatGrid, out_period: f64, in_time: f64, in_grid: BeatGrid, in_period: f64) -> f64 {
+    dj::beat_offset(out_time, &out_grid, out_period, in_time, &in_grid, in_period)
+}
+
+/// Smart shuffle's order of `items`: songs heard lately or often skipped come up later, and with `dj` each next
+/// song is drawn toward the tempo of the one before (starting from `current_bpm`).
+#[uniffi::export]
+pub fn smart_shuffle_order(items: Vec<MediaItem>, dj: bool, current_bpm: Option<f64>) -> Vec<MediaItem> {
+    let Ok(dir) = engine_dir() else { return items };
+    let heard: std::collections::HashMap<String, (f64, f64)> = library::listening().heard.into_iter().map(|heard| (heard.item.id.clone(), (heard.last_played_ms, heard.score))).collect();
+    let now_ms = unix_now() as f64 * 1000.0;
+    dj::smart_order(&dir, items, dj, current_bpm, &|id| heard.get(id).copied(), now_ms)
+}
+
+/// A known tempo of a song (learned by DJ mix), for drawing the next song toward it.
+#[uniffi::export]
+pub fn song_tempo(id: String) -> Option<f64> { engine_dir().ok().and_then(|dir| dj::tempo_of(&dir, &id)) }
+
+/// The default share of recommendations smart shuffle works in (a quarter), and its most (a half).
+#[uniffi::export]
+pub fn smart_share_limits() -> Vec<f64> { vec![dj::SHARE, 0.5] }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Sound (sound.rs)
+
+/// The equalizer's six band frequencies in Hz.
+#[uniffi::export]
+pub fn equalizer_frequencies() -> Vec<f64> { sound::FREQUENCIES.to_vec() }
+
+#[uniffi::export]
+pub fn equalizer_presets() -> Vec<EqualizerPreset> {
+    sound::PRESETS.iter().map(|(key, bands)| EqualizerPreset { key: (*key).to_owned(), bands: bands.to_vec() }).collect()
+}
+
+/// The audio tap's filters for these gains at `sample_rate`: five coefficients per band (b0, b1, b2, a1, a2),
+/// then the headroom gain. Empty for flat bands (the tap passes the sound through).
+#[uniffi::export]
+pub fn equalizer_coefficients(bands: Vec<f64>, sample_rate: f64) -> Vec<f64> { sound::coefficients(&bands, sample_rate) }
+
+/// Crossfade lengths in seconds (0 is off), speeds, and sleep timer minutes, as on the desktop.
+#[uniffi::export]
+pub fn crossfade_choices() -> Vec<u32> { sound::CROSSFADES.to_vec() }
+
+#[uniffi::export]
+pub fn speed_choices() -> Vec<f64> { sound::SPEEDS.to_vec() }
+
+#[uniffi::export]
+pub fn sleep_choices() -> Vec<u32> { sound::SLEEP_MINUTES.to_vec() }
+
+/// The volume factor in the last half minute of a timed sleep (`remaining_ms` before it ends).
+#[uniffi::export]
+pub fn sleep_dim(remaining_ms: f64) -> f64 { sound::sleep_dim(remaining_ms) }
+
+/// The next speed up (or down) the list.
+#[uniffi::export]
+pub fn step_speed(rate: f64, up: bool) -> f64 { sound::step_speed(rate, up) }
 
 /// The home at once, with no request: the library's shelves and the catalog shelves kept from the last refresh.
 #[uniffi::export]
@@ -596,6 +814,22 @@ pub fn add_to_playlist(id: String, items: Vec<MediaItem>) -> Result<LibrarySnaps
 
 #[uniffi::export]
 pub fn remove_from_playlist(id: String, song_id: String) -> Result<LibrarySnapshot, CoreError> { library::remove_from_playlist(&id, &song_id).map_err(failed) }
+
+/// Pins a playlist to the top of the library and the home, or unpins it.
+#[uniffi::export]
+pub fn set_playlist_pinned(id: String, pinned: bool) -> Result<LibrarySnapshot, CoreError> { library::set_playlist_pinned(&id, pinned).map_err(failed) }
+
+/// Files a playlist in a folder; None or an empty name takes it out of any folder.
+#[uniffi::export]
+pub fn set_playlist_folder(id: String, folder: Option<String>) -> Result<LibrarySnapshot, CoreError> { library::set_playlist_folder(&id, folder.as_deref()).map_err(failed) }
+
+/// Renames a folder (an empty name dissolves it; its playlists stay).
+#[uniffi::export]
+pub fn rename_playlist_folder(old: String, new: String) -> Result<LibrarySnapshot, CoreError> { library::rename_folder(&old, &new).map_err(failed) }
+
+/// The playlists in this order (ids not named keep their order at the end).
+#[uniffi::export]
+pub fn reorder_playlists(ids: Vec<String>) -> Result<LibrarySnapshot, CoreError> { library::reorder_playlists(&ids).map_err(failed) }
 
 /// The playlist's songs in this order (ids not named keep their order at the end).
 #[uniffi::export]
@@ -871,8 +1105,9 @@ mod tests {
 
     #[test]
     fn lyrics_prefer_word_timed_lines_then_lrc() {
-        let timed = lyrics_from(&json!({"plain": "A\nB", "synced": "[00:01.00]A", "instrumental": false, "lines": [{"text": "Hello", "at": 1.5, "end": 2.0, "words": []}]})).unwrap();
-        assert_eq!(timed.lines, vec![LyricLine { start: 1.5, end: Some(2.0), text: "Hello".into() }]);
+        let timed = lyrics_from(&json!({"plain": "A\nB", "synced": "[00:01.00]A", "instrumental": false, "lines": [{"text": "Hello you", "at": 1.5, "end": 2.0, "words": [{"text": "Hello ", "at": 1.5, "end": 1.7}, {"text": "you", "at": 1.7, "end": 2.0}]}]})).unwrap();
+        assert_eq!(timed.lines, vec![LyricLine { start: 1.5, end: Some(2.0), text: "Hello you".into(), words: vec![
+            LyricWord { start: 1.5, end: Some(1.7), text: "Hello ".into() }, LyricWord { start: 1.7, end: Some(2.0), text: "you".into() }] }]);
         let lrc = lyrics_from(&json!({"plain": "A", "synced": "[00:02.00]B\n[00:01.00]A", "instrumental": false, "lines": []})).unwrap();
         assert_eq!(lrc.lines.iter().map(|line| line.text.as_str()).collect::<Vec<_>>(), ["A", "B"]);
         let plain = lyrics_from(&json!({"plain": "Only text", "synced": null, "instrumental": null, "lines": []})).unwrap();

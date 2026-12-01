@@ -265,6 +265,10 @@ pub struct Playlist {
     pub name: String,
     pub description: Option<String>,
     pub items: Vec<MediaItem>,
+    /// Pinned to the top of the library and the home (the desktop's `pinned`).
+    pub pinned: bool,
+    /// The folder it is filed in (the desktop's `folder`, free text), None outside any folder.
+    pub folder: Option<String>,
 }
 
 /// A list read from the listener's YouTube Music or Spotify account. Spotify songs have an id starting with
@@ -345,7 +349,11 @@ fn snapshot(store: &Store) -> LibrarySnapshot {
     let saved = &store.profile.saved;
     LibrarySnapshot {
         liked: saved.favorites.iter().map(item_of).collect(),
-        playlists: saved.playlists.iter().map(|list| Playlist { id: list.id.clone(), name: list.name.clone(), description: list.description.clone(), items: list.items.iter().map(item_of).collect() }).collect(),
+        playlists: saved.playlists.iter().map(|list| Playlist {
+            id: list.id.clone(), name: list.name.clone(), description: list.description.clone(), items: list.items.iter().map(item_of).collect(),
+            pinned: list.rest.get("pinned").and_then(Value::as_bool) == Some(true),
+            folder: list.rest.get("folder").and_then(Value::as_str).map(folder_name).filter(|name| !name.is_empty()),
+        }).collect(),
         collections: saved.collections.iter().map(item_of).collect(),
         recent: saved.recent.iter().map(item_of).collect(),
         synced: store.synced.lists.iter().map(|list| SyncedList { id: list.id.clone(), source: list.source.clone(), name: list.name.clone(), items: list.items.iter().map(synced_item).collect() }).collect(),
@@ -506,6 +514,59 @@ pub(crate) fn rename_playlist(id: &str, name: &str) -> Result<LibrarySnapshot, S
     let name = clean(name, 160);
     if name.is_empty() { return Err("Give the playlist a name.".into()); }
     change(|profile| { playlist(profile, id)?.name = name; Ok(()) })
+}
+
+/// Desktop `folderName`: spacing collapsed and trimmed, at most 48 characters, so spacing never splits a folder.
+pub(crate) fn folder_name(value: &str) -> String {
+    value.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(48).collect()
+}
+
+/// Pins a playlist to the top of the library and the home, or unpins it (desktop `pinned`, kept only when true).
+pub(crate) fn set_playlist_pinned(id: &str, pinned: bool) -> Result<LibrarySnapshot, String> {
+    change(|profile| {
+        let list = playlist(profile, id)?;
+        if pinned { list.rest.insert("pinned".into(), Value::Bool(true)); } else { list.rest.remove("pinned"); }
+        Ok(())
+    })
+}
+
+/// Files a playlist in a folder (None or an empty name takes it out of any folder).
+pub(crate) fn set_playlist_folder(id: &str, folder: Option<&str>) -> Result<LibrarySnapshot, String> {
+    let name = folder.map(folder_name).filter(|name| !name.is_empty());
+    change(|profile| {
+        let list = playlist(profile, id)?;
+        match name { Some(name) => { list.rest.insert("folder".into(), Value::String(name)); } None => { list.rest.remove("folder"); } }
+        Ok(())
+    })
+}
+
+/// Renames a folder (its playlists follow); an empty name dissolves it, its playlists stay outside any folder.
+/// Folders match without regard to case, as on the desktop.
+pub(crate) fn rename_folder(old: &str, new: &str) -> Result<LibrarySnapshot, String> {
+    let key = folder_name(old).to_lowercase();
+    let next = folder_name(new);
+    change(|profile| {
+        for list in &mut profile.saved.playlists {
+            let inside = list.rest.get("folder").and_then(Value::as_str).is_some_and(|name| folder_name(name).to_lowercase() == key);
+            if !inside { continue; }
+            if next.is_empty() { list.rest.remove("folder"); } else { list.rest.insert("folder".into(), Value::String(next.clone())); }
+        }
+        Ok(())
+    })
+}
+
+/// The playlists in this order (ids not named keep their order at the end): the order the library shows.
+pub(crate) fn reorder_playlists(ids: &[String]) -> Result<LibrarySnapshot, String> {
+    change(|profile| {
+        let mut rest = std::mem::take(&mut profile.saved.playlists);
+        let mut ordered = Vec::with_capacity(rest.len());
+        for id in ids {
+            if let Some(at) = rest.iter().position(|list| &list.id == id) { ordered.push(rest.remove(at)); }
+        }
+        ordered.extend(rest);
+        profile.saved.playlists = ordered;
+        Ok(())
+    })
 }
 
 pub(crate) fn delete_playlist(id: &str) -> Result<LibrarySnapshot, String> {
@@ -684,6 +745,35 @@ mod tests {
         assert_eq!(sanitize(exported).unwrap(), profile);
         assert!(sanitize(json!({"format": "other", "version": 3, "saved": {}, "taste": {}})).is_err());
         assert!(sanitize(json!({"format": "devil-music-profile", "version": 9, "saved": {}, "taste": {}})).is_err());
+    }
+
+    #[test]
+    fn pins_and_folders_use_the_desktop_fields() {
+        let _serial = tests_serial();
+        let dir = tempfile::tempdir().unwrap();
+        reset_for_tests(dir.path());
+        let song = item("abcdefghijk", ItemKind::Song, "Song");
+        let (first, _) = create_playlist("First", &[song.clone()]).unwrap();
+        let (second, _) = create_playlist("Second", &[]).unwrap();
+        let snapshot = set_playlist_pinned(&first, true).unwrap();
+        assert!(snapshot.playlists.iter().find(|list| list.id == first).unwrap().pinned);
+        let snapshot = set_playlist_folder(&second, Some("  Road   trips ")).unwrap();
+        assert_eq!(snapshot.playlists.iter().find(|list| list.id == second).unwrap().folder.as_deref(), Some("Road trips"));
+        set_playlist_folder(&first, Some("road trips")).unwrap();
+        let snapshot = rename_folder("ROAD TRIPS", "Travel").unwrap();
+        assert!(snapshot.playlists.iter().all(|list| list.folder.as_deref() == Some("Travel")));
+        let snapshot = reorder_playlists(&[first.clone()]).unwrap();
+        assert_eq!(snapshot.playlists[0].id, first);
+        let file: Value = serde_json::from_slice(&std::fs::read(dir.path().join(FILE)).unwrap()).unwrap();
+        let saved = file["saved"]["playlists"].as_array().unwrap();
+        assert_eq!(saved[0]["pinned"], true);
+        assert_eq!(saved[0]["folder"], "Travel");
+        let snapshot = set_playlist_pinned(&first, false).unwrap();
+        assert!(!snapshot.playlists[0].pinned);
+        let snapshot = rename_folder("travel", "").unwrap();
+        assert!(snapshot.playlists.iter().all(|list| list.folder.is_none()));
+        let file: Value = serde_json::from_slice(&std::fs::read(dir.path().join(FILE)).unwrap()).unwrap();
+        assert!(file["saved"]["playlists"][0].get("pinned").is_none() && file["saved"]["playlists"][0].get("folder").is_none());
     }
 
     #[test]

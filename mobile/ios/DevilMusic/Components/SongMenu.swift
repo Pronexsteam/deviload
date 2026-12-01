@@ -17,13 +17,15 @@ struct SongMenu: View {
             Button { player.playNext(item) } label: { Label("Play Next", systemImage: "text.insert") }
             Button { player.addToQueue(item) } label: { Label("Add to Queue", systemImage: "text.append") }
         }
-        if item.isStreamable {
+        if item.canFile {
             Divider()
-            Button { library.toggleLike(item) } label: {
-                if library.isLiked(item) {
-                    Label("Remove from Liked", systemImage: "heart.slash")
-                } else {
-                    Label("Like", systemImage: "heart")
+            if item.isStreamable {
+                Button { library.toggleLike(item) } label: {
+                    if library.isLiked(item) {
+                        Label("Remove from Liked", systemImage: "heart.slash")
+                    } else {
+                        Label("Like", systemImage: "heart")
+                    }
                 }
             }
             Button { pickPlaylist([item]) } label: { Label("Add to Playlist\u{2026}", systemImage: "text.badge.plus") }
@@ -32,7 +34,7 @@ struct SongMenu: View {
                     Label("Remove from Playlist", systemImage: "minus.circle")
                 }
             }
-            downloadButton
+            if item.isStreamable { downloadButton }
         }
         Divider()
         if let artist = item.artists.first {
@@ -144,7 +146,7 @@ struct DownloadButton: View {
     var size: CGFloat = 22
     @EnvironmentObject private var downloads: DownloadCenter
 
-    private var songs: [MediaItem] { items.filter(\.isStreamable) }
+    private var songs: [MediaItem] { items.filter(\.canFile) }
     private var savedCount: Int { songs.filter { downloads.isSaved($0.id) }.count }
     private var running: [DownloadCenter.Progress] { songs.compactMap { downloads.progress(of: $0.id) } }
 

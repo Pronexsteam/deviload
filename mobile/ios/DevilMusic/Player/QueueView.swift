@@ -23,8 +23,16 @@ struct QueueView: View {
                             .foregroundStyle(.secondary)
                     }
                     ForEach(Array(player.upNext.enumerated()), id: \.offset) { position, song in
-                        Button { player.jump(toUpNext: position) } label: { SongRow(item: song) }
-                            .buttonStyle(.plain)
+                        Button { player.jump(toUpNext: position) } label: {
+                            HStack {
+                                SongRow(item: song)
+                                if player.isRecommendation(song) {
+                                    Image(systemName: "sparkles").font(.caption).foregroundStyle(Color.devil)
+                                        .accessibilityLabel(Text("Recommended"))
+                                }
+                            }
+                        }
+                        .buttonStyle(.plain)
                     }
                     .onMove { player.moveUpNext(from: $0, to: $1) }
                     .onDelete { player.removeUpNext(at: $0) }
@@ -33,7 +41,7 @@ struct QueueView: View {
                         Text("Up Next")
                         Spacer()
                         Button { player.toggleShuffle() } label: {
-                            Image(systemName: "shuffle").foregroundStyle(player.shuffle ? Color.devil : Color.secondary)
+                            Image(systemName: player.shuffleMode == .smart ? "sparkles" : "shuffle").foregroundStyle(player.shuffle ? Color.devil : Color.secondary)
                         }
                         .accessibilityLabel(Text("Shuffle"))
                         Button { player.cycleRepeat() } label: {

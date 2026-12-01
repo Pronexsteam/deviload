@@ -98,13 +98,17 @@ struct HomeView: View {
             } else {
                 tile(.items(title: String(localized: "Your Mixes"), items: mixes), "Your Mixes", "sparkles", detail: count(mixes.count))
             }
+            // Pinned playlists join the tiles (desktop home tiles), at most four.
+            ForEach(library.snapshot.playlists.filter(\.pinned).prefix(4), id: \.id) { list in
+                tile(.playlist(id: list.id), LocalizedStringKey(stringLiteral: ""), "pin.fill", detail: count(list.items.count), verbatim: list.name)
+            }
         }
         .padding(.horizontal, 20)
     }
 
     private func count(_ value: Int) -> String? { value > 0 ? "\(value)" : nil }
 
-    private func tile(_ destination: Destination, _ title: LocalizedStringKey, _ symbol: String, detail: String?, busy: Bool = false) -> some View {
+    private func tile(_ destination: Destination, _ title: LocalizedStringKey, _ symbol: String, detail: String?, busy: Bool = false, verbatim: String? = nil) -> some View {
         NavigationLink(value: destination) {
             HStack(spacing: 10) {
                 Image(systemName: symbol)
@@ -112,7 +116,7 @@ struct HomeView: View {
                     .foregroundStyle(Color.devil)
                     .frame(width: 28)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(title)
+                    (verbatim.map { Text(verbatim: $0) } ?? Text(title))
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.primary)
                         .lineLimit(1)

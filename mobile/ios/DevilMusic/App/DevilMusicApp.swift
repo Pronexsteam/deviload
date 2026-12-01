@@ -27,7 +27,10 @@ struct DevilMusicApp: App {
                 .withStores(player: player, library: library, downloads: downloads, router: router)
                 .tint(Color.devil)
                 .onOpenURL { url in
-                    if url.scheme == "devilmusic", url.host == "sync" { router.syncLink = SyncLink(link: url.absoluteString) }
+                    guard url.scheme == "devilmusic" else { return }
+                    if url.host == "sync" { router.syncLink = SyncLink(link: url.absoluteString) }
+                    // The widget and the Live Activity open the player.
+                    if url.host == "player", player.current != nil { player.showFullPlayer = true }
                 }
         }
     }

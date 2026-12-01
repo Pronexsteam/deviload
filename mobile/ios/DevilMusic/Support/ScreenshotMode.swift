@@ -12,9 +12,12 @@ enum ScreenshotMode {
         return arguments[at + 1]
     }
 
-    /// home, homescroll, search, album, player, clip, lyrics, library, liked, queue, settings, download or signin.
+    /// home, homescroll, search, album, player, clip, lyrics, library, liked, queue, settings, download, signin,
+    /// sound or stats.
     static let scene: String? = value(after: "-screenshot")
     static let muted = arguments.contains("-mute")
+    /// A CI screenshot run: nothing is shared with the widget or the Live Activity.
+    static var isActive: Bool { scene != nil }
     static var query: String { value(after: "-query") ?? "Daft Punk" }
 
     static func ready(_ name: String) {
@@ -60,7 +63,7 @@ enum ScreenshotDriver {
             player.showFullPlayer = true
             await waitUntil { player.phase != .loading }
             player.clip.show(for: player)
-            await waitUntil { player.clip.state != .finding && player.clip.state != .loading }
+            await waitUntil { player.clip.ready || player.clip.state == .off || player.clip.state.isFailure }
             try? await Task.sleep(nanoseconds: 2_000_000_000)
             ScreenshotMode.ready("clip")
         case "player", "lyrics", "queue":
@@ -81,6 +84,23 @@ enum ScreenshotDriver {
             }
             try? await Task.sleep(nanoseconds: 1_500_000_000)
             ScreenshotMode.ready(scene)
+        case "sound":
+            let songs = await someSongs()
+            guard let first = songs.first else { ScreenshotMode.ready("sound"); return }
+            player.play(songs, startAt: first)
+            player.showFullPlayer = true
+            await waitUntil { player.phase != .loading && player.artwork != nil }
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            player.showSound = true
+            ScreenshotMode.readyLater("sound", after: 2)
+        case "stats":
+            // A few listenings spread over the week, so the page has numbers, a chart and top lists.
+            let songs = await someSongs()
+            for (position, song) in songs.prefix(6).enumerated() {
+                for _ in 0...(6 - position) { library.recordListening(song, seconds: 200, duration: 210, skipped: false) }
+            }
+            router.tab = .library
+            router.libraryPath.append(Destination.stats)
         case "library":
             let songs = await someSongs()
             seed(library, with: songs)

@@ -19,6 +19,8 @@ struct LibraryView: View {
                     row(.collections(.artist), "Artists", "music.mic", snapshot.collections.filter { $0.kind == .artist }.count)
                     row(.downloads, "Downloaded", "arrow.down.circle.fill", downloads.saved.count, active: !downloads.active.isEmpty)
                     row(.recent, "Recently Played", "clock.fill", snapshot.recent.count)
+                    row(.local, "On This iPhone", "internaldrive.fill", LocalLibrary.shared.songs.count)
+                    row(.stats, "Your Stats", "chart.bar.fill", 0)
                 }
                 if !snapshot.recent.isEmpty {
                     Section {
@@ -97,6 +99,10 @@ struct DestinationView: View {
             LookupView(lookup: lookup)
         case .items(let title, let items):
             ItemsGridView(title: title, items: items)
+        case .stats:
+            StatsView()
+        case .local:
+            LocalFilesView()
         }
     }
 }
@@ -315,21 +321,51 @@ struct PlaylistsView: View {
     @EnvironmentObject private var router: Router
     @State private var creating = false
     @State private var name = ""
+    /// The playlist being filed in a folder, and the folder name typed for it.
+    @State private var filing: Playlist?
+    @State private var folderText = ""
+    /// The folder being renamed.
+    @State private var renamingFolder: String?
+    @State private var collapsed: Set<String> = []
 
     var body: some View {
+        let groups = library.playlistGroups
         List {
             Button { name = ""; creating = true } label: {
                 Label("New Playlist", systemImage: "plus").foregroundStyle(Color.devil)
             }
             Section {
-                ForEach(library.snapshot.playlists, id: \.id) { list in
-                    NavigationLink(value: Destination.playlist(id: list.id)) {
-                        listRow(name: list.name, count: list.items.count, artwork: list.items.first?.artworkUrl)
+                ForEach(groups.loose, id: \.id) { list in playlistLink(list) }
+                    .onMove { move(in: groups.loose, from: $0, to: $1, groups: groups) }
+                    .onDelete { offsets in offsets.map { groups.loose[$0].id }.forEach { library.deleteList($0) } }
+            }
+            ForEach(groups.folders) { folder in
+                Section {
+                    if !collapsed.contains(folder.name.lowercased()) {
+                        ForEach(folder.lists, id: \.id) { list in playlistLink(list) }
+                            .onMove { move(in: folder.lists, from: $0, to: $1, groups: groups) }
+                            .onDelete { offsets in offsets.map { folder.lists[$0].id }.forEach { library.deleteList($0) } }
                     }
-                }
-                .onDelete { offsets in
-                    let ids = offsets.map { library.snapshot.playlists[$0].id }
-                    ids.forEach { library.deleteList($0) }
+                } header: {
+                    HStack {
+                        Button {
+                            let key = folder.name.lowercased()
+                            withAnimation { if collapsed.contains(key) { collapsed.remove(key) } else { collapsed.insert(key) } }
+                        } label: {
+                            Label {
+                                Text(verbatim: folder.name)
+                            } icon: {
+                                Image(systemName: collapsed.contains(folder.name.lowercased()) ? "folder" : "folder.fill")
+                            }
+                        }
+                        Spacer()
+                        Menu {
+                            Button { folderText = folder.name; renamingFolder = folder.name } label: { Label("Rename Folder", systemImage: "pencil") }
+                            Button(role: .destructive) { library.renameFolder(folder.name, to: "") } label: { Label("Remove Folder", systemImage: "folder.badge.minus") }
+                        } label: { Image(systemName: "ellipsis.circle") }
+                        .accessibilityLabel(Text("More"))
+                    }
+                    .textCase(nil)
                 }
             }
             synced("youtube", title: "From YouTube Music")
@@ -339,6 +375,7 @@ struct PlaylistsView: View {
         .miniPlayerInset()
         .navigationTitle("Playlists")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar { ToolbarItem(placement: .navigationBarTrailing) { EditButton() } }
         .alert("New Playlist", isPresented: $creating) {
             TextField("Name", text: $name)
             Button("Create") {
@@ -346,6 +383,56 @@ struct PlaylistsView: View {
             }
             Button("Cancel", role: .cancel) {}
         }
+        .alert("Move to Folder", isPresented: Binding(get: { filing != nil }, set: { if !$0 { filing = nil } })) {
+            TextField("Folder", text: $folderText)
+            Button("Move") { if let list = filing { library.file(list.id, inFolder: folderText) } }
+            if filing?.folder != nil {
+                Button("Remove from Folder", role: .destructive) { if let list = filing { library.file(list.id, inFolder: nil) } }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("A playlist goes into the folder with this name; a new name makes a new folder.")
+        }
+        .alert("Rename Folder", isPresented: Binding(get: { renamingFolder != nil }, set: { if !$0 { renamingFolder = nil } })) {
+            TextField("Folder", text: $folderText)
+            Button("Rename") { if let old = renamingFolder { library.renameFolder(old, to: folderText) } }
+            Button("Cancel", role: .cancel) {}
+        }
+    }
+
+    private func playlistLink(_ list: Playlist) -> some View {
+        NavigationLink(value: Destination.playlist(id: list.id)) {
+            listRow(name: list.name, count: list.items.count, artwork: list.items.first?.artworkUrl, pinned: list.pinned)
+        }
+        .contextMenu {
+            Button { library.setPinned(list.id, !list.pinned) } label: {
+                list.pinned ? Label("Unpin", systemImage: "pin.slash") : Label("Pin", systemImage: "pin")
+            }
+            Button { folderText = list.folder ?? ""; filing = list } label: { Label("Move to Folder", systemImage: "folder") }
+        }
+        .swipeActions(edge: .leading) {
+            Button { library.setPinned(list.id, !list.pinned) } label: {
+                list.pinned ? Label("Unpin", systemImage: "pin.slash") : Label("Pin", systemImage: "pin")
+            }
+            .tint(Color.devil)
+        }
+    }
+
+    /// A drag inside one group: the whole library order is saved, the other groups as they are.
+    private func move(in lists: [Playlist], from source: IndexSet, to destination: Int, groups: PlaylistGroups) {
+        var moved = lists.map(\.id)
+        moved.move(fromOffsets: source, toOffset: destination)
+        let groupIDs = Set(moved)
+        var order: [String] = []
+        var placed = false
+        for id in groups.loose.map(\.id) + groups.folders.flatMap({ $0.lists.map(\.id) }) {
+            if groupIDs.contains(id) {
+                if !placed { order.append(contentsOf: moved); placed = true }
+            } else {
+                order.append(id)
+            }
+        }
+        library.reorderLists(order)
     }
 
     @ViewBuilder
@@ -364,12 +451,16 @@ struct PlaylistsView: View {
         }
     }
 
-    private func listRow(name: String, count: Int, artwork: String?) -> some View {
+    private func listRow(name: String, count: Int, artwork: String?, pinned: Bool = false) -> some View {
         HStack(spacing: 12) {
             ArtworkView(url: artwork ?? "", size: 52, cornerRadius: 6)
             VStack(alignment: .leading, spacing: 2) {
                 Text(name).lineLimit(1)
                 Text("Songs: \(count)").font(.subheadline).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+            if pinned {
+                Image(systemName: "pin.fill").font(.caption).foregroundStyle(Color.devil).accessibilityLabel(Text("Pinned"))
             }
         }
     }
