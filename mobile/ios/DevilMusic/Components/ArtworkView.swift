@@ -32,9 +32,9 @@ struct ArtworkView: View {
         .task(id: candidates.first) {
             let candidates = candidates
             guard !candidates.isEmpty else { image = nil; return }
-            if let hit = ImagePipeline.shared.cached(candidates) { image = hit; return }
+            if let hit = ImagePipeline.shared.cached(candidates, maxPixels: size * scale) { image = hit; return }
             image = nil
-            let loaded = await ImagePipeline.shared.image(candidates)
+            let loaded = await ImagePipeline.shared.image(candidates, maxPixels: size * scale)
             guard !Task.isCancelled else { return }
             withAnimation(.easeOut(duration: 0.25)) { image = loaded }
         }

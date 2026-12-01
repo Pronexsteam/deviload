@@ -26,6 +26,10 @@ final class PlayerModel: ObservableObject {
     @Published private(set) var palette: [UIColor] = [UIColor(white: 0.3, alpha: 1), UIColor(white: 0.2, alpha: 1), UIColor(white: 0.12, alpha: 1)]
     /// The position and length, published apart so that only the views showing time redraw on every tick.
     let clock = PlaybackClock()
+    /// The song's music video, when the listener turns it on.
+    let clip = ClipPlayer()
+    /// A short line under the title while the player moves on from a song that could not play.
+    @Published private(set) var notice: String?
     var elapsed: Double { clock.elapsed }
     var duration: Double { clock.duration }
     @Published private(set) var lyrics: LyricsState = .idle
@@ -63,6 +67,11 @@ final class PlayerModel: ObservableObject {
     /// The song now playing and the furthest it got, told to the library when it ends or the listener moves on.
     private var listening: (song: MediaItem, furthest: Double)?
     private var ended = false
+    /// How the current selection has been retried after AVPlayer failed: a fresh link, then the whole file.
+    private var attempts = 0
+    private var lastStream: URL?
+    /// Songs that failed in a row; after three the player stops moving on by itself.
+    private var failuresInRow = 0
     private var sessionActive = false
 
     init() {
@@ -234,6 +243,8 @@ final class PlayerModel: ObservableObject {
         clock.duration = knownLength ?? 0
         lyrics = .idle
         refreshed = nil
+        attempts = 0
+        notice = nil
         loadTask = Task { [weak self] in await self?.begin(song, selection: selection) }
     }
 
@@ -259,6 +270,7 @@ final class PlayerModel: ObservableObject {
         loadArtwork(for: song, selection: selection)
         updateNowPlaying()
         if showLyrics { loadLyrics() }
+        clip.songChanged(to: song)
         await resolve(song, selection: selection, refresh: false)
     }
 
@@ -272,18 +284,18 @@ final class PlayerModel: ObservableObject {
             let found = try await Core.audio(for: song.id, refresh: refresh)
             guard token == selection, let url = URL(string: found.url) else { return }
             useLength(found.durationMs.map { Double($0) / 1000 })
+            lastStream = url
             start(Self.item(for: url), song: song, selection: selection, offline: false)
         } catch {
             guard token == selection else { return }
             if let core = error as? CoreError, core == .Cancelled { return }
-            fail(Core.message(for: error))
+            var limited = false
+            if case .Limited? = error as? CoreError { limited = true }
+            fail(Core.message(for: error), song: song, limited: limited)
         }
     }
 
-    /// Asks AVFoundation for exact timing too (it still misreads these files, hence `knownLength`).
-    private static func item(for url: URL) -> AVPlayerItem {
-        AVPlayerItem(asset: AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true]))
-    }
+    private static func item(for url: URL) -> AVPlayerItem { AVPlayerItem(url: url) }
 
     private func useLength(_ seconds: Double?) {
         guard let seconds, seconds.isFinite, seconds > 1 else { return }
@@ -308,15 +320,29 @@ final class PlayerModel: ObservableObject {
         phase = .ready
         playingOffline = offline
         listening = (song, 0.0)
+        failuresInRow = 0
         history.removeAll { $0.id == song.id }
         history.insert(song, at: 0)
         if history.count > 50 { history.removeLast(history.count - 50) }
         library?.recordPlay(song)
     }
 
-    private func fail(_ message: String) {
+    private func fail(_ message: String, song: MediaItem? = nil, limited: Bool = false) {
         phase = .failed(message)
         updateNowPlaying()
+        let title = song?.title ?? current?.title ?? ""
+        Diagnostics.note("Could not play \u{201C}\(title)\u{201D}: \(message)")
+        // Move on after a short notice, unless YouTube asked to wait (then every song would fail the same way)
+        // or several songs in a row failed.
+        failuresInRow += 1
+        guard !limited, failuresInRow < 3, hasNext else { return }
+        let selection = token
+        notice = String(localized: "Skipping to the next song\u{2026}")
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            guard let self, self.token == selection, case .failed = self.phase else { return }
+            self.next()
+        }
     }
 
     private func observe(_ item: AVPlayerItem, song: MediaItem, selection: UUID) {
@@ -351,11 +377,24 @@ final class PlayerModel: ObservableObject {
 
     private func failed(_ song: MediaItem, selection: UUID) {
         guard token == selection else { return }
+        let reason = player.currentItem?.error?.localizedDescription ?? "unknown"
+        Diagnostics.note("AVPlayer stopped \u{201C}\(song.title)\u{201D} (attempt \(attempts + 1)): \(reason)")
+        // Third try: the whole song through the relay into a file, which AVPlayer then plays from disk.
+        if refreshed == selection, attempts == 1, let stream = lastStream {
+            attempts = 2
+            itemObservers.removeAll()
+            player.replaceCurrentItem(with: nil)
+            phase = .loading
+            loadTask?.cancel()
+            loadTask = Task { [weak self] in await self?.playWhole(stream, song: song, selection: selection) }
+            return
+        }
         guard refreshed != selection else {
-            fail(String(localized: "Could not play this song"))
+            fail(String(localized: "Could not play this song"), song: song)
             return
         }
         refreshed = selection
+        attempts = 1
         let position = elapsed
         itemObservers.removeAll()
         player.replaceCurrentItem(with: nil)
@@ -364,6 +403,23 @@ final class PlayerModel: ObservableObject {
         loadTask = Task { [weak self] in
             await self?.resolve(song, selection: selection, refresh: true)
             if position > 1 { self?.seek(to: position) }
+        }
+    }
+
+    /// The song fetched whole from the relay into Caches, then played from the file.
+    private func playWhole(_ stream: URL, song: MediaItem, selection: UUID) async {
+        let folder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("Playback", isDirectory: true)
+        try? FileManager.default.removeItem(at: folder)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appendingPathComponent("song-\(UUID().uuidString).m4a")
+        do {
+            let (temporary, response) = try await URLSession.shared.download(from: stream)
+            guard token == selection, (response as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? false else { return }
+            try FileManager.default.moveItem(at: temporary, to: file)
+            start(Self.item(for: file), song: song, selection: selection, offline: false)
+        } catch {
+            guard token == selection else { return }
+            fail(String(localized: "Could not play this song"), song: song)
         }
     }
 

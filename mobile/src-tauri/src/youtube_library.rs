@@ -286,6 +286,14 @@ fn read_songs(reader: &Reader, browse_id: &str, limit: usize) -> Result<Vec<Valu
     Ok(songs)
 }
 
+/// The songs of one list read as the signed-in listener: for the native app's pages of the listener's own
+/// playlists and mixes (a Recap, a private playlist), which YouTube Music shows a guest without their songs.
+#[allow(dead_code)]
+pub(crate) fn account_list_songs(session: &Path, browse_id: &str, limit: usize) -> Result<Vec<Value>, String> {
+    let reader = Reader::new(session)?;
+    read_songs(&reader, browse_id, limit.clamp(1, MAX_SONGS))
+}
+
 /// Liked music: the library's liked-songs page, or the Liked music playlist when that page cannot be read.
 fn read_liked(reader: &Reader, limit: usize) -> Result<Vec<Value>, String> {
     match read_songs(reader, "FEmusic_liked_videos", limit) {

@@ -10,6 +10,7 @@ struct FullPlayerView: View {
     @EnvironmentObject private var router: Router
     /// The full player is a sheet, so its song menu opens the playlist picker from here.
     @State private var addToPlaylist: SongBatch?
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         GeometryReader { geometry in
@@ -33,7 +34,7 @@ struct FullPlayerView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     Spacer(minLength: 12)
-                    cover(side: side)
+                    ClipArea(clip: player.clip, side: side) { cover(side: side) }
                     Spacer(minLength: 12)
                 }
                 titleRow.padding(.top, player.showLyrics ? 8 : 0)
@@ -60,6 +61,10 @@ struct FullPlayerView: View {
             AddToPlaylistSheet(items: batch.items)
                 .environmentObject(library)
         }
+        // The video stops while nobody can see it; the audio goes on.
+        .onAppear { player.clip.setVisible(scenePhase == .active) }
+        .onDisappear { player.clip.setVisible(false) }
+        .onChange(of: scenePhase) { phase in player.clip.setVisible(phase == .active) }
     }
 
     private func cover(side: CGFloat) -> some View {
@@ -106,6 +111,9 @@ struct FullPlayerView: View {
                         .foregroundStyle(.white.opacity(0.85))
                         .lineLimit(2)
                         .padding(.top, 2)
+                    if let notice = player.notice {
+                        Text(notice).font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.7))
+                    }
                 }
             }
             Spacer(minLength: 0)
@@ -195,6 +203,8 @@ struct FullPlayerView: View {
             }
             .accessibilityLabel(Text("Lyrics"))
             Spacer()
+            ClipButton(clip: player.clip)
+            Spacer()
             RouteButton()
                 .frame(width: 44, height: 44)
             Spacer()
@@ -211,6 +221,77 @@ struct FullPlayerView: View {
         }
         .buttonStyle(.plain)
         .foregroundStyle(.white.opacity(0.8))
+    }
+}
+
+/// The cover, or the song's music video in its place when the video is on (tap it for full screen).
+private struct ClipArea<Cover: View>: View {
+    @ObservedObject var clip: ClipPlayer
+    let side: CGFloat
+    @ViewBuilder let cover: () -> Cover
+
+    var body: some View {
+        if clip.isOn {
+            ZStack {
+                if clip.state == .playing {
+                    VideoLayerView(player: clip.video)
+                        .frame(width: side, height: side)
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .shadow(color: .black.opacity(0.35), radius: 24, y: 12)
+                        .onTapGesture { clip.fullScreen = true }
+                        .transition(.opacity)
+                } else {
+                    cover().opacity(0.55)
+                    status
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .animation(.easeInOut(duration: 0.3), value: clip.state)
+            .fullScreenCover(isPresented: $clip.fullScreen) { ClipFullScreen(clip: clip) }
+        } else {
+            cover()
+        }
+    }
+
+    @ViewBuilder
+    private var status: some View {
+        switch clip.state {
+        case .finding, .loading:
+            ProgressView().tint(.white).scaleEffect(1.3)
+        case .none:
+            Label("No video for this song", systemImage: "film")
+                .font(.subheadline.weight(.semibold))
+                .padding(.horizontal, 16).padding(.vertical, 10)
+                .floatingSurface(cornerRadius: 18)
+        case .failed(let message):
+            Text(message)
+                .font(.footnote.weight(.semibold))
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 16).padding(.vertical, 10)
+                .floatingSurface(cornerRadius: 18)
+                .padding(.horizontal, 24)
+        default:
+            EmptyView()
+        }
+    }
+}
+
+/// Turns the music video on and off.
+private struct ClipButton: View {
+    @ObservedObject var clip: ClipPlayer
+    @EnvironmentObject private var player: PlayerModel
+
+    var body: some View {
+        Button {
+            Haptics.tap()
+            withAnimation(.easeInOut(duration: 0.3)) { clip.toggle(for: player) }
+        } label: {
+            Image(systemName: clip.isOn ? "film.fill" : "film")
+                .font(.title3)
+                .frame(width: 44, height: 44)
+        }
+        .disabled(player.current?.isStreamable != true)
+        .accessibilityLabel(Text("Video"))
     }
 }
 

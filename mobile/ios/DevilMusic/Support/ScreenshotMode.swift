@@ -12,7 +12,7 @@ enum ScreenshotMode {
         return arguments[at + 1]
     }
 
-    /// home, homescroll, search, album, player, lyrics, library, liked, queue, settings, download or signin.
+    /// home, homescroll, search, album, player, clip, lyrics, library, liked, queue, settings, download or signin.
     static let scene: String? = value(after: "-screenshot")
     static let muted = arguments.contains("-mute")
     static var query: String { value(after: "-query") ?? "Daft Punk" }
@@ -53,6 +53,16 @@ enum ScreenshotDriver {
             } else {
                 ScreenshotMode.ready("album")
             }
+        case "clip":
+            let songs = await someSongs()
+            guard let first = songs.first else { ScreenshotMode.ready("clip"); return }
+            player.play(songs, startAt: first)
+            player.showFullPlayer = true
+            await waitUntil { player.phase != .loading }
+            player.clip.show(for: player)
+            await waitUntil { player.clip.state != .finding && player.clip.state != .loading }
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            ScreenshotMode.ready("clip")
         case "player", "lyrics", "queue":
             let songs = await someSongs()
             guard let first = songs.first else { ScreenshotMode.ready(scene); return }

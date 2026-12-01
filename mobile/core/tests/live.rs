@@ -75,3 +75,44 @@ fn tempfile_dir() -> String {
     std::fs::create_dir_all(&dir).unwrap();
     dir.to_string_lossy().into_owned()
 }
+
+/// One song by search, through the same calls the app makes: `PROBE="title artist" cargo test --test live probe -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn probe() {
+    start(tempfile_dir()).unwrap();
+    let query = std::env::var("PROBE").unwrap_or_else(|_| "Odnogo DJ BRATT".into());
+    let page = block_on(search(query, SearchFilter::Songs, "en".into(), None)).expect("search");
+    let song = page.shelves.iter().flat_map(|shelf| &shelf.items).find(|item| item.kind == ItemKind::Song).expect("a song").clone();
+    println!("song: {} / {:?} / {:?}s / video {:?}", song.title, song.artists, song.duration_seconds, song.video_id);
+    match block_on(stream(song.id.clone(), false)) {
+        Ok(found) => {
+            let response = reqwest::blocking::Client::new().get(&found.url).header("Range", "bytes=0-1023").send().expect("relay answers");
+            println!("stream ok: relay HTTP {}, length {:?} ms", response.status(), found.duration_ms);
+            // What AVPlayer asks first: two bytes, then the tail, then everything.
+            let client = reqwest::blocking::Client::new();
+            for range in ["bytes=0-1", "bytes=0-"] {
+                let answer = client.get(&found.url).header("Range", range).send().expect("relay");
+                let status = answer.status();
+                let headers = format!("{:?} {:?} {:?}", answer.headers().get("content-range"), answer.headers().get("content-length"), answer.headers().get("accept-ranges"));
+                let size = answer.bytes().map(|b| b.len()).unwrap_or(0);
+                println!("{range}: HTTP {status} {headers} body {size}");
+            }
+            let head = client.head(&found.url).send().expect("relay");
+            println!("HEAD: HTTP {} {:?}", head.status(), head.headers().get("content-length"));
+        }
+        Err(error) => println!("stream failed: {error:?}"),
+    }
+    match block_on(clip_for_song(song.clone(), "en".into())) {
+        Ok(Some(video)) => match block_on(clip_stream(video.clone(), 720)) {
+            Ok(clip) => {
+                let answer = reqwest::blocking::Client::new().get(&clip.url).header("Range", "bytes=0-1023").send().expect("relay");
+                println!("clip: {}x{}, relay HTTP {} {:?}", clip.width, clip.height, answer.status(), answer.headers().get("content-type"));
+                release_clip(clip.url);
+            }
+            Err(error) => println!("clip stream failed: {error:?}"),
+        },
+        Ok(None) => println!("clip: none for this song"),
+        Err(error) => println!("clip lookup failed: {error:?}"),
+    }
+}

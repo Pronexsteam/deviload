@@ -71,6 +71,16 @@ enum Core {
 
     static func stopWaiting() { cancelStream() }
 
+    /// The song's music video id (paired by YouTube Music, else found once by a video search), nil when none.
+    static func clipID(for item: MediaItem) async throws -> String? {
+        try await clipForSong(item: item, language: language)
+    }
+
+    /// The music video's picture through the local relay (720 lines at most: sharp on a phone, light on its battery).
+    static func clip(_ videoID: String) async throws -> ClipStream {
+        try await clipStream(videoId: videoID, maxHeight: 720)
+    }
+
     static func words(title: String, artist: String, duration: Double) async throws -> Lyrics? {
         try await lyrics(title: title, artist: artist, durationSeconds: duration)
     }

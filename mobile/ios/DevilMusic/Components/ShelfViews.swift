@@ -49,19 +49,27 @@ struct CardRow: View {
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             LazyHStack(alignment: .top, spacing: 14) {
-                ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                ForEach(Array(items.enumerated()), id: \.offset) { position, item in
                     if item.isPlayable {
-                        Button { player.play(items, startAt: item) } label: { MediaCard(item: item) }
+                        Button { player.play(items, startAt: item) } label: { MediaCard(item: item).onAppear { prefetch(after: position) } }
                             .buttonStyle(.plain)
                             .itemMenu(item)
                     } else {
-                        NavigationLink(value: Destination.item(item)) { MediaCard(item: item) }
+                        NavigationLink(value: Destination.item(item)) { MediaCard(item: item).onAppear { prefetch(after: position) } }
                             .buttonStyle(.plain)
                             .itemMenu(item)
                     }
                 }
             }
             .padding(.horizontal, 20)
+        }
+    }
+
+    /// The next few covers load before they scroll into view.
+    private func prefetch(after position: Int) {
+        let scale = UIScreen.main.scale
+        for item in items.dropFirst(position + 1).prefix(3) {
+            ImagePipeline.shared.prefetch(Core.artCandidates(item.artworkUrl, points: 150, scale: scale), maxPixels: 150 * scale)
         }
     }
 }

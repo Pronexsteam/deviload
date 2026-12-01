@@ -48,6 +48,7 @@ mod youtube_library;
 
 // The core's own: sign-in files from the app's web view, the library store, LRC lines, crate items for the above.
 mod accounts;
+mod clips;
 mod home;
 mod library;
 mod lrc;
@@ -335,16 +336,94 @@ fn item_request(kind: ItemKind, id: &str) -> Result<(String, String, Option<Stri
 
 #[uniffi::export]
 pub async fn open_item(kind: ItemKind, id: String, language: String, account: bool) -> Result<CatalogPage, CoreError> {
-    let (kind, value, params) = item_request(kind, &id)?;
-    catalog(kind, value, language, None, None, params, account).await
+    let signed = account || signed_in();
+    let item_kind = kind;
+    let (kind, value, params) = item_request(item_kind, &id)?;
+    // The listener's own mixes open with their sign-in (a guest gets them empty); as a guest if it is refused.
+    if kind == "mix" && signed {
+        match catalog(kind.clone(), value.clone(), language.clone(), None, None, params.clone(), true).await {
+            Ok(page) if has_songs(&page) => return Ok(page),
+            Err(error @ CoreError::Limited { .. }) => return Err(error),
+            _ => {}
+        }
+    }
+    let page = catalog(kind, value, language, None, None, params, false).await;
+    if signed && item_kind == ItemKind::Playlist { with_account_songs(&id, page).await } else { page }
 }
 
 /// A shelf's "more" page.
 #[uniffi::export]
 pub async fn open_link(link: BrowseLink, language: String) -> Result<CatalogPage, CoreError> {
     let params = (!link.params.is_empty()).then_some(link.params);
-    catalog("browse".into(), link.id, language, None, None, params, false).await
+    let id = link.id.clone();
+    let page = catalog("browse".into(), link.id, language, None, None, params, false).await;
+    if id.starts_with("VL") && signed_in() { with_account_songs(&id, page).await } else { page }
 }
+
+fn signed_in() -> bool { engine_dir().is_ok_and(|dir| accounts::youtube_signed_in(&dir)) }
+fn has_songs(page: &CatalogPage) -> bool { page.shelves.iter().any(|shelf| shelf.items.iter().any(|item| item.kind == ItemKind::Song)) }
+
+/// A playlist page whose songs a guest does not get (the listener's Recap, a private playlist): its songs read
+/// with the listener's sign-in, under the guest page's cover. The guest page as it was when that fails.
+async fn with_account_songs(id: &str, guest: Result<CatalogPage, CoreError>) -> Result<CatalogPage, CoreError> {
+    if guest.as_ref().is_ok_and(has_songs) || matches!(guest, Err(CoreError::Limited { .. })) { return guest; }
+    let Ok(dir) = engine_dir() else { return guest };
+    let session = accounts::youtube_session_file(&dir);
+    let browse_id = id.to_owned();
+    let rows = tauri::async_runtime::spawn_blocking(move || youtube_library::account_list_songs(&session, &browse_id, 1000)).await;
+    let Ok(Ok(rows)) = rows else { return guest };
+    let items: Vec<MediaItem> = rows.iter().filter_map(|row| {
+        let id = row["videoId"].as_str()?.to_owned();
+        let artists: Vec<String> = row["artists"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect();
+        Some(MediaItem { id, kind: ItemKind::Song, title: row["title"].as_str().unwrap_or_default().to_owned(), subtitle: artists.join(", "), artists,
+            artwork_url: row["image"].as_str().unwrap_or_default().to_owned(), duration_seconds: None, video_id: None })
+    }).collect();
+    if items.is_empty() { return guest; }
+    let artwork_url = guest.as_ref().ok().and_then(|page| page.artwork_url.clone()).or_else(|| items.first().map(|item| item.artwork_url.clone()).filter(|url| !url.is_empty()));
+    Ok(CatalogPage { shelves: vec![Shelf { title: String::new(), strapline: None, items, more: None }], continuation: None, artwork_url })
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Music videos (clips.rs, playback.rs resolve_clip)
+
+/// A song's music video id: the one YouTube Music pairs with it, else the artist's own upload found by one video
+/// search (desktop `src/music-clip.js`). None when the song has none. Remembered per song.
+#[uniffi::export]
+pub async fn clip_for_song(item: MediaItem, language: String) -> Result<Option<String>, CoreError> {
+    let dir = engine_dir()?;
+    if let Some(video) = item.video_id.clone().filter(|id| id.len() == 11) { return Ok(Some(video)); }
+    if let Some(known) = clips::known(&dir, &item.id) { return Ok(known); }
+    let query = format!("{} {}", item.artists.first().cloned().unwrap_or_default(), item.title).trim().chars().take(120).collect::<String>();
+    let page = search(query, SearchFilter::Videos, language, None).await?;
+    let found = clips::pick_clip(&item, &page.shelves.into_iter().flat_map(|shelf| shelf.items).collect::<Vec<_>>());
+    clips::remember(&dir, &item.id, found.as_deref());
+    Ok(found)
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct ClipStream {
+    /// A local relay address (http://127.0.0.1:port/token) for AVPlayer: picture only, no sound.
+    pub url: String,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// The music video's picture (H.264 MP4 without sound, at most `max_height` lines when it has that) through the
+/// local relay, under playback's rules: nothing during YouTube's cooldown, the foreground pace.
+#[uniffi::export]
+pub async fn clip_stream(video_id: String, max_height: u32) -> Result<ClipStream, CoreError> {
+    let dir = engine_dir()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let (url, size, width, height) = playback::resolve_clip(&video_id, &dir, u64::from(max_height), &|| false)?;
+        let source = music_audio::Source::video(url, size, playback::VISIONOS_UA, "")?;
+        let address = music_audio::register_video(std::sync::Arc::new(source))?;
+        Ok(ClipStream { url: address, width: width as u32, height: height as u32 })
+    }).await.map_err(|_| CoreError::Failed { message: "Could not open the video".into() })?.map_err(CoreError::from_message)
+}
+
+/// Stops serving a music video the app no longer shows.
+#[uniffi::export]
+pub fn release_clip(url: String) { music_audio::release_video(&url); }
 
 /// Search suggestions while typing (two characters or more).
 #[uniffi::export]

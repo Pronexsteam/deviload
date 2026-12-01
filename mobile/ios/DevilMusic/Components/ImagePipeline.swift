@@ -8,7 +8,8 @@ import UIKit
 final class ImagePipeline: @unchecked Sendable {
     static let shared = ImagePipeline()
 
-    private let memory = NSCache<NSURL, UIImage>()
+    /// Decoded covers by address and decoded size (a row's small copy never stands in for the player's large one).
+    private let memory = NSCache<NSString, UIImage>()
     private let session: URLSession
 
     private init() {
@@ -22,20 +23,28 @@ final class ImagePipeline: @unchecked Sendable {
         session = URLSession(configuration: configuration)
     }
 
-    func cached(_ url: URL) -> UIImage? { memory.object(forKey: url as NSURL) }
-    func cached(_ candidates: [URL]) -> UIImage? { candidates.lazy.compactMap { self.cached($0) }.first }
+    private func key(_ url: URL, _ maxPixels: CGFloat?) -> NSString { "\(url.absoluteString)|\(Int(maxPixels ?? 0))" as NSString }
+    func cached(_ url: URL, maxPixels: CGFloat? = nil) -> UIImage? { memory.object(forKey: key(url, maxPixels)) }
+    func cached(_ candidates: [URL], maxPixels: CGFloat? = nil) -> UIImage? { candidates.lazy.compactMap { self.cached($0, maxPixels: maxPixels) }.first }
 
-    /// The first of `candidates` that loads.
-    func image(_ candidates: [URL]) async -> UIImage? {
-        if let hit = cached(candidates) { return hit }
+    /// The first of `candidates` that loads, decoded at no more than `maxPixels` on its long side (a row's cover
+    /// is not decoded at full size, which keeps scrolling smooth and memory low).
+    func image(_ candidates: [URL], maxPixels: CGFloat? = nil) async -> UIImage? {
+        if let hit = cached(candidates, maxPixels: maxPixels) { return hit }
         for url in candidates {
-            if let image = await image(url) { return image }
+            if let image = await image(url, maxPixels: maxPixels) { return image }
         }
         return nil
     }
 
-    func image(_ url: URL) async -> UIImage? {
-        if let hit = cached(url) { return hit }
+    /// Loads covers a list is about to show, at low priority.
+    func prefetch(_ candidates: [URL], maxPixels: CGFloat) {
+        guard let first = candidates.first, cached(first, maxPixels: maxPixels) == nil else { return }
+        Task.detached(priority: .low) { _ = await self.image(candidates, maxPixels: maxPixels) }
+    }
+
+    func image(_ url: URL, maxPixels: CGFloat? = nil) async -> UIImage? {
+        if let hit = cached(url, maxPixels: maxPixels) { return hit }
         guard let (data, response) = try? await session.data(from: url),
               (response as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? false,
               var decoded = UIImage(data: data) else { return nil }
@@ -44,8 +53,16 @@ final class ImagePipeline: @unchecked Sendable {
             if url.path.contains("maxresdefault"), decoded.size.width < 200 { return nil }
             decoded = decoded.squareFromVideoStill()
         }
-        let prepared = await decoded.byPreparingForDisplay() ?? decoded
-        memory.setObject(prepared, forKey: url as NSURL)
+        let longest = max(decoded.size.width, decoded.size.height) * decoded.scale
+        let prepared: UIImage
+        if let maxPixels, longest > maxPixels * 1.25 {
+            let factor = maxPixels / longest
+            let size = CGSize(width: decoded.size.width * decoded.scale * factor, height: decoded.size.height * decoded.scale * factor)
+            prepared = await decoded.byPreparingThumbnail(ofSize: size) ?? decoded
+        } else {
+            prepared = await decoded.byPreparingForDisplay() ?? decoded
+        }
+        memory.setObject(prepared, forKey: key(url, maxPixels))
         return prepared
     }
 }

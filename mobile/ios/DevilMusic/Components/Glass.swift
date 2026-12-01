@@ -2,7 +2,7 @@ import SwiftUI
 
 extension View {
     /// The floating-control surface: Liquid Glass on iOS 26; before it, the app's own liquid glass (frosted
-    /// material, a specular rim brighter at the top, a soft highlight and a slow sheen), all drawn by the GPU.
+    /// material, a rim of light brighter at the top and a still highlight), all drawn by the GPU.
     @ViewBuilder
     func floatingSurface(cornerRadius: CGFloat) -> some View {
         #if compiler(>=6.2)
@@ -34,13 +34,12 @@ extension View {
     func miniPlayerInset() -> some View { modifier(MiniPlayerInset()) }
 }
 
-/// Glass before iOS 26: material blur, a tint, a rim of light, a highlight across the top and a sheen that drifts
-/// across now and then. The sheen is one animated gradient offset, so it costs no layout per frame.
+/// Glass before iOS 26: material blur, a tint, a rim of light brighter at the top and a highlight across the top.
+/// It is still: nothing moves while idle (only a press changes it).
 struct LiquidGlass<S: InsettableShape>: ViewModifier {
     let shape: S
     var tint: Color?
     @Environment(\.colorScheme) private var scheme
-    @State private var sheen = false
 
     func body(content: Content) -> some View {
         content
@@ -49,26 +48,15 @@ struct LiquidGlass<S: InsettableShape>: ViewModifier {
                     shape.fill(.ultraThinMaterial)
                     if let tint { shape.fill(tint.opacity(0.55)) }
                     // The highlight: light falling on the top of the glass.
-                    shape.fill(LinearGradient(colors: [.white.opacity(scheme == .dark ? 0.16 : 0.32), .clear], startPoint: .top, endPoint: .center))
-                    // The sheen: a narrow band of light that drifts across.
-                    GeometryReader { geometry in
-                        LinearGradient(colors: [.clear, .white.opacity(0.16), .clear], startPoint: .leading, endPoint: .trailing)
-                            .frame(width: geometry.size.width * 0.45)
-                            .offset(x: sheen ? geometry.size.width * 1.2 : -geometry.size.width * 0.6)
-                    }
-                    .clipShape(shape)
-                    .allowsHitTesting(false)
+                    shape.fill(LinearGradient(colors: [.white.opacity(scheme == .dark ? 0.14 : 0.28), .clear], startPoint: .top, endPoint: .center))
                 }
             }
             .overlay {
                 // The rim: bright where the light comes from, fading toward the bottom.
-                shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.55), .white.opacity(0.08), .white.opacity(0.22)], startPoint: .top, endPoint: .bottom), lineWidth: 0.8)
+                shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.5), .white.opacity(0.08), .white.opacity(0.2)], startPoint: .top, endPoint: .bottom), lineWidth: 0.8)
                     .allowsHitTesting(false)
             }
-            .shadow(color: .black.opacity(scheme == .dark ? 0.35 : 0.14), radius: 14, y: 6)
-            .onAppear {
-                withAnimation(.easeInOut(duration: 4.5).repeatForever(autoreverses: false).delay(1.5)) { sheen = true }
-            }
+            .shadow(color: .black.opacity(scheme == .dark ? 0.3 : 0.12), radius: 10, y: 4)
     }
 }
 
@@ -103,6 +91,7 @@ enum Haptics {
 struct AmbientBackground: View {
     let palette: [UIColor]
     var dim: Double = 0.35
+    @Environment(\.scenePhase) private var scenePhase
     @State private var drift = false
 
     private var colors: [Color] {
@@ -120,14 +109,25 @@ struct AmbientBackground: View {
             Color.black.opacity(dim)
         }
         .ignoresSafeArea()
-        .onAppear {
-            withAnimation(.easeInOut(duration: 9).repeatForever(autoreverses: true)) { drift = true }
-        }
+        .onAppear { move(scenePhase == .active) }
+        .onChange(of: scenePhase) { phase in move(phase == .active) }
+        .onDisappear { move(false) }
         .animation(.easeInOut(duration: 0.8), value: palette)
     }
 
+    /// A very slow drift while the app is in front; still (and free) in the background.
+    private func move(_ active: Bool) {
+        if active {
+            withAnimation(.easeInOut(duration: 16).repeatForever(autoreverses: true)) { drift = true }
+        } else {
+            var still = Transaction()
+            still.disablesAnimations = true
+            withTransaction(still) { drift = false }
+        }
+    }
+
     private var points: [SIMD2<Float>] {
-        let shift: Float = drift ? 0.12 : -0.08
+        let shift: Float = drift ? 0.06 : -0.04
         return [
             [0, 0], [0.5 + shift, 0], [1, 0],
             [0, 0.45 - shift], [0.5 - shift, 0.5 + shift], [1, 0.55 + shift],

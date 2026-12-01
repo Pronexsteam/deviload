@@ -215,6 +215,7 @@ jobs:
           shoot album album light
           shoot player player dark
           shoot lyrics lyrics dark
+          shoot clip clip dark
           shoot queue queue dark
           shoot library library light
           shoot download download light

@@ -258,9 +258,15 @@ pub(crate) fn stream_duration_ms(id: &str) -> Option<u64> { DURATIONS.lock().unw
 
 /// A visitor session, the player request and the AAC format: what playback and saving a song share.
 fn resolve_audio(id: &str, dir: &Path, limit: &PlaybackLimit, timeout: Duration, cancelled: &dyn Fn() -> bool) -> Result<Audio, Failure> {
+    pick_audio(&player_response(id, dir, limit, timeout, cancelled, true)?)
+}
+
+/// The player answer for a playable video, through a visitor session (renewed once after a bot check).
+/// `note_denial`: an unplayable song is kept from automatic recovery (not for a music video, which is not the song).
+fn player_response(id: &str, dir: &Path, limit: &PlaybackLimit, timeout: Duration, cancelled: &dyn Fn() -> bool, note_denial: bool) -> Result<Value, Failure> {
     let started = Instant::now();
     let mut reset = false;
-    let response = loop {
+    loop {
         let remaining = timeout.saturating_sub(started.elapsed());
         if remaining < Duration::from_secs(2) { return Err(Failure::new(UNAVAILABLE)); }
         let session = session(dir, limit, remaining)?;
@@ -268,14 +274,58 @@ fn resolve_audio(id: &str, dir: &Path, limit: &PlaybackLimit, timeout: Duration,
         if limit.active() { return Err(Failure::new(LIMITED)); }
         let response = player(id, &session, limit, timeout.saturating_sub(started.elapsed()))?;
         match playability(&response) {
-            Playability::Ok => break response,
+            Playability::Ok => return Ok(response),
             Playability::BotCheck if !reset && !cancelled() && reset_session_after_bot_check(dir) => reset = true,
             Playability::BotCheck => { limit.note(None); return Err(Failure::new(LIMITED)); }
-            Playability::Unavailable => { crate::music_engine::note_reserve_denial(id); return Err(Failure::new(GUEST)); }
+            Playability::Unavailable => { if note_denial { crate::music_engine::note_reserve_denial(id); } return Err(Failure::new(GUEST)); }
             Playability::Invalid => return Err(Failure::new(UNAVAILABLE)),
         }
+    }
+}
+
+const NO_CLIP: &str = "This song has no video that can be played here.";
+/// The relay's bound for one music video (desktop `engines/music/clip.ts` CLIP_LIMIT).
+const CLIP_LIMIT: u64 = 160 * 1024 * 1024;
+
+/// A music video's picture for the native app's clips: H.264 in MP4 without sound, the tallest not above `height`,
+/// else the smallest there is (desktop `engines/music/clip.ts` clipFormat). Returns link, size, width, height.
+fn pick_clip(response: &Value, height: u64) -> Option<(url::Url, u64, u64, u64)> {
+    let formats = response["streamingData"]["adaptiveFormats"].as_array()?;
+    let mut usable: Vec<(url::Url, u64, u64, u64)> = formats.iter().filter_map(|format| {
+        let mime = format["mimeType"].as_str()?;
+        if !mime.starts_with("video/mp4") || !mime.contains("avc1") || format.get("signatureCipher").is_some() || format.get("cipher").is_some() { return None; }
+        let size = format["contentLength"].as_str().and_then(|v| v.parse::<u64>().ok()).or_else(|| format["contentLength"].as_u64()).filter(|size| *size > 0 && *size <= CLIP_LIMIT)?;
+        let (width, tall) = (format["width"].as_u64().unwrap_or(0), format["height"].as_u64().filter(|h| *h > 0)?);
+        let url = url::Url::parse(format["url"].as_str()?).ok().filter(crate::music_audio::trusted_url)?;
+        Some((url, size, width, tall))
+    }).collect();
+    usable.sort_by_key(|format| std::cmp::Reverse(format.3));
+    let fit = usable.iter().position(|format| format.3 <= height);
+    match fit { Some(at) => Some(usable.swap_remove(at)), None => usable.pop() }
+}
+
+/// A music video's picture link (see `pick_clip`) under playback's rules: nothing during YouTube's cooldown, one
+/// resolution at a time, a deliberate tap waits at most a second for the pace. Returns link, size, width, height.
+#[allow(dead_code)]
+pub(crate) fn resolve_clip(id: &str, dir: &Path, height: u64, cancelled: &dyn Fn() -> bool) -> Result<(url::Url, u64, u64, u64), String> {
+    if !video_id(id) { return Err(INVALID.into()); }
+    let limit = playback_limit();
+    if limit.active() { return Err(LIMITED.into()); }
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let _resolution = loop {
+        if cancelled() || Instant::now() >= deadline { return Err(UNAVAILABLE.into()); }
+        if let Ok(lock) = RESOLUTION.try_lock() { break lock; }
+        std::thread::sleep(Duration::from_millis(20));
     };
-    pick_audio(&response)
+    if let Some(next) = streams().lock().unwrap().next_request.map(|next| next - Duration::from_secs(4)) {
+        while Instant::now() < next {
+            if cancelled() { return Err(UNAVAILABLE.into()); }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+    streams().lock().unwrap().next_request = Some(Instant::now() + Duration::from_secs(5));
+    let response = player_response(id, dir, &limit, Duration::from_secs(20), cancelled, false).map_err(|failure| failure.message.to_owned())?;
+    pick_clip(&response, height).ok_or_else(|| NO_CLIP.to_owned())
 }
 
 /// A song's plain AAC link for saving it on the phone (`offline`), under playback's own rules: nothing while the
@@ -659,6 +709,25 @@ mod tests {
         assert_eq!(pick_audio(&from_details).unwrap().duration_ms, Some(203_000));
         let unknown = json!({"streamingData":{"adaptiveFormats":[format(140, good, json!({"approxDurationMs": "0"}))]}});
         assert_eq!(pick_audio(&unknown).unwrap().duration_ms, None);
+    }
+
+    #[test]
+    fn clips_are_h264_without_sound_at_the_tallest_fitting_height() {
+        let good = "https://rr3---sn-abc.googlevideo.com/videoplayback";
+        let video = |itag: u64, mime: &str, height: u64, extra: Value| { let mut v = json!({"itag": itag, "url": good, "mimeType": mime, "contentLength": "1000", "width": height * 16 / 9, "height": height}); for (k, f) in extra.as_object().unwrap() { v[k] = f.clone(); } v };
+        let response = json!({"streamingData":{"adaptiveFormats":[
+            video(137, "video/mp4; codecs=\"avc1.640028\"", 1080, json!({})),
+            video(136, "video/mp4; codecs=\"avc1.4d401f\"", 720, json!({})),
+            video(247, "video/webm; codecs=\"vp9\"", 720, json!({})),
+            video(398, "video/mp4; codecs=\"av01.0.05M.08\"", 720, json!({})),
+            video(135, "video/mp4; codecs=\"avc1.4d401e\"", 480, json!({"signatureCipher": "s=x"})),
+            video(134, "video/mp4; codecs=\"avc1.4d4015\"", 360, json!({})),
+            format(140, good, json!({})),
+        ]}});
+        assert_eq!(pick_clip(&response, 720).unwrap().3, 720);
+        assert_eq!(pick_clip(&response, 2160).unwrap().3, 1080);
+        assert_eq!(pick_clip(&response, 240).unwrap().3, 360, "nothing fits: the smallest");
+        assert!(pick_clip(&json!({"streamingData":{"adaptiveFormats":[format(140, good, json!({}))]}}), 720).is_none());
     }
 
     #[test]
