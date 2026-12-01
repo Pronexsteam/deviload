@@ -793,7 +793,9 @@ final class PlayerModel: ObservableObject {
                     let offset = djBeatOffset(outTime: outgoing.currentTime().seconds, outGrid: grids.out, outPeriod: plan.outPeriod,
                                               inTime: inTime, inGrid: grids.in, inPeriod: plan.inPeriod)
                     if offset.isFinite, abs(offset) > 0.015, inTime.isFinite {
-                        incoming.seek(to: CMTime(seconds: max(0, inTime - offset), preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+                        // The callback form, so the fade keeps its pace instead of waiting for the seek.
+                        incoming.seek(to: CMTime(seconds: max(0, inTime - offset), preferredTimescale: 600), toleranceBefore: .zero,
+                                      toleranceAfter: .zero, completionHandler: { _ in })
                     }
                 }
                 try? await Task.sleep(nanoseconds: UInt64(length / Double(steps) * 1_000_000_000))
