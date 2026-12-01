@@ -214,7 +214,7 @@
 "A playlist goes into the folder with this name; a new name makes a new folder." = "Плейлист попадёт в папку с этим названием; новое название создаст новую папку.";
 "Pin" = "Закрепить";
 "Unpin" = "Открепить";
-"Pinned" = "Закреплён";
+"Pinned" = "Закреплённые";
 "On This iPhone" = "На этом iPhone";
 "Add Files" = "Добавить файлы";
 "Adding files…" = "Добавляю файлы…";
@@ -249,3 +249,7 @@
 "Cinema" = "Кино";
 "Karaoke" = "Караоке";
 "Liner Notes" = "Буклет";
+"songs" = "песен";
+"%lld listens" = "прослушиваний: %lld";
+"That is about %lld hours of music" = "Это около %lld ч музыки";
+"The pitch stays the same at every speed." = "Высота звука не меняется ни на какой скорости.";

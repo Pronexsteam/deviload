@@ -214,7 +214,7 @@
 "A playlist goes into the folder with this name; a new name makes a new folder." = "La lista va a la carpeta con este nombre; un nombre nuevo crea una carpeta nueva.";
 "Pin" = "Fijar";
 "Unpin" = "No fijar";
-"Pinned" = "Fijada";
+"Pinned" = "Fijadas";
 "On This iPhone" = "En este iPhone";
 "Add Files" = "Añadir archivos";
 "Adding files…" = "Añadiendo archivos…";
@@ -249,3 +249,7 @@
 "Cinema" = "Cine";
 "Karaoke" = "Karaoke";
 "Liner Notes" = "Notas del disco";
+"songs" = "canciones";
+"%lld listens" = "%lld reproducciones";
+"That is about %lld hours of music" = "Son unas %lld horas de música";
+"The pitch stays the same at every speed." = "El tono no cambia a ninguna velocidad.";

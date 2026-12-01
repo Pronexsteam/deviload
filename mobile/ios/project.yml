@@ -26,7 +26,7 @@ targets:
       - path: Generated/DevilMusicCore.swift
         group: Generated
     dependencies:
-      # The widget and Live Activity, embedded in the app's PlugIns folder.
+      # The home-screen widget, embedded in the app's PlugIns folder.
       - target: DevilMusicWidget
     entitlements:
       # Applied by the sideloading tool when it signs (the CI build is unsigned; the IPA step signs ad hoc with
@@ -61,8 +61,6 @@ targets:
         NSCameraUsageDescription: Devil Music reads the sync code shown by Devil Music on your computer.
         # "What's playing?" listens for a moment to name a song (ShazamKit, iOS 17).
         NSMicrophoneUsageDescription: Devil Music listens for a moment to recognize the song playing around you.
-        # The song playing on the Lock Screen and in the Dynamic Island.
-        NSSupportsLiveActivities: true
         # AltStore and SideStore rename App Groups per team and rewrite this list; the app reads the group from it.
         ALTAppGroups:
           - group.com.deviload.music.native
@@ -106,7 +104,7 @@ targets:
   DevilMusicWidget:
     type: app-extension
     platform: iOS
-    # Live Activities need iOS 16.1; on 16.0 the app runs without its widget.
+    # WidgetKit's newer API; on 16.0 the app runs without its widget.
     deploymentTarget: "16.1"
     sources:
       - path: DevilMusicWidget

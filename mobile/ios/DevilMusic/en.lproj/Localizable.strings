@@ -249,3 +249,7 @@
 "Cinema" = "Cinema";
 "Karaoke" = "Karaoke";
 "Liner Notes" = "Liner Notes";
+"songs" = "songs";
+"%lld listens" = "%lld listens";
+"That is about %lld hours of music" = "That is about %lld hours of music";
+"The pitch stays the same at every speed." = "The pitch stays the same at every speed.";

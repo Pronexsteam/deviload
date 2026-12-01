@@ -121,6 +121,8 @@ struct PageHeader: View {
     let songs: [MediaItem]
     var artwork: String?
     var symbol: String?
+    /// The listener's own playlist: the desktop's collage of its songs' covers.
+    var collage = false
 
     @EnvironmentObject private var player: PlayerModel
 
@@ -128,7 +130,10 @@ struct PageHeader: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            if let symbol {
+            if collage {
+                PlaylistArtwork(items: songs, name: title, size: 180, cornerRadius: 14)
+                    .shadow(color: .black.opacity(0.15), radius: 12, y: 6)
+            } else if let symbol {
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .fill(LinearGradient(colors: [Color.devil, Color.devil.opacity(0.55)], startPoint: .topLeading, endPoint: .bottomTrailing))
                     .frame(width: 180, height: 180)
@@ -260,7 +265,7 @@ struct PlaylistView: View {
     var body: some View {
         if let list = library.playlist(id) {
             List {
-                PageHeader(title: list.name, songs: list.items, artwork: list.items.first?.artworkUrl, symbol: list.items.isEmpty ? "music.note.list" : nil)
+                PageHeader(title: list.name, songs: list.items, collage: true)
                     .listRowSeparator(.hidden)
                     .moveDisabled(true)
                     .deleteDisabled(true)
@@ -334,6 +339,7 @@ struct PlaylistsView: View {
             Button { name = ""; creating = true } label: {
                 Label("New Playlist", systemImage: "plus").foregroundStyle(Color.devil)
             }
+            pinnedTiles
             Section {
                 ForEach(groups.loose, id: \.id) { list in playlistLink(list) }
                     .onMove { move(in: groups.loose, from: $0, to: $1, groups: groups) }
@@ -402,7 +408,7 @@ struct PlaylistsView: View {
 
     private func playlistLink(_ list: Playlist) -> some View {
         NavigationLink(value: Destination.playlist(id: list.id)) {
-            listRow(name: list.name, count: list.items.count, artwork: list.items.first?.artworkUrl, pinned: list.pinned)
+            listRow(name: list.name, items: list.items)
         }
         .contextMenu {
             Button { library.setPinned(list.id, !list.pinned) } label: {
@@ -442,7 +448,7 @@ struct PlaylistsView: View {
             Section {
                 ForEach(lists, id: \.id) { list in
                     NavigationLink(value: Destination.synced(id: list.id)) {
-                        listRow(name: list.name, count: list.items.count, artwork: list.items.first?.artworkUrl)
+                        listRow(name: list.name, items: list.items)
                     }
                 }
             } header: {
@@ -451,16 +457,43 @@ struct PlaylistsView: View {
         }
     }
 
-    private func listRow(name: String, count: Int, artwork: String?, pinned: Bool = false) -> some View {
+    private func listRow(name: String, items: [MediaItem]) -> some View {
         HStack(spacing: 12) {
-            ArtworkView(url: artwork ?? "", size: 52, cornerRadius: 6)
+            PlaylistArtwork(items: items, name: name, size: 52, cornerRadius: 6)
             VStack(alignment: .leading, spacing: 2) {
                 Text(name).lineLimit(1)
-                Text("Songs: \(count)").font(.subheadline).foregroundStyle(.secondary)
+                Text("Songs: \(items.count)").font(.subheadline).foregroundStyle(.secondary)
             }
-            Spacer(minLength: 0)
-            if pinned {
-                Image(systemName: "pin.fill").font(.caption).foregroundStyle(Color.devil).accessibilityLabel(Text("Pinned"))
+        }
+    }
+
+    /// Pinned playlists as the desktop shows them: large tiles with the cover collage, at the top.
+    @ViewBuilder
+    private var pinnedTiles: some View {
+        let pinned = library.snapshot.playlists.filter(\.pinned)
+        if !pinned.isEmpty {
+            Section {
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 14) {
+                    ForEach(pinned, id: \.id) { list in
+                        NavigationLink(value: Destination.playlist(id: list.id)) {
+                            VStack(alignment: .leading, spacing: 6) {
+                                GeometryReader { box in
+                                    PlaylistArtwork(items: list.items, name: list.name, size: box.size.width, cornerRadius: 12)
+                                }
+                                .aspectRatio(1, contentMode: .fit)
+                                Text(list.name).font(.subheadline.weight(.semibold)).foregroundStyle(.primary).lineLimit(1)
+                                Text("Songs: \(list.items.count)").font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        .buttonStyle(PressScale())
+                        .contextMenu {
+                            Button { library.setPinned(list.id, false) } label: { Label("Unpin", systemImage: "pin.slash") }
+                        }
+                    }
+                }
+                .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16))
+            } header: {
+                Text("Pinned")
             }
         }
     }
@@ -668,7 +701,7 @@ struct AddToPlaylistSheet: View {
                         dismiss()
                     } label: {
                         HStack(spacing: 12) {
-                            ArtworkView(url: list.items.first?.artworkUrl ?? "", size: 44, cornerRadius: 6)
+                            PlaylistArtwork(items: list.items, name: list.name, size: 44, cornerRadius: 6)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(list.name).foregroundStyle(.primary).lineLimit(1)
                                 Text("Songs: \(list.items.count)").font(.caption).foregroundStyle(.secondary)

@@ -24,9 +24,7 @@ struct SoundSheet: View {
                     Text("DJ Mix brings the next song in on the beat at the current tempo when both beats are clear; otherwise the songs crossfade.")
                 }
                 Section {
-                    Picker(selection: Binding(get: { player.speed }, set: { player.setSpeed($0) })) {
-                        ForEach(settings.speeds, id: \.self) { rate in Text(verbatim: SoundSettings.speedText(rate)).tag(rate) }
-                    } label: { Label("Speed", systemImage: "gauge.with.dots.needle.67percent") }
+                    speedRow
                     sleepRow
                 } header: {
                     Text("Playback")
@@ -99,6 +97,41 @@ struct SoundSheet: View {
         } header: {
             Text("Equalizer")
         }
+    }
+
+    /// Quick speeds as chips and a fine slider; the change glides and the pitch stays the same.
+    private var speedRow: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Label("Speed", systemImage: "gauge.with.dots.needle.67percent")
+                Spacer()
+                Text(verbatim: SoundSettings.speedText(player.speed)).font(.body.monospacedDigit().weight(.semibold)).foregroundStyle(.secondary)
+            }
+            HStack(spacing: 8) {
+                ForEach(settings.speeds, id: \.self) { rate in
+                    let chosen = abs(player.speed - rate) < 0.001
+                    Button { Haptics.tap(); player.setSpeed(rate) } label: {
+                        Text(verbatim: SoundSettings.speedText(rate))
+                            .font(.subheadline.weight(.semibold).monospacedDigit())
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 8)
+                            .background(chosen ? Color.devil : Color(uiColor: .tertiarySystemFill), in: Capsule())
+                            .foregroundStyle(chosen ? Color.white : Color.primary)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            Slider(value: Binding(get: { player.speed }, set: { player.setSpeed($0) }), in: 0.5...2, step: 0.05) {
+                Text("Speed")
+            } minimumValueLabel: {
+                Image(systemName: "tortoise.fill").foregroundStyle(.secondary)
+            } maximumValueLabel: {
+                Image(systemName: "hare.fill").foregroundStyle(.secondary)
+            }
+            .tint(Color.devil)
+            Text("The pitch stays the same at every speed.").font(.caption).foregroundStyle(.secondary)
+        }
+        .padding(.vertical, 4)
     }
 
     @ViewBuilder

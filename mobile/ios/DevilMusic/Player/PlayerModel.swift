@@ -105,6 +105,9 @@ final class PlayerModel: ObservableObject {
     private var transitionTask: Task<Void, Never>?
     private var sleepTask: Task<Void, Never>?
     private var sleepFactor: Float = 1
+    private var speedTask: Task<Void, Never>?
+    /// The beats a planned DJ mix was made from: the end of this song and the start of the next.
+    private var djGrids: (out: BeatGrid, in: BeatGrid)?
     // Smart shuffle
     private let smart = SmartShuffle()
     private var recommendationsFetched = false
@@ -168,7 +171,7 @@ final class PlayerModel: ObservableObject {
         var songs = items.filter(\.isPlayable)
         guard !songs.isEmpty else { return }
         resetSmart()
-        if shuffled { songs.shuffle() }
+        if shuffled { songs = smartShuffleOrder(items: songs, dj: false, currentBpm: nil) }
         queue = songs
         index = 0
         shuffleMode = shuffled ? .on : .off
@@ -274,7 +277,7 @@ final class PlayerModel: ObservableObject {
         switch shuffleMode {
         case .off:
             shuffleMode = .on
-            if index + 1 < queue.count { queue = Array(queue[...index]) + queue[(index + 1)...].shuffled() }
+            if index + 1 < queue.count { queue = Array(queue[...index]) + smartShuffleOrder(items: Array(queue[(index + 1)...]), dj: false, currentBpm: nil) }
         case .on where settings.smartEnabled:
             shuffleMode = .smart
             if index + 1 < queue.count {
@@ -300,12 +303,24 @@ final class PlayerModel: ObservableObject {
 
     // MARK: Speed and sleep timer
 
+    /// A new speed, in steps of 0.05. The change glides over a fifth of a second instead of jumping; the pitch stays
+    /// where it was (every item uses the spectral time-pitch algorithm, the one made for music).
     func setSpeed(_ rate: Double) {
-        speed = max(0.5, min(2, rate))
-        settings.speed = speed
-        for deck in [player, spare] { deck.defaultRate = Float(speed) }
-        if isPlaying { player.rate = Float(speed) }
+        let target = (max(0.5, min(2, rate)) * 20).rounded() / 20
+        let from = isPlaying ? Double(player.rate) : speed
+        speed = target
+        settings.speed = target
+        for deck in [player, spare] { deck.defaultRate = Float(target) }
         updateNowPlaying()
+        speedTask?.cancel()
+        guard isPlaying, !crossfading, from > 0 else { return }
+        speedTask = Task { [weak self] in
+            for step in 1...8 {
+                guard let self, !Task.isCancelled, self.isPlaying else { return }
+                self.player.rate = Float(from + (target - from) * Double(step) / 8)
+                try? await Task.sleep(nanoseconds: 25_000_000)
+            }
+        }
     }
 
     /// Minutes from now (0 turns it off), or the end of the song with `endOfSong`.
@@ -471,10 +486,7 @@ final class PlayerModel: ObservableObject {
         history.insert(song, at: 0)
         if history.count > 50 { history.removeLast(history.count - 50) }
         library?.recordPlay(song)
-        if shuffleMode == .smart, smart.started(id: song.id, playlistSize: UInt32(max(0, queue.count)), share: settings.smartShare),
-           let found = smart.take(queued: queue.map(\.id)) {
-            queue.insert(found, at: index + 1)
-        }
+        if shuffleMode == .smart { smartStarted(song) }
         NowPlayingBridge.shared.songStarted(song, recent: history)
         canvas.update(for: song, look: LookStore.shared.current)
     }
@@ -717,6 +729,7 @@ final class PlayerModel: ObservableObject {
             guard self.token == selection, let tail, let head else { return }
             if let plan = djMixPlan(outGrid: tail, inGrid: head, duration: length), self.elapsed < plan.startAt {
                 self.djPlan = plan
+                self.djGrids = (tail, head)
                 Diagnostics.note("DJ mix planned: \(Int(tail.bpm)) to \(Int(head.bpm)) BPM, \(plan.beats) beats")
             }
         }
@@ -748,6 +761,8 @@ final class PlayerModel: ObservableObject {
         lastStream = next.offline ? nil : next.url
         prepared = nil
         djPlan = nil
+        let grids = djGrids
+        djGrids = nil
         observe(item, song: next.song, selection: selection)
         incoming.volume = 0
         incoming.replaceCurrentItem(with: item)
@@ -772,6 +787,15 @@ final class PlayerModel: ObservableObject {
                 let levels = plan != nil ? djFade(progress: progress) : FadeLevels(incoming: sin(progress * .pi / 2), outgoing: cos(progress * .pi / 2))
                 incoming.volume = Float(levels.incoming) * self.sleepFactor
                 outgoing.volume = Float(levels.outgoing) * self.sleepFactor
+                // A second in, the next song's beats are put on the current song's (it is still quiet then).
+                if let plan, let grids, step == 20 {
+                    let inTime = incoming.currentTime().seconds
+                    let offset = djBeatOffset(outTime: outgoing.currentTime().seconds, outGrid: grids.out, outPeriod: plan.outPeriod,
+                                              inTime: inTime, inGrid: grids.in, inPeriod: plan.inPeriod)
+                    if offset.isFinite, abs(offset) > 0.015, inTime.isFinite {
+                        incoming.seek(to: CMTime(seconds: max(0, inTime - offset), preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+                    }
+                }
                 try? await Task.sleep(nanoseconds: UInt64(length / Double(steps) * 1_000_000_000))
             }
             guard let self, !Task.isCancelled else { return }
@@ -813,25 +837,51 @@ final class PlayerModel: ObservableObject {
         preparedFor = nil
         analysedFor = nil
         djPlan = nil
+        djGrids = nil
     }
 
     // MARK: Smart shuffle
 
-    /// Recommendations in the spirit of the queue: the radio of the song playing (one catalog request).
-    private func fetchRecommendations() {
-        guard !recommendationsFetched, let seed = current, seed.isStreamable else { return }
-        recommendationsFetched = true
-        Task { [weak self] in
-            guard let page = try? await Core.page(for: seed) else { return }
-            guard let self, self.shuffleMode == .smart else { return }
-            let known = Set(self.queue.map(\.id))
-            self.smart.offer(items: page.shelves.flatMap(\.items).filter { $0.isStreamable && !known.contains($0.id) })
+    /// The playlist's own songs, without smart shuffle's recommendations (desktop `playlistSize`).
+    private var playlistSize: Int { queue.filter { !smart.isRecommendation(id: $0.id) }.count }
+
+    /// Desktop `smartStarted`: after enough songs of the playlist a recommendation goes in to play next; the pool is
+    /// filled again when fewer than three wait.
+    private func smartStarted(_ song: MediaItem) {
+        if smart.started(id: song.id, playlistSize: UInt32(playlistSize), share: settings.smartShare) {
+            Task { [weak self] in await self?.insertRecommendation() }
+        } else if smart.waiting() < 3 {
+            fetchRecommendations()
         }
+    }
+
+    private func insertRecommendation() async {
+        if smart.waiting() == 0 { await fillRecommendations() }
+        guard shuffleMode == .smart, current != nil, let found = smart.take(queued: queue.map(\.id)) else { return }
+        queue.insert(found, at: index + 1)
+        forgetPrepared()
+    }
+
+    private func fetchRecommendations() {
+        Task { [weak self] in await self?.fillRecommendations() }
+    }
+
+    /// Recommendations in the spirit of the playlist (desktop `fillSmartPicks`): the radio of a random song of the
+    /// playlist (one catalog request at a time, only for playlists of fifteen songs or more), its first twelve
+    /// songs that are not queued already.
+    private func fillRecommendations() async {
+        guard !recommendationsFetched, shuffleMode == .smart, playlistSize >= 15 else { return }
+        let base = queue.filter { $0.isStreamable && !smart.isRecommendation(id: $0.id) }
+        guard let seed = base.randomElement() else { return }
+        recommendationsFetched = true
+        defer { recommendationsFetched = false }
+        guard let page = try? await Core.page(for: seed), shuffleMode == .smart else { return }
+        let known = Set(queue.map(\.id))
+        smart.offer(items: Array(page.shelves.flatMap(\.items).filter { $0.isStreamable && $0.id != seed.id && !known.contains($0.id) }.prefix(12)))
     }
 
     private func resetSmart() {
         let taken = Set(smart.reset())
-        recommendationsFetched = false
         guard !taken.isEmpty, index + 1 < queue.count else { return }
         queue = Array(queue[...index]) + queue[(index + 1)...].filter { !taken.contains($0.id) }
     }

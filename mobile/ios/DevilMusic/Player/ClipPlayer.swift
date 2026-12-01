@@ -362,33 +362,70 @@ struct VideoLayerView: UIViewRepresentable {
     }
 }
 
-/// The music video full screen, turned on its side to fill the phone held landscape. A tap closes it.
+/// The music video big: full screen in portrait, filling the screen (a double tap shows it whole instead), and
+/// turned on its side only when the iPhone itself is held sideways (the app stays portrait, so the picture follows
+/// the device's own orientation). A swipe down closes it.
 struct ClipFullScreen: View {
     @ObservedObject var clip: ClipPlayer
+    /// 0 upright; 90 or -90 while the phone is held sideways.
+    @State private var turn: Double = 0
+    @State private var fill = true
+    @State private var drag: CGSize = .zero
 
     var body: some View {
         GeometryReader { geometry in
-            VideoLayerView(player: clip.video, fill: false)
-                .frame(width: geometry.size.height, height: geometry.size.width)
-                .rotationEffect(.degrees(90))
+            let sideways = turn != 0
+            VideoLayerView(player: clip.video, fill: sideways ? false : fill)
+                .frame(width: sideways ? geometry.size.height : geometry.size.width,
+                       height: sideways ? geometry.size.width : geometry.size.height)
+                .rotationEffect(.degrees(turn))
                 .position(x: geometry.size.width / 2, y: geometry.size.height / 2)
         }
         .background(Color.black)
         .ignoresSafeArea()
-        .overlay(alignment: .topTrailing) {
-            Button { clip.fullScreen = false } label: {
-                Image(systemName: "xmark")
-                    .font(.headline)
-                    .foregroundStyle(.white)
-                    .frame(width: 40, height: 40)
-                    .floatingSurface(cornerRadius: 20)
-            }
-            .padding(16)
-            .accessibilityLabel(Text("Close"))
+        .offset(x: turn == 0 ? 0 : (turn > 0 ? -1 : 1) * max(0, downward), y: turn == 0 ? max(0, downward) : 0)
+        .opacity(1 - min(0.4, max(0, downward) / 600))
+        .contentShape(Rectangle())
+        .gesture(DragGesture(minimumDistance: 10)
+            .onChanged { value in drag = value.translation }
+            .onEnded { _ in
+                if downward > 110 { clip.fullScreen = false } else { withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { drag = .zero } }
+            })
+        .onTapGesture(count: 2) {
+            guard turn == 0 else { return }
+            withAnimation(.easeInOut(duration: 0.25)) { fill.toggle() }
         }
-        .onTapGesture { clip.fullScreen = false }
+        .onAppear {
+            UIDevice.current.beginGeneratingDeviceOrientationNotifications()
+            follow(animated: false)
+        }
+        .onDisappear { UIDevice.current.endGeneratingDeviceOrientationNotifications() }
+        .onReceive(NotificationCenter.default.publisher(for: UIDevice.orientationDidChangeNotification)) { _ in follow(animated: true) }
         .statusBarHidden()
+        .persistentSystemOverlays(.hidden)
         .environment(\.colorScheme, .dark)
+        .accessibilityElement()
+        .accessibilityLabel(Text("Video"))
+        .accessibilityAction(.escape) { clip.fullScreen = false }
+    }
+
+    /// How far the finger moved toward the floor: down the screen upright, across it while the phone is sideways.
+    private var downward: CGFloat {
+        if turn == 0 { return drag.height }
+        // Held with its top to the left (the picture turned clockwise), the floor is toward the screen's left edge.
+        return turn > 0 ? -drag.width : drag.width
+    }
+
+    private func follow(animated: Bool) {
+        let next: Double
+        switch UIDevice.current.orientation {
+        case .landscapeLeft: next = 90
+        case .landscapeRight: next = -90
+        case .portrait: next = 0
+        default: return
+        }
+        guard next != turn else { return }
+        if animated { withAnimation(.easeInOut(duration: 0.35)) { turn = next } } else { turn = next }
     }
 }
 

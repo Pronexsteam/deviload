@@ -5,19 +5,11 @@ import WidgetKit
 import ActivityKit
 #endif
 
-/// Tells the home-screen widget and the Live Activity what plays. The widget reads a file in the App Group
-/// container (written only when the signer granted one, see `SharedNowPlaying`); the Live Activity needs no group:
-/// the app starts it (only possible while the app is in front) and updates it on each song and each pause. Its
-/// progress is drawn by the system from the start time, so nothing is sent every second.
+/// Tells the home-screen widget what plays: it reads a file in the App Group container, written only when the
+/// signer granted one (see `SharedNowPlaying`). The Lock Screen shows the system's own Now Playing controls.
 @MainActor
 final class NowPlayingBridge {
     static let shared = NowPlayingBridge()
-
-    /// Settings: whether the Live Activity shows (on by default).
-    static var liveActivityEnabled: Bool {
-        get { UserDefaults.standard.object(forKey: "liveActivity") as? Bool ?? true }
-        set { UserDefaults.standard.set(newValue, forKey: "liveActivity") }
-    }
 
     private var song: MediaItem?
     private var recent: [SharedSong] = []
@@ -53,7 +45,6 @@ final class NowPlayingBridge {
             self.isPlaying = isPlaying
             writeShared()
         }
-        updateActivity(song: song, isPlaying: isPlaying, elapsed: elapsed, duration: duration)
     }
 
     private func writeShared() {
@@ -72,36 +63,9 @@ final class NowPlayingBridge {
         }
     }
 
-    // MARK: Live Activity
-
-    private func updateActivity(song: MediaItem, isPlaying: Bool, elapsed: Double, duration: Double) {
-        #if canImport(ActivityKit)
-        guard #available(iOS 16.1, *) else { return }
-        guard Self.liveActivityEnabled, ActivityAuthorizationInfo().areActivitiesEnabled else { endActivity(); return }
-        let state = NowPlayingAttributes.ContentState(
-            title: song.title, artist: song.artistLine, isPlaying: isPlaying,
-            startedAt: isPlaying ? Date().addingTimeInterval(-elapsed) : nil, duration: duration, elapsed: elapsed)
-        let running = Activity<NowPlayingAttributes>.activities.first
-        let inFront = UIApplication.shared.applicationState == .active
-        do {
-            if #available(iOS 16.2, *) {
-                let content = ActivityContent(state: state, staleDate: nil)
-                if let running { Task { await running.update(content) } } else if inFront {
-                    _ = try Activity.request(attributes: NowPlayingAttributes(), content: content, pushType: nil)
-                }
-            } else {
-                if let running { Task { await running.update(using: state) } } else if inFront {
-                    _ = try Activity.request(attributes: NowPlayingAttributes(), contentState: state, pushType: nil)
-                }
-            }
-        } catch {
-            Diagnostics.note("Live Activity not started: \(error.localizedDescription)")
-        }
-        #endif
-    }
-
-    /// Ends the Live Activity (turned off in Settings, or the app is closing).
-    func endActivity() {
+    /// The earlier builds showed the song as a Live Activity too, a second player under the system's own on the
+    /// Lock Screen. It is gone; one left running by such a build is ended when the app starts.
+    func endLeftoverActivities() {
         #if canImport(ActivityKit)
         guard #available(iOS 16.1, *) else { return }
         for activity in Activity<NowPlayingAttributes>.activities {

@@ -26,10 +26,11 @@ struct DevilMusicApp: App {
             RootView()
                 .withStores(player: player, library: library, downloads: downloads, router: router)
                 .tint(Color.devil)
+                .onAppear { NowPlayingBridge.shared.endLeftoverActivities() }
                 .onOpenURL { url in
                     guard url.scheme == "devilmusic" else { return }
                     if url.host == "sync" { router.syncLink = SyncLink(link: url.absoluteString) }
-                    // The widget and the Live Activity open the player.
+                    // The widget opens the player.
                     if url.host == "player", player.current != nil { player.showFullPlayer = true }
                 }
         }

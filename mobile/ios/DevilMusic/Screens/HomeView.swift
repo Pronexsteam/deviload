@@ -98,9 +98,9 @@ struct HomeView: View {
             } else {
                 tile(.items(title: String(localized: "Your Mixes"), items: mixes), "Your Mixes", "sparkles", detail: count(mixes.count))
             }
-            // Pinned playlists join the tiles (desktop home tiles), at most four.
+            // Pinned playlists join the tiles with their cover collage (desktop home tiles), at most four.
             ForEach(library.snapshot.playlists.filter(\.pinned).prefix(4), id: \.id) { list in
-                tile(.playlist(id: list.id), LocalizedStringKey(stringLiteral: ""), "pin.fill", detail: count(list.items.count), verbatim: list.name)
+                tile(.playlist(id: list.id), LocalizedStringKey(stringLiteral: ""), "", detail: count(list.items.count), verbatim: list.name, playlist: list)
             }
         }
         .padding(.horizontal, 20)
@@ -108,13 +108,17 @@ struct HomeView: View {
 
     private func count(_ value: Int) -> String? { value > 0 ? "\(value)" : nil }
 
-    private func tile(_ destination: Destination, _ title: LocalizedStringKey, _ symbol: String, detail: String?, busy: Bool = false, verbatim: String? = nil) -> some View {
+    private func tile(_ destination: Destination, _ title: LocalizedStringKey, _ symbol: String, detail: String?, busy: Bool = false, verbatim: String? = nil, playlist: Playlist? = nil) -> some View {
         NavigationLink(value: destination) {
             HStack(spacing: 10) {
-                Image(systemName: symbol)
-                    .font(.title3)
-                    .foregroundStyle(Color.devil)
-                    .frame(width: 28)
+                if let playlist {
+                    PlaylistArtwork(items: playlist.items, name: playlist.name, size: 38, cornerRadius: 7)
+                } else {
+                    Image(systemName: symbol)
+                        .font(.title3)
+                        .foregroundStyle(Color.devil)
+                        .frame(width: 28)
+                }
                 VStack(alignment: .leading, spacing: 1) {
                     (verbatim.map { Text(verbatim: $0) } ?? Text(title))
                         .font(.subheadline.weight(.semibold))

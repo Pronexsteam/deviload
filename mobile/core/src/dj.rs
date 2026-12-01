@@ -169,10 +169,24 @@ pub(crate) fn tempo_of(dir: &Path, id: &str) -> Option<f64> {
     tempos(dir).as_ref()?.iter().find(|(known, _)| known == id).map(|(_, bpm)| *bpm)
 }
 
-/// Smart shuffle's order (desktop weighted draw): each next song drawn in proportion to how readily it should come
-/// up (heard lately or often skipped: later) and, with DJ mix on, how well it meets the tempo of the song before it.
+/// The artist a song is by, for spreading them out (desktop `artistOf`): the first linked artist, else the
+/// subtitle's first part.
+fn artist_of(item: &MediaItem) -> String {
+    let name = item.artists.first().cloned().unwrap_or_else(|| item.subtitle.split(" \u{b7} ").next().unwrap_or("").split(" \u{2022} ").next().unwrap_or("").to_owned());
+    name.trim().to_lowercase()
+}
+
+/// The shuffled order (desktop `createPlaybackOrder` with `spreadDraw` and the shuffle weights): each next song is
+/// drawn in proportion to how readily it should come up (heard lately or often skipped: later) and, with smart
+/// shuffle and DJ mix on (`dj`), how well it meets the tempo of the song before it; a song by the same artist as
+/// the one before is drawn again, up to four times, when the pool allows it.
 pub(crate) fn smart_order(dir: &Path, items: Vec<MediaItem>, dj: bool, first_bpm: Option<f64>, history: &dyn Fn(&str) -> Option<(f64, f64)>, now_ms: f64) -> Vec<MediaItem> {
     let mut rng = rand::rng();
+    smart_order_with(dir, items, dj, first_bpm, history, now_ms, &mut || rng.random::<f64>(), None)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn smart_order_with(dir: &Path, items: Vec<MediaItem>, dj: bool, first_bpm: Option<f64>, history: &dyn Fn(&str) -> Option<(f64, f64)>, now_ms: f64, random: &mut dyn FnMut() -> f64, previous: Option<String>) -> Vec<MediaItem> {
     let mut pool: Vec<(MediaItem, f64, Option<f64>)> = items.into_iter().map(|item| {
         let weight = history(&item.id).map_or(1.0, |(last, score)| repeat_weight(last, score, now_ms));
         let bpm = if dj { tempo_of(dir, &item.id) } else { None };
@@ -180,11 +194,18 @@ pub(crate) fn smart_order(dir: &Path, items: Vec<MediaItem>, dj: bool, first_bpm
     }).collect();
     let mut order = Vec::with_capacity(pool.len());
     let mut current = first_bpm;
+    let mut last_artist = previous;
     while !pool.is_empty() {
         let weights: Vec<f64> = pool.iter().map(|(_, weight, bpm)| weight * current.zip(*bpm).map_or(1.0, |(c, b)| tempo_weight(c, b))).collect();
-        let index = weighted_index(&weights, rng.random::<f64>());
-        let (item, _, bpm) = pool.swap_remove(index);
+        let mut index = weighted_index(&weights, random());
+        for _ in 0..4 {
+            let same = last_artist.as_deref().is_some_and(|artist| !artist.is_empty() && artist_of(&pool[index].0) == artist);
+            if !same || pool.len() < 2 { break; }
+            index = weighted_index(&weights, random());
+        }
+        let (item, _, bpm) = pool.remove(index);
         if bpm.is_some() { current = bpm; }
+        last_artist = Some(artist_of(&item));
         order.push(item);
     }
     order
@@ -338,6 +359,24 @@ mod tests {
         assert!(!shuffle.started("r2".into(), 20, 0.25));
         assert_eq!(shuffle.reset(), vec!["r2".to_owned()]);
         assert_eq!(shuffle.waiting(), 0);
+    }
+
+    #[test]
+    fn the_same_artist_is_drawn_again_when_the_pool_allows() {
+        let dir = tempfile::tempdir().unwrap();
+        let item = |id: &str, artist: &str| MediaItem { id: id.into(), kind: crate::ItemKind::Song, title: id.into(), subtitle: String::new(), artists: vec![artist.into()], artwork_url: String::new(), duration_seconds: None, video_id: None };
+        // The first draw always lands on the first song; the redraw on the last.
+        let draws = [0.0, 0.0, 0.99, 0.0, 0.0];
+        let mut next = 0;
+        let mut random = || { let value = draws.get(next).copied().unwrap_or(0.0); next += 1; value };
+        let order = smart_order_with(dir.path(), vec![item("a", "One"), item("b", "One"), item("c", "Two")], false, None, &|_| None, 0.0, &mut random, None);
+        assert_eq!(order[0].id, "a");
+        assert_eq!(order[1].id, "c", "a song by another artist follows when there is one");
+        // Songs heard today come up less readily: with a draw in the middle, the fresh song wins.
+        let heard = |id: &str| (id == "a").then_some((1_000.0, 0.0));
+        let mut middle = || 0.5;
+        let order = smart_order_with(dir.path(), vec![item("a", "One"), item("c", "Two")], false, None, &heard, 2_000.0, &mut middle, None);
+        assert_eq!(order[0].id, "c");
     }
 
     #[test]

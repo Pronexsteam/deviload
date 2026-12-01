@@ -175,36 +175,47 @@ struct LyricPreview: View {
 struct LyricChip: View {
     @ObservedObject var clock: PlaybackClock
     @EnvironmentObject private var player: PlayerModel
+    /// The line on show: it follows `text` with a slide, so the lines flow by like running text.
+    @State private var shown: String?
 
     var body: some View {
         Group {
-            if let line = text {
+            if let line = shown {
                 Button {
                     withAnimation(.easeInOut(duration: 0.35)) { player.showLyrics = true }
                 } label: {
                     HStack(spacing: 8) {
                         Image(systemName: "music.note").font(.footnote.weight(.semibold))
-                        Text(verbatim: line)
-                            .font(.subheadline.weight(.semibold))
-                            .lineLimit(1)
-                            .id(line)
-                            .transition(.opacity.combined(with: .move(edge: .bottom)))
+                        ZStack(alignment: .leading) {
+                            // The old line rises out at the top while the new one rises in from below; a long line
+                            // then glides sideways.
+                            MarqueeText(text: line, font: .subheadline.weight(.semibold), speed: 40, delay: 0.7)
+                                .id(line)
+                                .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity),
+                                                        removal: .move(edge: .top).combined(with: .opacity)))
+                        }
+                        .frame(height: 22)
+                        .clipped()
                         Image(systemName: "chevron.right").font(.caption.weight(.bold)).opacity(0.6)
-                        Spacer(minLength: 0)
                     }
                     .foregroundStyle(.white.opacity(0.75))
                     .frame(height: 22)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .animation(.easeOut(duration: 0.25), value: line)
                 .accessibilityLabel(Text("Lyrics"))
                 .accessibilityValue(Text(verbatim: line))
             } else {
                 Color.clear.frame(height: 22)
             }
         }
-        .onAppear { player.loadLyrics() }
+        .onAppear {
+            player.loadLyrics()
+            shown = text
+        }
+        .onChange(of: text) { next in
+            withAnimation(.spring(response: 0.55, dampingFraction: 0.9)) { shown = next }
+        }
     }
 
     /// The line to show, "Instrumental" in a gap, nil without lyrics.

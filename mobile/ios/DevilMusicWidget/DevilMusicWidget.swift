@@ -1,15 +1,13 @@
-import ActivityKit
 import SwiftUI
 import WidgetKit
 
-/// Devil Music's home-screen widget (now playing, recently played) and the Live Activity of the song playing.
-/// The widget reads what the app shares in the App Group container (`SharedNowPlaying`); without a granted group
-/// (see that file) it shows a placeholder that opens the app.
+/// Devil Music's home-screen widget: the song playing and the songs before it. It reads what the app shares in the
+/// App Group container (`SharedNowPlaying`); without a granted group (see that file) it shows a placeholder that
+/// opens the app. The Lock Screen keeps the system's own Now Playing controls (no Live Activity).
 @main
 struct DevilMusicWidgets: WidgetBundle {
     var body: some Widget {
         NowPlayingWidget()
-        NowPlayingLiveActivity()
     }
 }
 
@@ -90,7 +88,7 @@ struct NowPlayingWidgetView: View {
             }
         } else {
             VStack(spacing: 8) {
-                Image(systemName: "music.note").font(.title).foregroundStyle(devilRed)
+                Image("DevilMusicMark").resizable().scaledToFit().frame(width: 52, height: 52)
                 Text("Open Devil Music").font(.footnote.weight(.semibold)).foregroundStyle(.white).multilineTextAlignment(.center)
             }
         }
@@ -107,10 +105,7 @@ struct NowPlayingWidgetView: View {
             if let image = entry.cover {
                 Image(uiImage: image).resizable().scaledToFill()
             } else {
-                ZStack {
-                    Color.white.opacity(0.1)
-                    Image(systemName: "music.note").foregroundStyle(.white.opacity(0.5))
-                }
+                Image("DevilMusicMark").resizable().scaledToFill()
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -125,91 +120,5 @@ private struct WidgetBackground: ViewModifier {
         } else {
             content.padding().background(Color(red: 0.08, green: 0.06, blue: 0.07))
         }
-    }
-}
-
-// MARK: Live Activity
-
-struct NowPlayingLiveActivity: Widget {
-    var body: some WidgetConfiguration {
-        ActivityConfiguration(for: NowPlayingAttributes.self) { context in
-            LockScreenActivity(state: context.state)
-                .activityBackgroundTint(Color.black.opacity(0.75))
-                .activitySystemActionForegroundColor(.white)
-                .widgetURL(URL(string: "devilmusic://player"))
-        } dynamicIsland: { context in
-            DynamicIsland {
-                DynamicIslandExpandedRegion(.leading) {
-                    ActivityCover().frame(width: 44, height: 44)
-                }
-                DynamicIslandExpandedRegion(.center) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(verbatim: context.state.title).font(.headline).lineLimit(1)
-                        Text(verbatim: context.state.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                    }
-                }
-                DynamicIslandExpandedRegion(.bottom) {
-                    ActivityProgress(state: context.state)
-                }
-            } compactLeading: {
-                Image(systemName: context.state.isPlaying ? "waveform" : "pause.fill").foregroundStyle(devilRed)
-            } compactTrailing: {
-                Text(verbatim: context.state.title).font(.caption2).lineLimit(1).frame(maxWidth: 64)
-            } minimal: {
-                Image(systemName: "music.note").foregroundStyle(devilRed)
-            }
-            .widgetURL(URL(string: "devilmusic://player"))
-        }
-    }
-}
-
-private struct LockScreenActivity: View {
-    let state: NowPlayingAttributes.ContentState
-
-    var body: some View {
-        HStack(spacing: 12) {
-            ActivityCover().frame(width: 52, height: 52)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(verbatim: state.title).font(.headline).foregroundStyle(.white).lineLimit(1)
-                Text(verbatim: state.artist).font(.subheadline).foregroundStyle(.white.opacity(0.7)).lineLimit(1)
-                ActivityProgress(state: state)
-            }
-            Image(systemName: state.isPlaying ? "waveform" : "pause.fill")
-                .font(.title3)
-                .foregroundStyle(devilRed)
-        }
-        .padding(14)
-    }
-}
-
-/// The progress, drawn by the system from the start time while playing; still while paused.
-private struct ActivityProgress: View {
-    let state: NowPlayingAttributes.ContentState
-
-    var body: some View {
-        if let start = state.startedAt, state.duration > 0, state.isPlaying {
-            ProgressView(timerInterval: start...start.addingTimeInterval(state.duration), countsDown: false) { EmptyView() } currentValueLabel: { EmptyView() }
-                .tint(devilRed)
-        } else {
-            ProgressView(value: state.duration > 0 ? min(1, state.elapsed / state.duration) : 0)
-                .tint(devilRed)
-        }
-    }
-}
-
-/// The cover the app shared, when there is a group container; a note otherwise.
-private struct ActivityCover: View {
-    var body: some View {
-        Group {
-            if let url = SharedNowPlaying.coverURL, let data = try? Data(contentsOf: url), let image = UIImage(data: data) {
-                Image(uiImage: image).resizable().scaledToFill()
-            } else {
-                ZStack {
-                    Color.white.opacity(0.12)
-                    Image(systemName: "music.note").foregroundStyle(.white.opacity(0.6))
-                }
-            }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 }
