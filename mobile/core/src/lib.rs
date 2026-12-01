@@ -49,6 +49,7 @@ mod youtube_library;
 // The core's own: sign-in files from the app's web view, the library store, LRC lines, crate items for the above.
 mod accounts;
 mod clips;
+mod desktop_sync;
 mod home;
 mod library;
 mod lrc;
@@ -56,6 +57,7 @@ mod mp4;
 mod shims;
 
 pub use accounts::WebCookie;
+pub use desktop_sync::SyncSummary;
 pub use home::{HomePage, HomeShelf, HomeShelfKind};
 pub use library::{ImportSummary, LibrarySnapshot, Playlist, SyncedList};
 
@@ -598,6 +600,14 @@ pub fn remove_from_playlist(id: String, song_id: String) -> Result<LibrarySnapsh
 /// The playlist's songs in this order (ids not named keep their order at the end).
 #[uniffi::export]
 pub fn reorder_playlist(id: String, song_ids: Vec<String>) -> Result<LibrarySnapshot, CoreError> { library::reorder_playlist(&id, &song_ids).map_err(failed) }
+
+/// Syncs with desktop Devil Music on the same Wi-Fi from its QR code (`devilmusic://sync?...`): the computer's
+/// library joins this one, and this one's liked songs and playlists are added on the computer.
+#[uniffi::export]
+pub async fn sync_with_desktop(link: String) -> Result<SyncSummary, CoreError> {
+    tauri::async_runtime::spawn_blocking(move || desktop_sync::run(&link)).await
+        .map_err(|_| CoreError::Failed { message: "The sync did not finish".into() })?.map_err(failed)
+}
 
 /// The library as a desktop music profile (JSON, `devil-music-profile` version 3).
 #[uniffi::export]

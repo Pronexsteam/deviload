@@ -546,6 +546,18 @@ pub(crate) fn export() -> Result<String, String> {
     with_store(|store| serde_json::to_string(&store.profile).map_err(|_| "Could not export the library".into()))
 }
 
+/// The liked songs and playlists as a `devil-music-collection` (version 1), which desktop Devil Music adds to its
+/// library without replacing anything (`src/music-collection-transfer.js`). Only YouTube songs travel: the
+/// collection format takes no other ids.
+pub(crate) fn collection_document() -> Result<String, String> {
+    with_store(|store| {
+        let saved = &store.profile.saved;
+        let songs = |tracks: &[Track]| -> Vec<Value> { tracks.iter().filter(|track| video_id(&track.id)).filter_map(|track| serde_json::to_value(track).ok()).collect() };
+        let playlists: Vec<Value> = saved.playlists.iter().map(|list| json!({"id": list.id, "name": list.name, "items": songs(&list.items)})).collect();
+        Ok(json!({"format": "devil-music-collection", "version": 1, "favorites": songs(&saved.favorites), "playlists": playlists}).to_string())
+    })
+}
+
 /// What an import brought.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct ImportSummary { pub liked: u32, pub playlists: u32, pub collections: u32, pub snapshot: LibrarySnapshot }
@@ -624,6 +636,10 @@ pub(crate) fn remember_match(key: &str, video: &str) -> Result<(), String> {
 
 #[cfg(test)]
 pub(crate) fn reset_for_tests(dir: &Path) { open(dir); }
+
+/// The library store is one per process: tests elsewhere that use it take this lock too.
+#[cfg(test)]
+pub(crate) fn tests_serial() -> std::sync::MutexGuard<'static, ()> { tests::SERIAL.lock().unwrap_or_else(|p| p.into_inner()) }
 
 #[cfg(test)]
 mod tests {
@@ -721,6 +737,19 @@ mod tests {
         let file: Value = serde_json::from_slice(&fs::read(dir.path().join(FILE)).unwrap()).unwrap();
         assert_eq!(file["taste"]["entries"]["abcdefghijk"]["item"]["kind"], "song");
         assert!(file["taste"]["entries"]["abcdefghijk"]["lastPlayed"].as_f64().unwrap() > 0.0);
+    }
+
+    #[test]
+    fn the_collection_for_the_desktop_holds_youtube_songs_and_playlists() {
+        let _serial = SERIAL.lock().unwrap_or_else(|p| p.into_inner());
+        let dir = tempfile::tempdir().unwrap();
+        reset_for_tests(dir.path());
+        import(DESKTOP, true).unwrap();
+        let collection: Value = serde_json::from_str(&collection_document().unwrap()).unwrap();
+        assert_eq!((collection["format"].as_str(), collection["version"].as_u64()), (Some("devil-music-collection"), Some(1)));
+        assert_eq!(collection["favorites"].as_array().unwrap().len(), 1, "the desktop's local file stays behind");
+        assert_eq!(collection["playlists"][0]["id"], "p1");
+        assert_eq!(collection["playlists"][0]["items"][0]["id"], "zyxwvutsrq_");
     }
 
     #[test]

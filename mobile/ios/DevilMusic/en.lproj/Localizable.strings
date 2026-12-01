@@ -136,3 +136,10 @@
 "No video for this song" = "No video for this song";
 "Skipping to the next song…" = "Skipping to the next song…";
 "Video" = "Video";
+"Devil Music needs the camera to read the code. Allow it in the iPhone's Settings, or open the code with the Camera app." = "Devil Music needs the camera to read the code. Allow it in the iPhone's Settings, or open the code with the Camera app.";
+"On the computer, open Devil Music, Settings, Music profile and choose Sync with iPhone. Then point the camera at the code. Both must be on the same Wi-Fi." = "On the computer, open Devil Music, Settings, Music profile and choose Sync with iPhone. Then point the camera at the code. Both must be on the same Wi-Fi.";
+"Open Settings" = "Open Settings";
+"Scan Again" = "Scan Again";
+"Sync with Computer" = "Sync with Computer";
+"Synced. From the computer: %lld liked songs, %lld playlists, %lld albums and artists. Your liked songs and playlists were added there." = "Synced. From the computer: %lld liked songs, %lld playlists, %lld albums and artists. Your liked songs and playlists were added there.";
+"Syncing with your computer…" = "Syncing with your computer…";

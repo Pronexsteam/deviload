@@ -136,3 +136,10 @@
 "No video for this song" = "Esta canción no tiene vídeo";
 "Skipping to the next song…" = "Pasando a la siguiente canción…";
 "Video" = "Vídeo";
+"Devil Music needs the camera to read the code. Allow it in the iPhone's Settings, or open the code with the Camera app." = "Devil Music necesita la cámara para leer el código. Permítela en los Ajustes del iPhone o abre el código con la app Cámara.";
+"On the computer, open Devil Music, Settings, Music profile and choose Sync with iPhone. Then point the camera at the code. Both must be on the same Wi-Fi." = "En el ordenador, abre Devil Music, Ajustes, Perfil musical y elige Sincronizar con el iPhone. Después apunta la cámara al código. Los dos deben estar en la misma red wifi.";
+"Open Settings" = "Abrir Ajustes";
+"Scan Again" = "Escanear de nuevo";
+"Sync with Computer" = "Sincronizar con el ordenador";
+"Synced. From the computer: %lld liked songs, %lld playlists, %lld albums and artists. Your liked songs and playlists were added there." = "Sincronizado. Del ordenador: %lld canciones que te gustan, %lld listas, %lld álbumes y artistas. Tus canciones que te gustan y tus listas se añadieron allí.";
+"Syncing with your computer…" = "Sincronizando con el ordenador…";

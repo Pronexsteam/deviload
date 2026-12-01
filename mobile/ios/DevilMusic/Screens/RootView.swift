@@ -27,6 +27,10 @@ struct RootView: View {
                         SignInView(service: service).withStores(player: player, library: library, downloads: downloads, router: router)
                     }
                 Color.clear
+                    .sheet(item: $router.syncLink) { code in
+                        DesktopSyncView(initialLink: code.link).withStores(player: player, library: library, downloads: downloads, router: router)
+                    }
+                Color.clear
                     .sheet(item: $router.addToPlaylist) { batch in
                         AddToPlaylistSheet(items: batch.items).withStores(player: player, library: library, downloads: downloads, router: router)
                     }

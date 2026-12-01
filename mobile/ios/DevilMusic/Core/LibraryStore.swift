@@ -121,6 +121,17 @@ final class LibraryStore: ObservableObject {
         do { publish(try await syncAccount(service: service)) } catch { message = Core.message(for: error) }
     }
 
+    /// Syncs with desktop Devil Music from its QR code (both libraries end up with both sides' songs).
+    func syncDesktop(_ link: String) async -> Result<SyncSummary, SyncFailure> {
+        do {
+            let summary = try await syncWithDesktop(link: link)
+            publish(summary.snapshot)
+            return .success(summary)
+        } catch {
+            return .failure(SyncFailure(text: Core.message(for: error)))
+        }
+    }
+
     func signOutOf(_ service: AccountService) {
         apply { try signOut(service: service) }
         refreshAccounts()

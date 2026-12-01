@@ -45,6 +45,14 @@ targets:
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
         ITSAppUsesNonExemptEncryption: false
+        # Syncing with desktop Devil Music: the camera reads its QR code, the library travels over the home Wi-Fi,
+        # and the Camera app can open a code straight in the app (devilmusic://sync?...).
+        NSCameraUsageDescription: Devil Music reads the sync code shown by Devil Music on your computer.
+        NSLocalNetworkUsageDescription: Devil Music syncs your library with Devil Music on your computer over your home Wi-Fi.
+        CFBundleURLTypes:
+          - CFBundleURLName: com.deviload.music.native.sync
+            CFBundleURLSchemes:
+              - devilmusic
         # The app's Documents folder shows in the Files app: a note of what stopped the app at start lands there.
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true

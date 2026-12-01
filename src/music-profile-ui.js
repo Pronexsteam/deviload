@@ -212,6 +212,62 @@ export function wireMusicProfile({ invoke, read, restore }) {
       preview.hidden = false;
     }),
   );
+  // Syncing with Devil Music on an iPhone over Wi-Fi (music_sync.rs): a QR code with this computer's address and a
+  // one-time token. The iPhone reads this profile and sends back its liked songs and playlists, which are added
+  // here the way an imported collection is: nothing is replaced.
+  const sync = document.createElement("div"),
+    syncButton = document.createElement("button"),
+    syncCode = document.createElement("div"),
+    syncNote = document.createElement("p");
+  sync.className = "setting-actions music-phone-sync";
+  syncButton.type = "button";
+  syncButton.className = "outline small";
+  syncCode.hidden = true;
+  syncNote.className = "music-backup-last";
+  sync.append(syncButton, syncCode, syncNote);
+  backup.after(sync);
+  let syncing = false;
+  const syncText = () => (syncButton.textContent = syncing ? t("Stop syncing") : t("Sync with iPhone"));
+  syncText();
+  onLanguageChange(syncText);
+  async function stopSync(message = "") {
+    syncing = false;
+    syncCode.hidden = true;
+    syncCode.replaceChildren();
+    syncNote.textContent = message;
+    syncText();
+    await invoke("music_sync_stop").catch(() => {});
+  }
+  syncButton.addEventListener("click", () =>
+    run(async () => {
+      if (syncing) return stopSync();
+      const { saved, taste } = read();
+      const { link } = await invoke("music_sync_start", { profile: exportMusicProfile(saved, taste) });
+      syncing = true;
+      syncText();
+      syncCode.replaceChildren();
+      syncCode.hidden = false;
+      new window.QRCode(syncCode, {
+        text: link,
+        width: 200,
+        height: 200,
+        colorDark: "#111111",
+        colorLight: "#ffffff",
+        correctLevel: window.QRCode.CorrectLevel.M,
+      });
+      syncNote.textContent = t(
+        "Open Devil Music on your iPhone, go to Settings and scan this code. Both devices must be on the same Wi-Fi.",
+      );
+    }),
+  );
+  window.__TAURI__?.event?.listen?.("music-sync-received", async event => {
+    try {
+      await restore(mergeCollectionTransfer(read(), readCollectionTransfer(String(event.payload))));
+      await stopSync(t("Synced with your iPhone. Its liked songs and playlists were added here."));
+    } catch (error) {
+      status.textContent = errorText(error);
+    }
+  });
   // The weekly copy is made quietly a little after start, so it never slows the app down as it opens.
   if (window.__TAURI__?.core?.invoke)
     setTimeout(async () => {

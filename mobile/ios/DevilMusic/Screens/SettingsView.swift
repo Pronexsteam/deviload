@@ -8,6 +8,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var signingIn: AccountService?
+    @State private var syncing = false
     @State private var importing = false
     @State private var importText: String?
     @State private var exporting = false
@@ -28,6 +29,7 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    Button { syncing = true } label: { Label("Sync with Computer", systemImage: "qrcode.viewfinder") }
                     Button { importing = true } label: { Label("Import Desktop Library", systemImage: "square.and.arrow.down") }
                     Button {
                         if let text = library.exportProfile() {
@@ -81,6 +83,9 @@ struct SettingsView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
+            .background {
+                Color.clear.sheet(isPresented: $syncing) { DesktopSyncView().environmentObject(library) }
             }
             .sheet(item: $signingIn, onDismiss: { library.refreshAccounts() }) { service in
                 SignInView(service: service)

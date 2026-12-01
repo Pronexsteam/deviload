@@ -56,6 +56,8 @@ final class Router: ObservableObject {
     @Published var showSettings = false
     @Published var signIn: AccountService?
     @Published var addToPlaylist: SongBatch?
+    /// A sync code opened with the Camera app (devilmusic://sync?...).
+    @Published var syncLink: SyncLink?
 
     /// Pushes a page on the current tab.
     func open(_ destination: Destination) {
