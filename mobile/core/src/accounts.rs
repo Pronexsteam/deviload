@@ -67,7 +67,9 @@ fn cookie_file_content(cookies: &[WebCookie], name: &str, hosts: &[&str], signed
         let expiry = cookie.expires.unwrap_or(0).max(0);
         if expiry > 0 && expiry <= now as i64 { continue; }
         if !seen.insert((host.clone(), path.to_owned(), cookie.name.clone())) { continue; }
-        proven |= signed_in.contains(&cookie.name.as_str()) && !cookie.value.is_empty();
+        // Only the account's own site proves the sign-in: Google sets some of the same names on google.com
+        // before YouTube has its own (and the account requests need youtube.com's).
+        proven |= on_hosts(&host, &hosts[..1]) && signed_in.contains(&cookie.name.as_str()) && !cookie.value.is_empty();
         let secure = if cookie.secure { "TRUE" } else { "FALSE" };
         out.push_str(&format!(".{host}\tTRUE\t{path}\t{secure}\t{expiry}\t{}\t{}\n", cookie.name, cookie.value));
     }
@@ -131,6 +133,9 @@ mod tests {
         assert!(!content.contains("spotify"));
         assert!(cookie_file_content(&[cookie("SID", "g", ".google.com")], "YouTube", YOUTUBE_HOSTS, crate::YOUTUBE_SIGNED_IN, 100).is_none());
         assert!(cookie_file_content(&[cookie("LOGIN_INFO", "", ".youtube.com")], "YouTube", YOUTUBE_HOSTS, crate::YOUTUBE_SIGNED_IN, 100).is_none());
+        // The SAPISID pair signs the account's requests, so it proves the sign-in too, but only on youtube.com.
+        assert!(cookie_file_content(&[cookie("__Secure-3PAPISID", "s", ".youtube.com")], "YouTube", YOUTUBE_HOSTS, crate::YOUTUBE_SIGNED_IN, 100).is_some());
+        assert!(cookie_file_content(&[cookie("SAPISID", "s", ".google.com")], "YouTube", YOUTUBE_HOSTS, crate::YOUTUBE_SIGNED_IN, 100).is_none());
         assert!(cookie_file_content(&[cookie("LOGIN_INFO", "x", ".youtube.com.evil.test")], "YouTube", YOUTUBE_HOSTS, crate::YOUTUBE_SIGNED_IN, 100).is_none());
         let mut expired = cookie("LOGIN_INFO", "x", ".youtube.com");
         expired.expires = Some(50);

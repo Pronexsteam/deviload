@@ -199,7 +199,7 @@ fn playability(value: &Value) -> Playability {
 }
 
 #[derive(Debug)]
-struct Audio { url: url::Url, size: u64, loudness: Option<f64> }
+struct Audio { url: url::Url, size: u64, loudness: Option<f64>, duration_ms: Option<u64> }
 
 // Dynamic range compression copies carry "drc" in their xtags (URL-safe base64 of a short protobuf).
 fn is_drc(format: &Value) -> bool {
@@ -226,7 +226,12 @@ fn pick_audio(response: &Value) -> Result<Audio, Failure> {
             let size = format["contentLength"].as_str().and_then(|v| v.parse::<u64>().ok()).or_else(|| format["contentLength"].as_u64())
                 .or_else(|| url.query_pairs().find(|(key, _)| key == "clen").and_then(|(_, v)| v.parse().ok()))
                 .filter(|size| *size > 0 && *size <= TRACK_LIMIT)?;
-            Some(Audio { url, size, loudness: loudness(&format["loudnessDb"]).or(fallback_loudness) })
+            // The format's own length: players misread the length of these fragmented files (the native app's
+            // AVPlayer doubles it), so the app takes it from here.
+            let duration_ms = format["approxDurationMs"].as_str().and_then(|v| v.parse::<u64>().ok()).or_else(|| format["approxDurationMs"].as_u64())
+                .or_else(|| response["videoDetails"]["lengthSeconds"].as_str().and_then(|v| v.parse::<u64>().ok()).map(|seconds| seconds * 1000))
+                .filter(|ms| *ms > 0 && *ms < 86_400_000);
+            Some(Audio { url, size, loudness: loudness(&format["loudnessDb"]).or(fallback_loudness), duration_ms })
         })
         .ok_or(Failure::retry(UNSUPPORTED))
 }
@@ -234,9 +239,22 @@ fn pick_audio(response: &Value) -> Result<Audio, Failure> {
 /// One song through the VISIONOS client: a visitor session, the player request, the AAC format, a relay source.
 fn resolve(id: &str, dir: &Path, limit: &Arc<PlaybackLimit>, timeout: Duration, cancelled: &dyn Fn() -> bool) -> Result<(Source, Option<f64>), Failure> {
     let audio = resolve_audio(id, dir, limit, timeout, cancelled)?;
+    if let Some(ms) = audio.duration_ms { note_duration(id, ms); }
     let source = Source::new(audio.url, audio.size, "audio/mp4", VISIONOS_UA, "", limit.clone()).map_err(|_| Failure::new(UNAVAILABLE))?;
     Ok((source.with_music_id(id), audio.loudness))
 }
+
+/// The real lengths of songs resolved in this session, in milliseconds (`approxDurationMs` of the played format).
+static DURATIONS: Mutex<Option<HashMap<String, u64>>> = Mutex::new(None);
+fn note_duration(id: &str, ms: u64) {
+    let mut durations = DURATIONS.lock().unwrap();
+    let map = durations.get_or_insert_with(HashMap::new);
+    if map.len() >= 512 && !map.contains_key(id) { map.clear(); }
+    map.insert(id.to_owned(), ms);
+}
+/// A song's real length in milliseconds, when it was resolved in this session.
+#[allow(dead_code)]
+pub(crate) fn stream_duration_ms(id: &str) -> Option<u64> { DURATIONS.lock().unwrap().as_ref()?.get(id).copied() }
 
 /// A visitor session, the player request and the AAC format: what playback and saving a song share.
 fn resolve_audio(id: &str, dir: &Path, limit: &PlaybackLimit, timeout: Duration, cancelled: &dyn Fn() -> bool) -> Result<Audio, Failure> {
@@ -288,7 +306,10 @@ pub(crate) fn resolve_download(id: &str, dir: &Path, cancelled: &dyn Fn() -> boo
         };
         if cancelled() { return Err(UNAVAILABLE.into()); }
         match resolve_audio(id, dir, &limit, Duration::from_secs(25), cancelled) {
-            Ok(audio) => return Ok((audio.url, audio.size)),
+            Ok(audio) => {
+                if let Some(ms) = audio.duration_ms { note_duration(id, ms); }
+                return Ok((audio.url, audio.size));
+            }
             Err(failure) if failure.retry && attempt == 0 && !cancelled() => continue,
             Err(failure) => return Err(failure.message.into()),
         }
@@ -627,6 +648,17 @@ mod tests {
         let clen = json!({"playerConfig":{"audioConfig":{"loudnessDb":-1.5}},"streamingData":{"adaptiveFormats":[{"itag":140,"url":format!("{good}?clen=4096")}]}});
         let audio = pick_audio(&clen).unwrap();
         assert_eq!((audio.size, audio.loudness), (4096, Some(-1.5)));
+    }
+
+    #[test]
+    fn the_format_length_comes_with_the_audio() {
+        let good = "https://rr3---sn-abc.googlevideo.com/videoplayback";
+        let exact = json!({"streamingData":{"adaptiveFormats":[format(140, good, json!({"approxDurationMs": "123456"}))]}});
+        assert_eq!(pick_audio(&exact).unwrap().duration_ms, Some(123_456));
+        let from_details = json!({"videoDetails":{"lengthSeconds":"203"},"streamingData":{"adaptiveFormats":[format(140, good, json!({}))]}});
+        assert_eq!(pick_audio(&from_details).unwrap().duration_ms, Some(203_000));
+        let unknown = json!({"streamingData":{"adaptiveFormats":[format(140, good, json!({"approxDurationMs": "0"}))]}});
+        assert_eq!(pick_audio(&unknown).unwrap().duration_ms, None);
     }
 
     #[test]

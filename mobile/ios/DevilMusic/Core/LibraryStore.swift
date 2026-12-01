@@ -9,6 +9,8 @@ final class LibraryStore: ObservableObject {
     @Published private(set) var syncing: AccountService?
     /// The last failure, shown once as an alert.
     @Published var message: String?
+    /// A short success message shown at the top for a moment.
+    @Published var banner: String?
 
     private(set) var likedIDs: Set<String> = []
     private(set) var savedIDs: Set<String> = []
@@ -48,6 +50,12 @@ final class LibraryStore: ObservableObject {
     }
 
     func clearRecent() { apply { try clearHistory() } }
+
+    /// How far a song got before it ended or the listener moved on (the desktop's taste: plays and score).
+    func recordListening(_ item: MediaItem, seconds: Double, duration: Double, skipped: Bool) {
+        guard item.isStreamable else { return }
+        try? noteListened(item: item, seconds: seconds, durationSeconds: duration, skipped: skipped)
+    }
 
     // MARK: Albums, artists, catalog playlists
 

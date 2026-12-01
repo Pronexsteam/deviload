@@ -12,6 +12,7 @@ struct MiniPlayerBar: View {
     var body: some View {
         HStack(spacing: 12) {
             ArtworkView(url: player.current?.artworkUrl ?? "", size: style == .accessory ? 32 : 42, cornerRadius: style == .accessory ? 6 : 8)
+                .playerTransitionSource()
             VStack(alignment: .leading, spacing: 1) {
                 Text(player.current?.title ?? String(localized: "Not Playing"))
                     .font(.subheadline.weight(.semibold))
@@ -51,7 +52,7 @@ struct MiniPlayerBar: View {
         .padding(.horizontal, style == .accessory ? 14 : 10)
         .frame(height: style == .accessory ? nil : Self.floatingHeight)
         .background(alignment: .bottom) {
-            if style == .floating { progress }
+            if style == .floating { MiniProgress(clock: player.clock) }
         }
         .contentShape(Rectangle())
         .onTapGesture { if player.current != nil { player.showFullPlayer = true } }
@@ -66,12 +67,17 @@ struct MiniPlayerBar: View {
         return song.artistLine
     }
 
-    private var progress: some View {
+}
+
+/// The thin progress line under the floating mini player; it alone follows the clock.
+private struct MiniProgress: View {
+    @ObservedObject var clock: PlaybackClock
+
+    var body: some View {
         GeometryReader { geometry in
-            let fraction = player.duration > 0 ? min(1, player.elapsed / player.duration) : 0
             Capsule()
                 .fill(Color.devil)
-                .frame(width: geometry.size.width * fraction, height: 2)
+                .frame(width: geometry.size.width * clock.fraction, height: 2)
                 .frame(maxHeight: .infinity, alignment: .bottom)
         }
         .padding(.horizontal, 14)

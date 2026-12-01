@@ -140,25 +140,50 @@ struct PageHeader: View {
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
             if !playable.isEmpty {
-                HStack(spacing: 12) {
-                    Button { player.play(playable, shuffled: false) } label: {
-                        Label("Play", systemImage: "play.fill").frame(maxWidth: .infinity)
-                    }
-                    Button { player.play(playable, shuffled: true) } label: {
-                        Label("Shuffle", systemImage: "shuffle").frame(maxWidth: .infinity)
-                    }
-                    DownloadButton(items: songs)
-                        .foregroundStyle(Color.devil)
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.large)
-                .tint(Color.devil)
-                .font(.body.weight(.semibold))
-                .padding(.top, 4)
+                PlayShuffleRow(songs: songs)
+                    .padding(.top, 4)
             }
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 8)
+    }
+}
+
+/// Play and Shuffle as glass capsules sized to their words (never broken across lines in any language), with the
+/// page's download control.
+struct PlayShuffleRow: View {
+    let songs: [MediaItem]
+    @EnvironmentObject private var player: PlayerModel
+
+    private var playable: [MediaItem] { songs.filter(\.isPlayable) }
+
+    var body: some View {
+        // On a narrow screen in a long language, Shuffle shows its icon alone rather than breaking its word.
+        ViewThatFits(in: .horizontal) {
+            row(shuffleLabel: true)
+            row(shuffleLabel: false)
+        }
+    }
+
+    private func row(shuffleLabel: Bool) -> some View {
+        HStack(spacing: 12) {
+            Button { player.play(playable, shuffled: false) } label: {
+                Label("Play", systemImage: "play.fill").fixedSize()
+            }
+            .buttonStyle(DevilGlassButtonStyle(prominent: true))
+            Button { player.play(playable, shuffled: true) } label: {
+                if shuffleLabel {
+                    Label("Shuffle", systemImage: "shuffle").fixedSize()
+                } else {
+                    Image(systemName: "shuffle").accessibilityLabel(Text("Shuffle"))
+                }
+            }
+            .buttonStyle(DevilGlassButtonStyle())
+            DownloadButton(items: songs)
+                .foregroundStyle(Color.devil)
+                .capsuleGlass()
+        }
+        .fixedSize()
     }
 }
 

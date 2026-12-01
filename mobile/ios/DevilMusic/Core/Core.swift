@@ -33,6 +33,16 @@ enum Core {
         try await homeFeed(language: language, account: account)
     }
 
+    /// The home at once from what is kept (no request), or nil before the core started.
+    static func homeNow(account: Bool) -> HomePage? {
+        try? homePageCached(language: language, account: account)
+    }
+
+    /// The home composed as on the desktop; `force` refreshes the catalog shelves now.
+    static func homeFresh(account: Bool, force: Bool) async throws -> HomePage {
+        try await homePage(language: language, account: account, force: force)
+    }
+
     /// The YouTube song for a Spotify song of a synced list (one search, remembered by the core).
     static func match(_ item: MediaItem) async throws -> MediaItem? {
         try await matchSong(key: item.id, title: item.title, artists: item.artists, durationSeconds: item.durationSeconds, language: language)
@@ -67,9 +77,18 @@ enum Core {
 
     /// A cover address at about `points` × the screen scale pixels.
     static func art(_ url: String, points: CGFloat, scale: CGFloat) -> URL? {
-        guard !url.isEmpty else { return nil }
-        let pixels = UInt32(max(64, min(1024, (points * scale).rounded(.up))))
-        return URL(string: artworkUrl(url: url, size: pixels))
+        artCandidates(url, points: points, scale: scale).first
+    }
+
+    /// The addresses to try for a cover, best first (a large YouTube still may not exist; then the next one).
+    static func artCandidates(_ url: String, points: CGFloat, scale: CGFloat) -> [URL] {
+        artCandidates(url, pixels: points * scale)
+    }
+
+    static func artCandidates(_ url: String, pixels: CGFloat) -> [URL] {
+        guard !url.isEmpty else { return [] }
+        let size = UInt32(max(64, min(2048, pixels.rounded(.up))))
+        return artworkCandidates(url: url, size: size).compactMap(URL.init(string:))
     }
 
     /// Words for an error, from the core's own message when it has one.

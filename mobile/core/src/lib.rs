@@ -48,11 +48,14 @@ mod youtube_library;
 
 // The core's own: sign-in files from the app's web view, the library store, LRC lines, crate items for the above.
 mod accounts;
+mod home;
 mod library;
 mod lrc;
+mod mp4;
 mod shims;
 
 pub use accounts::WebCookie;
+pub use home::{HomePage, HomeShelf, HomeShelfKind};
 pub use library::{ImportSummary, LibrarySnapshot, Playlist, SyncedList};
 
 #[allow(unused_imports)]
@@ -187,6 +190,9 @@ pub struct StreamInfo {
     pub url: String,
     /// The song's loudness against YouTube's reference, in dB, when known.
     pub loudness_db: Option<f64>,
+    /// The song's real length (the format's `approxDurationMs`). AVPlayer misreads the length of these files
+    /// (about twice the real one), so the app uses this for the clock and to end the song.
+    pub duration_ms: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -359,8 +365,8 @@ pub async fn prepare() {
 pub async fn stream(id: String, refresh: bool) -> Result<StreamInfo, CoreError> {
     let found = playback::mobile_music_stream(id.clone(), Some(refresh), None, None, None, None, None, engine()?).await.map_err(CoreError::from_message)?;
     let url = json(&found)?["url"].as_str().map(str::to_owned).ok_or(CoreError::Failed { message: "Could not open this track".into() })?;
-    let loudness_db = playback::music_loudness(id).await.ok().flatten();
-    Ok(StreamInfo { url, loudness_db })
+    let loudness_db = playback::music_loudness(id.clone()).await.ok().flatten();
+    Ok(StreamInfo { url, loudness_db, duration_ms: playback::stream_duration_ms(&id) })
 }
 
 /// Stops waiting for a song the listener has moved away from.
@@ -375,10 +381,11 @@ pub async fn lyrics(title: String, artist: String, duration_seconds: f64) -> Res
 }
 
 /// A cover address at about `size` pixels (as the desktop's `artworkCandidates`): YouTube video stills switch to
-/// the matching still, Google image addresses get the size in their `=w..-h..` or `=s..` suffix.
+/// the matching still (hqdefault above 180 pixels; see `artwork_candidates` for the larger one), Google image
+/// addresses get the size in their `=w..-h..` or `=s..` suffix (up to 2048).
 #[uniffi::export]
 pub fn artwork_url(url: String, size: u32) -> String {
-    let size = size.clamp(64, 1024);
+    let size = size.clamp(64, 2048);
     let Ok(parsed) = url::Url::parse(&url) else { return url };
     if parsed.scheme() != "https" { return url; }
     if parsed.host_str() == Some("i.ytimg.com") {
@@ -397,6 +404,22 @@ pub fn artwork_url(url: String, size: u32) -> String {
         return url;
     }
     resize_suffix(&url, size)
+}
+
+/// The addresses to try for a cover at about `size` pixels, best first (desktop `artworkCandidates`): for a large
+/// YouTube still the maxres still, which not every video has, then hqdefault, then the address as given.
+#[uniffi::export]
+pub fn artwork_candidates(url: String, size: u32) -> Vec<String> {
+    let mut candidates = Vec::new();
+    let sized = artwork_url(url.clone(), size);
+    if size > 480 && sized.contains("i.ytimg.com/") && sized.contains("/hqdefault.") {
+        candidates.push(sized.replacen("/hqdefault.", "/maxresdefault.", 1));
+    }
+    candidates.push(sized);
+    candidates.push(url);
+    candidates.dedup();
+    candidates.retain(|candidate| !candidate.is_empty());
+    candidates
 }
 
 /// Replaces `=w<digits>-h<digits>` or `=s<digits>` (followed by `-`, `?`, `&`, `#` or the end) with `size`.
@@ -446,6 +469,25 @@ pub fn set_liked(item: MediaItem, liked: bool) -> Result<LibrarySnapshot, CoreEr
 /// Saves (or forgets) an album, artist or catalog playlist in the library.
 #[uniffi::export]
 pub fn set_saved(item: MediaItem, saved: bool) -> Result<LibrarySnapshot, CoreError> { library::set_saved(&item, saved).map_err(failed) }
+
+/// Records how long a song was listened to, when it ends or the listener moves on (the desktop's taste: plays,
+/// score and last play feed Listen again, You haven't listened in a while and the favourite artists).
+#[uniffi::export]
+pub fn note_listened(item: MediaItem, seconds: f64, duration_seconds: f64, skipped: bool) -> Result<(), CoreError> {
+    library::note_listened(&item, seconds, duration_seconds, skipped).map_err(failed)
+}
+
+/// The home at once, with no request: the library's shelves and the catalog shelves kept from the last refresh.
+#[uniffi::export]
+pub fn home_page_cached(language: String, account: bool) -> Result<HomePage, CoreError> {
+    Ok(home::cached(&engine_dir()?, &language, account))
+}
+
+/// The home composed as on the desktop, refreshing what is stale (`force` refreshes the catalog shelves now).
+#[uniffi::export]
+pub async fn home_page(language: String, account: bool, force: bool) -> Result<HomePage, CoreError> {
+    Ok(home::load(engine_dir()?, language, account, force).await)
+}
 
 /// Records a song in Recently played (at most 80, newest first).
 #[uniffi::export]
@@ -506,16 +548,19 @@ pub fn account_status() -> Result<AccountStatus, CoreError> {
 #[uniffi::export]
 pub fn save_sign_in(service: AccountService, cookies: Vec<WebCookie>) -> Result<bool, CoreError> {
     let dir = engine_dir()?;
-    match service {
+    let saved = match service {
         AccountService::YouTube => accounts::save_youtube(&dir, &cookies),
         AccountService::Spotify => accounts::save_spotify(&dir, &cookies),
-    }.map_err(failed)
+    }.map_err(failed)?;
+    if saved && service == AccountService::YouTube { home::forget(&dir); }
+    Ok(saved)
 }
 
 /// Deletes the saved sign-in and forgets the lists read from that account.
 #[uniffi::export]
 pub fn sign_out(service: AccountService) -> Result<LibrarySnapshot, CoreError> {
     let dir = engine_dir()?;
+    if service == AccountService::YouTube { home::forget(&dir); }
     match service {
         AccountService::YouTube => accounts::youtube_sign_out(&dir).and_then(|_| library::forget_account("youtube")),
         AccountService::Spotify => accounts::spotify_sign_out(&dir).and_then(|_| library::forget_account("spotify")),
@@ -595,6 +640,8 @@ pub async fn remove_download(id: String) -> Result<bool, CoreError> {
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct DownloadedSong {
     pub item: MediaItem,
+    /// The saved file's real length, read from its own MP4 index (AVPlayer misreads it).
+    pub duration_ms: Option<u64>,
     pub size_bytes: u64,
     /// Unix seconds.
     pub added: u64,
@@ -614,7 +661,10 @@ pub async fn downloads() -> Result<Vec<DownloadedSong>, CoreError> {
         let id = row["id"].as_str()?.to_owned();
         let artists: Vec<String> = row["artists"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect();
         let cover = folder.join(format!("{id}.jpg"));
+        let file = folder.join(format!("{id}.m4a"));
+        let duration_ms = saved_length(&file).or_else(|| row["duration"].as_u64().map(|seconds| seconds * 1000));
         Some(DownloadedSong {
+            duration_ms,
             item: MediaItem {
                 id: id.clone(), kind: ItemKind::Song, title: row["title"].as_str().unwrap_or_default().to_owned(), subtitle: artists.join(", "),
                 artists, artwork_url: row["artwork"].as_str().unwrap_or_default().to_owned(),
@@ -622,10 +672,22 @@ pub async fn downloads() -> Result<Vec<DownloadedSong>, CoreError> {
             },
             size_bytes: row["size"].as_u64().unwrap_or(0),
             added: row["added"].as_u64().unwrap_or(0),
-            file_path: folder.join(format!("{id}.m4a")).to_string_lossy().into_owned(),
+            file_path: file.to_string_lossy().into_owned(),
             cover_path: cover.is_file().then(|| cover.to_string_lossy().into_owned()),
         })
     }).collect())
+}
+
+/// The lengths of saved files, read once per file.
+fn saved_length(file: &std::path::Path) -> Option<u64> {
+    static LENGTHS: std::sync::Mutex<Option<std::collections::HashMap<PathBuf, (u64, Option<u64>)>>> = std::sync::Mutex::new(None);
+    let size = std::fs::metadata(file).ok()?.len();
+    let mut lengths = LENGTHS.lock().unwrap_or_else(|p| p.into_inner());
+    let map = lengths.get_or_insert_with(Default::default);
+    if let Some((known, length)) = map.get(file) { if *known == size { return *length; } }
+    let length = mp4::file_duration_ms(file);
+    map.insert(file.to_owned(), (size, length));
+    length
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -737,7 +799,11 @@ mod tests {
         assert_eq!(artwork_url("https://i.ytimg.com/vi/abcdefghijk/default.jpg".into(), 600), "https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg");
         assert_eq!(artwork_url("https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg?sqp=x".into(), 120), "https://i.ytimg.com/vi/abcdefghijk/mqdefault.jpg?sqp=x");
         assert_eq!(artwork_url("https://lh3.googleusercontent.com/abc=w120-h120-l90-rj".into(), 544), "https://lh3.googleusercontent.com/abc=w544-h544-l90-rj");
-        assert_eq!(artwork_url("https://yt3.ggpht.com/abc=s88-c-k".into(), 2000), "https://yt3.ggpht.com/abc=s1024-c-k");
+        assert_eq!(artwork_url("https://yt3.ggpht.com/abc=s88-c-k".into(), 4000), "https://yt3.ggpht.com/abc=s2048-c-k");
+        assert_eq!(artwork_candidates("https://i.ytimg.com/vi/abcdefghijk/sddefault.jpg".into(), 1200),
+            ["https://i.ytimg.com/vi/abcdefghijk/maxresdefault.jpg", "https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg", "https://i.ytimg.com/vi/abcdefghijk/sddefault.jpg"]);
+        assert_eq!(artwork_candidates("https://lh3.googleusercontent.com/x=w60-h60".into(), 1200), ["https://lh3.googleusercontent.com/x=w1200-h1200", "https://lh3.googleusercontent.com/x=w60-h60"]);
+        assert!(artwork_candidates(String::new(), 300).is_empty());
         assert_eq!(artwork_url("https://lh3.googleusercontent.com/plain".into(), 300), "https://lh3.googleusercontent.com/plain");
         assert_eq!(artwork_url("not a url".into(), 300), "not a url");
     }

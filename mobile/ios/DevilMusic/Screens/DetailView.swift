@@ -93,20 +93,8 @@ struct DetailView: View {
                     .lineLimit(2)
             }
             if !allSongs.isEmpty {
-                HStack(spacing: 12) {
-                    Button { player.play(allSongs, shuffled: false) } label: {
-                        Label("Play", systemImage: "play.fill").frame(maxWidth: .infinity)
-                    }
-                    Button { player.play(allSongs, shuffled: true) } label: {
-                        Label("Shuffle", systemImage: "shuffle").frame(maxWidth: .infinity)
-                    }
-                    DownloadButton(items: allSongs)
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.large)
-                .tint(Color.devil)
-                .font(.body.weight(.semibold))
-                .padding(.top, 6)
+                PlayShuffleRow(songs: allSongs)
+                    .padding(.top, 6)
             }
         }
         .padding(.horizontal, 20)

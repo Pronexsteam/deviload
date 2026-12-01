@@ -132,7 +132,7 @@ extension Color {
 }
 
 /// "3:05" for a song length or a playback position.
-func clock(_ seconds: Double) -> String {
+func timeText(_ seconds: Double) -> String {
     guard seconds.isFinite, seconds >= 0 else { return "0:00" }
     let total = Int(seconds.rounded(.down))
     let hours = total / 3600, minutes = (total % 3600) / 60, rest = total % 60

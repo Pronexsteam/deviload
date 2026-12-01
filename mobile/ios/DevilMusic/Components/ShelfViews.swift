@@ -156,7 +156,7 @@ struct SongRow: View {
                     .font(.footnote)
                     .foregroundStyle(Color.devil)
             } else if let seconds = item.durationSeconds {
-                Text(clock(Double(seconds)))
+                Text(timeText(Double(seconds)))
                     .font(.subheadline.monospacedDigit())
                     .foregroundStyle(.secondary)
             }

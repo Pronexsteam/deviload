@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// A cover from the core's address, sized for the screen, with a quiet placeholder while it loads.
+/// A cover from the core's address, sized for the screen (the best address that loads), with a quiet placeholder
+/// while it loads.
 struct ArtworkView: View {
     let url: String
     var size: CGFloat
@@ -10,7 +11,7 @@ struct ArtworkView: View {
     @Environment(\.displayScale) private var scale
     @State private var image: UIImage?
 
-    private var address: URL? { Core.art(url, points: size, scale: scale) }
+    private var candidates: [URL] { Core.artCandidates(url, points: size, scale: scale) }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: circle ? size / 2 : cornerRadius, style: .continuous)
@@ -28,13 +29,14 @@ struct ArtworkView: View {
         }
         .frame(width: size, height: size)
         .clipShape(shape)
-        .task(id: address) {
-            guard let address else { image = nil; return }
-            if let hit = ImagePipeline.shared.cached(address) { image = hit; return }
+        .task(id: candidates.first) {
+            let candidates = candidates
+            guard !candidates.isEmpty else { image = nil; return }
+            if let hit = ImagePipeline.shared.cached(candidates) { image = hit; return }
             image = nil
-            let loaded = await ImagePipeline.shared.image(address)
+            let loaded = await ImagePipeline.shared.image(candidates)
             guard !Task.isCancelled else { return }
-            withAnimation(.easeOut(duration: 0.2)) { image = loaded }
+            withAnimation(.easeOut(duration: 0.25)) { image = loaded }
         }
         .accessibilityHidden(true)
     }

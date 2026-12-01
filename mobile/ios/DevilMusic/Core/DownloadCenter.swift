@@ -42,6 +42,9 @@ final class DownloadCenter: ObservableObject {
         return URL(fileURLWithPath: song.filePath)
     }
 
+    /// The saved file's real length in seconds (read by the core from the file's own index).
+    func lengthSeconds(for id: String) -> Double? { files[id]?.durationMs.map { Double($0) / 1000 } }
+
     /// The saved cover of a saved song, for showing it offline.
     func coverURL(for id: String) -> URL? { files[id]?.coverPath.map { URL(fileURLWithPath: $0) } }
 
@@ -91,7 +94,11 @@ final class DownloadCenter: ObservableObject {
     }
 
     fileprivate func progressed(id: String, received: UInt64, total: UInt64) {
-        active[id] = Progress(phase: .downloading, fraction: total > 0 ? min(1, Double(received) / Double(total)) : 0)
+        let fraction = total > 0 ? min(1, Double(received) / Double(total)) : 0
+        // Every view that shows a download redraws when this changes: steps of 3% are smooth enough and keep menus
+        // that are open meanwhile still.
+        if let old = active[id], old.phase == .downloading, fraction - old.fraction < 0.03, fraction < 1 { return }
+        active[id] = Progress(phase: .downloading, fraction: fraction)
     }
 
     fileprivate func finished(id: String, error: String?) {

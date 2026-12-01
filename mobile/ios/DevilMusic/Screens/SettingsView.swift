@@ -82,7 +82,7 @@ struct SettingsView: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
-            .sheet(item: $signingIn) { service in
+            .sheet(item: $signingIn, onDismiss: { library.refreshAccounts() }) { service in
                 SignInView(service: service)
                     .environmentObject(library)
             }
@@ -107,6 +107,8 @@ struct SettingsView: View {
             .alert(notice ?? "", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
                 Button("OK", role: .cancel) {}
             }
+            .banner(text: library.banner) { library.banner = nil }
+            .onAppear { library.refreshAccounts() }
         }
     }
 

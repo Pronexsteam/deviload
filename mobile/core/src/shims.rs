@@ -4,8 +4,9 @@
 //! the desktop behaviour.
 use std::{path::{Path, PathBuf}, process::Command};
 
-/// Cookie names that mark a saved YouTube sign-in (desktop `lib.rs`).
-pub(crate) const YOUTUBE_SIGNED_IN: &[&str] = &["LOGIN_INFO"];
+/// Cookie names that mark a saved YouTube sign-in: the desktop's LOGIN_INFO (desktop `lib.rs`), and the SAPISID
+/// pair the account's requests are signed with (a phone sign-in may land on m.youtube.com before LOGIN_INFO is set).
+pub(crate) const YOUTUBE_SIGNED_IN: &[&str] = &["LOGIN_INFO", "SAPISID", "__Secure-3PAPISID"];
 
 /// The phone has no proxy setting: every request goes direct.
 pub(crate) fn stored_proxy(_dir: &Path) -> String { String::new() }

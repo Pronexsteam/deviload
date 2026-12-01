@@ -7,11 +7,13 @@ struct RootView: View {
     @EnvironmentObject private var player: PlayerModel
     @EnvironmentObject private var library: LibraryStore
     @EnvironmentObject private var downloads: DownloadCenter
+    @Namespace private var playerSpace
 
     var body: some View {
         tabsWithMiniPlayer
+            .environment(\.playerNamespace, playerSpace)
             .environment(\.pickPlaylist, { router.addToPlaylist = SongBatch(items: $0) })
-            .sheet(isPresented: $player.showFullPlayer) {
+            .fullPlayer(isPresented: $player.showFullPlayer, namespace: playerSpace) {
                 FullPlayerView().withStores(player: player, library: library, downloads: downloads, router: router)
             }
             .background {
@@ -32,6 +34,7 @@ struct RootView: View {
             .alert(problem ?? "", isPresented: Binding(get: { problem != nil }, set: { if !$0 { library.message = nil; downloads.message = nil } })) {
                 Button("OK", role: .cancel) {}
             }
+            .banner(text: library.banner) { library.banner = nil }
             .task { await Core.warmUp() }
             .task { await ScreenshotDriver.run(router: router, player: player, library: library, downloads: downloads) }
     }

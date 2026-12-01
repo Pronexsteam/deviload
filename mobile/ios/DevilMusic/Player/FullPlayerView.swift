@@ -8,8 +8,6 @@ struct FullPlayerView: View {
     @EnvironmentObject private var library: LibraryStore
     @EnvironmentObject private var downloads: DownloadCenter
     @EnvironmentObject private var router: Router
-    @State private var scrubbing = false
-    @State private var scrubValue: Double = 0
     /// The full player is a sheet, so its song menu opens the playlist picker from here.
     @State private var addToPlaylist: SongBatch?
 
@@ -17,12 +15,21 @@ struct FullPlayerView: View {
         GeometryReader { geometry in
             let side = max(120, min(geometry.size.width - 56, geometry.size.height * 0.44))
             VStack(spacing: 0) {
+                // The grabber: drag it down or tap it to close.
                 Capsule()
                     .fill(.white.opacity(0.4))
                     .frame(width: 38, height: 5)
-                    .padding(.top, 8)
+                    .padding(.vertical, 10)
+                    .frame(maxWidth: .infinity)
+                    .contentShape(Rectangle())
+                    .onTapGesture { player.showFullPlayer = false }
+                    .gesture(DragGesture(minimumDistance: 8).onEnded { drag in
+                        if drag.translation.height > 50 { player.showFullPlayer = false }
+                    })
+                    .accessibilityLabel(Text("Close"))
+                    .accessibilityAddTraits(.isButton)
                 if player.showLyrics {
-                    LyricsPanel()
+                    LyricsPanel(clock: player.clock)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     Spacer(minLength: 12)
@@ -30,7 +37,7 @@ struct FullPlayerView: View {
                     Spacer(minLength: 12)
                 }
                 titleRow.padding(.top, player.showLyrics ? 8 : 0)
-                progress.padding(.top, 18)
+                PlayerProgress(clock: player.clock).padding(.top, 18)
                 controls.padding(.top, 14)
                 bottomRow.padding(.top, 22)
             }
@@ -38,7 +45,7 @@ struct FullPlayerView: View {
             .padding(.bottom, 8)
         }
         .foregroundStyle(.white)
-        .background(backdrop)
+        .background(AmbientBackground(palette: player.palette, dim: 0.22))
         .environment(\.colorScheme, .dark)
         .presentationDragIndicator(.hidden)
         .environment(\.pickPlaylist, { addToPlaylist = SongBatch(items: $0) })
@@ -53,13 +60,6 @@ struct FullPlayerView: View {
             AddToPlaylistSheet(items: batch.items)
                 .environmentObject(library)
         }
-    }
-
-    private var backdrop: some View {
-        LinearGradient(colors: [Color(uiColor: player.tint.playerBackground(darker: false)), Color(uiColor: player.tint.playerBackground(darker: true))],
-                       startPoint: .top, endPoint: .bottom)
-            .ignoresSafeArea()
-            .animation(.easeInOut(duration: 0.5), value: player.tint)
     }
 
     private func cover(side: CGFloat) -> some View {
@@ -134,31 +134,6 @@ struct FullPlayerView: View {
         }
     }
 
-    private var progress: some View {
-        let length = max(player.duration, 1)
-        let position = scrubbing ? scrubValue : min(player.elapsed, length)
-        return VStack(spacing: 4) {
-            Slider(value: Binding(get: { position }, set: { scrubValue = $0 }), in: 0...length, onEditingChanged: { editing in
-                if editing {
-                    scrubValue = position
-                    scrubbing = true
-                } else {
-                    player.seek(to: scrubValue)
-                    scrubbing = false
-                }
-            })
-            .tint(.white)
-            .disabled(player.phase != .ready)
-            HStack {
-                Text(clock(position))
-                Spacer()
-                Text("-" + clock(max(0, player.duration - position)))
-            }
-            .font(.caption.monospacedDigit())
-            .foregroundStyle(.white.opacity(0.65))
-        }
-    }
-
     private var controls: some View {
         HStack {
             Button { player.toggleShuffle() } label: {
@@ -168,27 +143,33 @@ struct FullPlayerView: View {
             }
             .accessibilityLabel(Text("Shuffle"))
             Spacer()
-            Button { player.previous() } label: {
+            Button { Haptics.tap(); player.previous() } label: {
                 Image(systemName: "backward.fill").font(.system(size: 30))
             }
+            .buttonStyle(PressScale())
             .accessibilityLabel(Text("Previous"))
             Spacer()
-            Button { player.togglePlay() } label: {
+            Button { Haptics.tap(); player.togglePlay() } label: {
                 ZStack {
                     if player.phase == .loading {
-                        ProgressView().tint(.white).scaleEffect(1.5)
+                        ProgressView().tint(.white).scaleEffect(1.4)
                     } else {
-                        Image(systemName: player.isPlaying ? "pause.fill" : "play.fill").font(.system(size: 44))
+                        Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                            .font(.system(size: 34, weight: .bold))
+                            .contentTransitionSymbol()
                     }
                 }
-                .frame(width: 64, height: 64)
-                .contentShape(Rectangle())
+                .frame(width: 78, height: 78)
+                .contentShape(Circle())
+                .floatingSurface(cornerRadius: 39)
             }
+            .buttonStyle(PressScale())
             .accessibilityLabel(player.isPlaying ? Text("Pause") : Text("Play"))
             Spacer()
-            Button { player.next() } label: {
+            Button { Haptics.tap(); player.next() } label: {
                 Image(systemName: "forward.fill").font(.system(size: 30))
             }
+            .buttonStyle(PressScale())
             .disabled(!player.hasNext)
             .accessibilityLabel(Text("Next"))
             Spacer()
@@ -246,8 +227,65 @@ private struct RouteButton: UIViewRepresentable {
     func updateUIView(_ uiView: AVRoutePickerView, context: Context) {}
 }
 
+/// The scrubbable progress bar with its times. It alone follows the clock, so the player around it (and its menus)
+/// does not redraw on every tick.
+private struct PlayerProgress: View {
+    @ObservedObject var clock: PlaybackClock
+    @EnvironmentObject private var player: PlayerModel
+    @State private var scrubbing = false
+    @State private var scrubValue: Double = 0
+
+    var body: some View {
+        let length = max(clock.duration, 1)
+        let position = scrubbing ? scrubValue : min(clock.elapsed, length)
+        VStack(spacing: 4) {
+            Slider(value: Binding(get: { position }, set: { scrubValue = $0 }), in: 0...length, onEditingChanged: { editing in
+                if editing {
+                    scrubValue = position
+                    scrubbing = true
+                } else {
+                    player.seek(to: scrubValue)
+                    scrubbing = false
+                }
+            })
+            .tint(.white)
+            .disabled(player.phase != .ready)
+            HStack {
+                Text(verbatim: timeText(position))
+                Spacer()
+                Text(verbatim: "-" + timeText(max(0, clock.duration - position)))
+            }
+            .font(.caption.monospacedDigit())
+            .foregroundStyle(.white.opacity(0.65))
+        }
+    }
+}
+
+/// Shrinks a control a little while it is pressed.
+struct PressScale: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.9 : 1)
+            .opacity(configuration.isPressed ? 0.8 : 1)
+            .animation(.spring(response: 0.22, dampingFraction: 0.65), value: configuration.isPressed)
+    }
+}
+
+extension View {
+    /// The play symbol morphs into pause (iOS 17), or simply changes before it.
+    @ViewBuilder
+    func contentTransitionSymbol() -> some View {
+        if #available(iOS 17.0, *) {
+            self.contentTransition(.symbolEffect(.replace))
+        } else {
+            self
+        }
+    }
+}
+
 /// Synced lyrics: the current line bright and centred, the others dim; tapping a line seeks to it.
 struct LyricsPanel: View {
+    @ObservedObject var clock: PlaybackClock
     @EnvironmentObject private var player: PlayerModel
 
     var body: some View {
@@ -285,7 +323,7 @@ struct LyricsPanel: View {
     }
 
     private func synced(_ lines: [LyricLine]) -> some View {
-        let active = lines.lastIndex { $0.start <= player.elapsed + 0.3 }
+        let active = lines.lastIndex { $0.start <= clock.elapsed + 0.3 }
         return ScrollViewReader { proxy in
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 22) {

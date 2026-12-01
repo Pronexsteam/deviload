@@ -419,6 +419,72 @@ pub(crate) fn note_played(item: &MediaItem) -> Result<LibrarySnapshot, String> {
 
 pub(crate) fn clear_recent() -> Result<LibrarySnapshot, String> { change(|profile| { profile.saved.recent.clear(); Ok(()) }) }
 
+// ---------------------------------------------------------------------------------------------------------------
+// Listening (the desktop's taste entries, `src/music-taste.js` recordListening, without its session bookkeeping)
+
+const TASTE_ENTRIES: usize = 1000;
+const REPEAT_WINDOW_MS: f64 = 10.0 * 60_000.0;
+const HALF_LIFE_DAYS: f64 = 30.0;
+const DAY_MS: f64 = 86_400_000.0;
+
+fn now_ms() -> f64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as f64).unwrap_or(0.0) }
+fn finite(value: &Value) -> f64 { value.as_f64().filter(|v| v.is_finite()).unwrap_or(0.0) }
+
+/// Records how long a song was listened to when it ends or the listener moves on. As on the desktop: under two
+/// seconds says nothing; most of the song, or 30 seconds, is a play that raises the song's score; skipping in the
+/// first seconds lowers it. A second listen within ten minutes changes nothing.
+pub(crate) fn note_listened(item: &MediaItem, seconds: f64, duration: f64, skipped: bool) -> Result<(), String> {
+    let track = checked_song(item)?;
+    if !seconds.is_finite() || seconds < 2.0 { return Ok(()); }
+    let duration = if duration.is_finite() && duration > 0.0 { duration } else { 0.0 };
+    let ratio = if duration > 0.0 { (seconds / duration).min(1.0) } else { 0.0 };
+    let early_skip = skipped && seconds < 20.0 && (duration == 0.0 || ratio < 0.2);
+    let qualified = seconds >= 30.0 || ratio >= 0.8;
+    let reward = if early_skip { -2.5 } else if ratio >= 0.8 { 2.5 } else if seconds >= 30.0 { 1.0 } else { 0.0 };
+    let now = now_ms();
+    change(|profile| {
+        if !profile.taste.is_object() { profile.taste = empty_taste(); }
+        if !profile.taste["entries"].is_object() { profile.taste["entries"] = json!({}); }
+        let entries = profile.taste["entries"].as_object_mut().expect("entries is an object");
+        let old = entries.get(&track.id).cloned().unwrap_or(Value::Null);
+        let (old_score, old_at, old_last, old_plays) = (finite(&old["score"]).clamp(-8.0, 8.0), finite(&old["at"]), finite(&old["lastPlayed"]), finite(&old["plays"]));
+        let old_qualified = old_plays > 0.0 || old_score >= 1.0;
+        let repeat = !old.is_null() && (old_qualified || old_score < 0.0) && now - old_last < REPEAT_WINDOW_MS;
+        let decay = if old.is_null() { 0.0 } else { (-std::f64::consts::LN_2 * ((now - old_at).max(0.0) / DAY_MS) / HALF_LIFE_DAYS).exp() };
+        let score = (old_score * decay + if repeat { 0.0 } else { reward }).clamp(-8.0, 8.0);
+        let last_played = if old_qualified && !qualified && !early_skip { old_last } else { now };
+        let plays = (old_plays + if qualified && !repeat { 1.0 } else { 0.0 }).min(10_000.0);
+        let item = serde_json::to_value(&track).map_err(|_| "Could not save the library")?;
+        entries.insert(track.id.clone(), json!({"item": item, "score": score, "at": now, "lastPlayed": last_played, "plays": plays}));
+        if entries.len() > TASTE_ENTRIES {
+            let mut by_age: Vec<(String, f64)> = entries.iter().map(|(id, entry)| (id.clone(), finite(&entry["at"]))).collect();
+            by_age.sort_by(|a, b| b.1.total_cmp(&a.1));
+            for (id, _) in by_age.into_iter().skip(TASTE_ENTRIES) { entries.remove(&id); }
+        }
+        Ok(())
+    })?;
+    Ok(())
+}
+
+/// One song the listener has heard, with the desktop's taste numbers.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Heard { pub item: MediaItem, pub score: f64, pub last_played_ms: f64, pub plays: f64 }
+
+/// What the home's own shelves are made from.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Listening { pub heard: Vec<Heard>, pub favorites: Vec<MediaItem>, pub collections: Vec<MediaItem>, pub recent: Vec<MediaItem> }
+
+pub(crate) fn listening() -> Listening {
+    with_store(|store| {
+        let saved = &store.profile.saved;
+        let heard = store.profile.taste["entries"].as_object().into_iter().flatten().filter_map(|(_, entry)| {
+            let track = serde_json::from_value::<Track>(entry["item"].clone()).ok().and_then(song)?;
+            Some(Heard { item: item_of(&track), score: finite(&entry["score"]).clamp(-8.0, 8.0), last_played_ms: finite(&entry["lastPlayed"]), plays: finite(&entry["plays"]) })
+        }).collect();
+        Ok(Listening { heard, favorites: saved.favorites.iter().map(item_of).collect(), collections: saved.collections.iter().map(item_of).collect(), recent: saved.recent.iter().map(item_of).collect() })
+    }).unwrap_or_default()
+}
+
 pub(crate) fn create_playlist(name: &str, items: &[MediaItem]) -> Result<(String, LibrarySnapshot), String> {
     let name = clean(name, 160);
     if name.is_empty() { return Err("Give the playlist a name.".into()); }
@@ -632,6 +698,29 @@ mod tests {
         assert_eq!(file["format"], "devil-music-profile");
         assert!(delete_playlist(&id).unwrap().playlists.is_empty());
         assert!(rename_playlist(&id, "Gone").is_err());
+    }
+
+    #[test]
+    fn listening_feeds_the_taste_entries_in_the_desktop_format() {
+        let _serial = SERIAL.lock().unwrap_or_else(|p| p.into_inner());
+        let dir = tempfile::tempdir().unwrap();
+        reset_for_tests(dir.path());
+        let song = item("abcdefghijk", ItemKind::Song, "Song");
+        note_listened(&song, 1.0, 200.0, false).unwrap();
+        assert!(listening().heard.is_empty(), "under two seconds says nothing");
+        note_listened(&song, 190.0, 200.0, false).unwrap();
+        let heard = listening().heard;
+        assert_eq!((heard.len(), heard[0].plays, heard[0].score), (1, 1.0, 2.5));
+        // A second listen within ten minutes changes nothing; an early skip of another song lowers it.
+        note_listened(&song, 190.0, 200.0, false).unwrap();
+        assert_eq!(listening().heard[0].plays, 1.0);
+        let other = item("zyxwvutsrq_", ItemKind::Song, "Other");
+        note_listened(&other, 5.0, 200.0, true).unwrap();
+        let skipped = listening().heard.into_iter().find(|h| h.item.id == "zyxwvutsrq_").unwrap();
+        assert_eq!((skipped.plays, skipped.score), (0.0, -2.5));
+        let file: Value = serde_json::from_slice(&fs::read(dir.path().join(FILE)).unwrap()).unwrap();
+        assert_eq!(file["taste"]["entries"]["abcdefghijk"]["item"]["kind"], "song");
+        assert!(file["taste"]["entries"]["abcdefghijk"]["lastPlayed"].as_f64().unwrap() > 0.0);
     }
 
     #[test]

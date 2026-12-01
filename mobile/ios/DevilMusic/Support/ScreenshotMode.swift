@@ -12,7 +12,7 @@ enum ScreenshotMode {
         return arguments[at + 1]
     }
 
-    /// home, search, album, player, lyrics, library, queue, settings, download or signin.
+    /// home, homescroll, search, album, player, lyrics, library, liked, queue, settings, download or signin.
     static let scene: String? = value(after: "-screenshot")
     static let muted = arguments.contains("-mute")
     static var query: String { value(after: "-query") ?? "Daft Punk" }
@@ -86,6 +86,15 @@ enum ScreenshotDriver {
             // A picture while the song is on its way (or of the reason it stopped).
             await waitUntil { downloads.active.values.contains { $0.phase == .downloading && $0.fraction > 0.05 } || (downloads.active.isEmpty && !downloads.saved.isEmpty) || downloads.message != nil }
             ScreenshotMode.ready("download")
+        case "liked":
+            let songs = await someSongs()
+            seed(library, with: songs)
+            router.tab = .library
+            router.libraryPath.append(Destination.liked)
+            ScreenshotMode.readyLater("liked", after: 3)
+        case "homescroll":
+            // HomeView scrolls itself once its shelves are there.
+            break
         case "settings":
             router.showSettings = true
             ScreenshotMode.readyLater("settings", after: 2)

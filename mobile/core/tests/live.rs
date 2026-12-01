@@ -36,7 +36,8 @@ fn home_search_stream_and_lyrics() {
     let found = block_on(stream(song.id.clone(), false)).expect("stream");
     assert!(found.url.starts_with("http://127.0.0.1:"));
     let response = reqwest::blocking::Client::new().get(&found.url).header("Range", "bytes=0-1023").send().expect("relay answers");
-    println!("relay: HTTP {} {:?}, loudness {:?}", response.status(), response.headers().get("content-type"), found.loudness_db);
+    println!("relay: HTTP {} {:?}, loudness {:?}, length {:?} ms (catalog {:?} s)", response.status(), response.headers().get("content-type"), found.loudness_db, found.duration_ms, song.duration_seconds);
+    if let (Some(ms), Some(seconds)) = (found.duration_ms, song.duration_seconds) { assert!((ms as i64 - seconds as i64 * 1000).abs() < 3000); }
     assert!(response.status().is_success());
 
     // Save the same song on the "phone" and find it among the downloads.
@@ -55,9 +56,15 @@ fn home_search_stream_and_lyrics() {
     println!("download: {outcome:?}, {} bytes reported", watch.1.load(std::sync::atomic::Ordering::Relaxed));
     assert_eq!(outcome, Some(None));
     let saved = block_on(downloads()).unwrap();
-    assert!(saved.iter().any(|entry| entry.item.id == song.id && std::path::Path::new(&entry.file_path).is_file()));
+    let entry = saved.iter().find(|entry| entry.item.id == song.id && std::path::Path::new(&entry.file_path).is_file()).expect("saved");
+    println!("saved file length: {:?} ms", entry.duration_ms);
+    if let (Some(file_ms), Some(stream_ms)) = (entry.duration_ms, found.duration_ms) { assert!((file_ms as i64 - stream_ms as i64).abs() < 1500); }
     assert!(block_on(offline_file(song.id.clone())).unwrap().is_some());
     assert!(block_on(remove_download(song.id.clone())).unwrap());
+
+    let page = block_on(home_page("en".into(), false, true)).expect("home page");
+    for shelf in &page.shelves { println!("home shelf {:?}: {:?} ({} cards)", shelf.kind, shelf.title, shelf.items.len()); }
+    assert!(!page.shelves.iter().any(|shelf| shelf.more.as_ref().is_some_and(|link| link.id.starts_with("FEmusic_new_releases"))));
 
     let words = block_on(lyrics(song.title.clone(), song.artists.first().cloned().unwrap_or_default(), song.duration_seconds.unwrap_or(0) as f64)).expect("lyrics");
     println!("lyrics: {:?} lines, plain: {}", words.as_ref().map(|l| l.lines.len()), words.as_ref().is_some_and(|l| l.plain.is_some()));

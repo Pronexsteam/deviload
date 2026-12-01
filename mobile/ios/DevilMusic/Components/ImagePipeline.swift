@@ -1,8 +1,10 @@
 import CoreImage
 import UIKit
 
-/// Covers: decoded images in memory, the downloaded files in a disk cache (Caches/Artwork), one request per
-/// address at a time. Only the core's cover addresses reach here (YouTube's image hosts).
+/// Covers: decoded images in memory, the downloaded files in a disk cache (Caches/Artwork), the best of a few
+/// addresses (a large YouTube still may not exist). Video stills from i.ytimg.com are cropped to a square: their
+/// 16:9 picture sits in a 4:3 frame with black bars, which would look like a badly cut cover. Only the core's cover
+/// addresses reach here (YouTube's image hosts).
 final class ImagePipeline: @unchecked Sendable {
     static let shared = ImagePipeline()
 
@@ -21,12 +23,27 @@ final class ImagePipeline: @unchecked Sendable {
     }
 
     func cached(_ url: URL) -> UIImage? { memory.object(forKey: url as NSURL) }
+    func cached(_ candidates: [URL]) -> UIImage? { candidates.lazy.compactMap { self.cached($0) }.first }
+
+    /// The first of `candidates` that loads.
+    func image(_ candidates: [URL]) async -> UIImage? {
+        if let hit = cached(candidates) { return hit }
+        for url in candidates {
+            if let image = await image(url) { return image }
+        }
+        return nil
+    }
 
     func image(_ url: URL) async -> UIImage? {
         if let hit = cached(url) { return hit }
         guard let (data, response) = try? await session.data(from: url),
               (response as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? false,
-              let decoded = UIImage(data: data) else { return nil }
+              var decoded = UIImage(data: data) else { return nil }
+        if url.host == "i.ytimg.com" {
+            // YouTube answers a missing maxres still with a 120×90 grey picture: take the next address.
+            if url.path.contains("maxresdefault"), decoded.size.width < 200 { return nil }
+            decoded = decoded.squareFromVideoStill()
+        }
         let prepared = await decoded.byPreparingForDisplay() ?? decoded
         memory.setObject(prepared, forKey: url as NSURL)
         return prepared
@@ -34,10 +51,39 @@ final class ImagePipeline: @unchecked Sendable {
 }
 
 extension UIImage {
+    /// The centre square of a video still: a 4:3 frame holds a 16:9 picture between black bars, a 16:9 frame is
+    /// the picture itself.
+    func squareFromVideoStill() -> UIImage {
+        guard let cg = cgImage else { return self }
+        let width = CGFloat(cg.width), height = CGFloat(cg.height)
+        guard width > height * 1.05 else { return self }
+        let ratio = width / height
+        let pictureHeight = abs(ratio - 4.0 / 3.0) < 0.08 ? width * 9 / 16 : height
+        let side = min(width, pictureHeight).rounded(.down)
+        let rect = CGRect(x: ((width - side) / 2).rounded(.down), y: ((height - side) / 2).rounded(.down), width: side, height: side)
+        guard let cropped = cg.cropping(to: rect) else { return self }
+        return UIImage(cgImage: cropped, scale: scale, orientation: imageOrientation)
+    }
+
     /// The cover's average colour (Core Image's area average), for tinting the player.
-    func averageColor() -> UIColor? {
+    func averageColor() -> UIColor? { average(in: nil) }
+
+    /// Three colours for the ambient background: the top left, the centre and the bottom right of the cover.
+    func palette() -> [UIColor] {
+        guard let input = CIImage(image: self) else { return [] }
+        let extent = input.extent
+        let half = CGSize(width: extent.width / 2, height: extent.height / 2)
+        let regions = [
+            CGRect(origin: CGPoint(x: extent.minX, y: extent.midY), size: half),
+            CGRect(x: extent.midX - half.width / 2, y: extent.midY - half.height / 2, width: half.width, height: half.height),
+            CGRect(origin: CGPoint(x: extent.midX, y: extent.minY), size: half),
+        ]
+        return regions.compactMap { average(in: $0) }
+    }
+
+    private func average(in region: CGRect?) -> UIColor? {
         guard let input = CIImage(image: self) else { return nil }
-        let parameters: [String: Any] = [kCIInputImageKey: input, kCIInputExtentKey: CIVector(cgRect: input.extent)]
+        let parameters: [String: Any] = [kCIInputImageKey: input, kCIInputExtentKey: CIVector(cgRect: region ?? input.extent)]
         guard let output = CIFilter(name: "CIAreaAverage", parameters: parameters)?.outputImage else { return nil }
         var pixel = [UInt8](repeating: 0, count: 4)
         let context = CIContext(options: [.workingColorSpace: NSNull()])

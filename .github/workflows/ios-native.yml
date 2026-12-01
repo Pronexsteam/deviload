@@ -191,12 +191,14 @@ jobs:
           data=$(xcrun simctl get_app_container "$SIM" "$BUNDLE_ID" data)
           # One screen per launch: the app opens it from -screenshot <scene> and writes
           # Documents/screenshot-ready-<scene> once its content is there (at most about 60 s on a slow network).
+          # Extra arguments after the appearance go to the app (a language for one shot).
           shoot() {
             local scene="$1" file="$2" appearance="$3"
+            shift 3
             xcrun simctl ui "$SIM" appearance "$appearance"
             xcrun simctl terminate "$SIM" "$BUNDLE_ID" >/dev/null 2>&1 || true
             rm -f "$data/Documents/screenshot-ready-$scene"
-            xcrun simctl launch "$SIM" "$BUNDLE_ID" -screenshot "$scene" -query "Daft Punk" -mute
+            xcrun simctl launch "$SIM" "$BUNDLE_ID" -screenshot "$scene" -query "Daft Punk" -mute "$@"
             for _ in $(seq 1 60); do
               [ -f "$data/Documents/screenshot-ready-$scene" ] && break
               sleep 1
@@ -208,6 +210,7 @@ jobs:
           }
           shoot home home light
           shoot home home-dark dark
+          shoot homescroll home-scrolled light
           shoot search search light
           shoot album album light
           shoot player player dark
@@ -215,6 +218,8 @@ jobs:
           shoot queue queue dark
           shoot library library light
           shoot download download light
+          shoot liked liked-ru light -AppleLanguages "(ru)" -AppleLocale ru_RU
+          shoot player player-ru dark -AppleLanguages "(ru)" -AppleLocale ru_RU
           shoot settings settings light
           shoot signin signin light
           xcrun simctl terminate "$SIM" "$BUNDLE_ID" >/dev/null 2>&1 || true

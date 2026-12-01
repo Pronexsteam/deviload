@@ -1,16 +1,21 @@
 import SwiftUI
 
-/// Home: the listener's own blocks first (Liked Songs, Downloaded, Recently Played, Your Mixes), then YouTube
-/// Music's shelves (the listener's own once signed in), as native rows under a large title.
+/// Home: the listener's own tiles (Liked Songs, Downloaded, Recently Played, Your Mixes), then the shelves the
+/// core composes as the desktop does: new releases of their artists, Recently played, Listen again, Liked lately,
+/// favourites not heard for a while, their artists and saved albums, mixes of their favourite artists, and the
+/// catalog (YouTube Music's home, the international charts, today's hits, similar artists, a daily genre chart,
+/// live performances, covers). Signed in, YouTube Music's own home replaces the guest catalog.
 struct HomeView: View {
     @EnvironmentObject private var router: Router
     @EnvironmentObject private var library: LibraryStore
     @EnvironmentObject private var downloads: DownloadCenter
-    @State private var shelves: [Shelf] = []
+    @State private var page: HomePage?
     @State private var failure: String?
     @State private var loading = false
     /// The account state the shelves were loaded for; a sign-in or sign-out loads them again.
     @State private var loadedFor: Bool?
+
+    private var shelves: [HomeShelf] { page?.shelves ?? [] }
 
     private var mixes: [MediaItem] {
         var seen = Set<String>()
@@ -19,34 +24,67 @@ struct HomeView: View {
 
     var body: some View {
         NavigationStack(path: $router.homePath) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 30) {
-                    tiles
-                    if shelves.isEmpty {
-                        LoadState(failure: failure) { Task { await load() } }
-                    } else {
-                        LazyVStack(alignment: .leading, spacing: 30) {
-                            ForEach(Array(shelves.enumerated()), id: \.offset) { _, shelf in
-                                ShelfSection(shelf: shelf)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 30) {
+                        tiles
+                        if shelves.isEmpty {
+                            LoadState(failure: failure) { Task { await load(force: true) } }
+                        } else {
+                            LazyVStack(alignment: .leading, spacing: 30) {
+                                ForEach(Array(shelves.enumerated()), id: \.offset) { index, shelf in
+                                    ShelfSection(shelf: display(shelf))
+                                        .id(index)
+                                        .transition(.opacity.combined(with: .move(edge: .bottom)))
+                                }
                             }
+                            .animation(.easeOut(duration: 0.35), value: shelves.count)
                         }
                     }
+                    .padding(.vertical, 12)
                 }
-                .padding(.vertical, 12)
-            }
-            .miniPlayerInset()
-            .navigationTitle("Home")
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button { router.showSettings = true } label: { Image(systemName: "gearshape") }
-                        .accessibilityLabel(Text("Settings"))
+                .miniPlayerInset()
+                .navigationTitle("Home")
+                .toolbar {
+                    ToolbarItem(placement: .navigationBarTrailing) {
+                        Button { router.showSettings = true } label: { Image(systemName: "gearshape") }
+                            .accessibilityLabel(Text("Settings"))
+                    }
+                }
+                .refreshable { await load(force: true) }
+                .navigationDestination(for: Destination.self) { DestinationView(destination: $0) }
+                .task(id: library.accounts.youtube) {
+                    if loadedFor != library.accounts.youtube || page == nil { await load(force: false) }
+                    if ScreenshotMode.scene == "homescroll", shelves.count > 2 {
+                        try? await Task.sleep(nanoseconds: 1_500_000_000)
+                        withAnimation { proxy.scrollTo(min(3, shelves.count - 1), anchor: .top) }
+                        ScreenshotMode.readyLater("homescroll", after: 2)
+                    }
                 }
             }
-            .refreshable { await load() }
-            .navigationDestination(for: Destination.self) { DestinationView(destination: $0) }
         }
-        .task(id: library.accounts.youtube) {
-            if loadedFor != library.accounts.youtube || shelves.isEmpty { await load() }
+    }
+
+    /// The shelf with its title in the listener's language (the catalog's own titles stay as served).
+    private func display(_ shelf: HomeShelf) -> Shelf {
+        Shelf(title: title(of: shelf), strapline: nil, items: shelf.items, more: shelf.more)
+    }
+
+    private func title(of shelf: HomeShelf) -> String {
+        switch shelf.kind {
+        case .newFromArtists: return String(localized: "New from your artists")
+        case .recentlyPlayed: return String(localized: "Recently played")
+        case .listenAgain: return String(localized: "Listen again")
+        case .likedLately: return String(localized: "Liked lately")
+        case .forgotten: return String(localized: "You haven't listened in a while")
+        case .yourArtists: return String(localized: "Your artists")
+        case .savedAlbums: return String(localized: "Saved albums and playlists")
+        case .mixesForYou: return String(localized: "Mixes for you")
+        case .topHits: return String(localized: "Top hits")
+        case .similar: return String(localized: "Similar to: \(shelf.subject ?? "")")
+        case .live: return String(localized: "Live performances")
+        case .covers: return String(localized: "Covers and remixes")
+        case .served, .chart, .genre: return shelf.title
         }
     }
 
@@ -78,6 +116,7 @@ struct HomeView: View {
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                     if let detail {
                         Text(verbatim: detail)
                             .font(.caption)
@@ -90,23 +129,27 @@ struct HomeView: View {
             }
             .padding(.horizontal, 12)
             .frame(maxWidth: .infinity, minHeight: 58, alignment: .leading)
-            .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .floatingSurface(cornerRadius: 14)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressScale())
     }
 
-    private func load() async {
+    private func load(force: Bool) async {
         guard !loading else { return }
         loading = true
         defer { loading = false }
         failure = nil
         let account = library.accounts.youtube
+        // What is kept shows at once; the fresh shelves replace it when they arrive.
+        if page == nil || loadedFor != account, let now = Core.homeNow(account: account), !now.shelves.isEmpty {
+            page = now
+        }
         do {
-            let feed = try await Core.home(account: account)
-            shelves = feed.shelves
+            let fresh = try await Core.homeFresh(account: account, force: force)
+            withAnimation(.easeOut(duration: 0.3)) { page = fresh }
             loadedFor = account
-            if shelves.isEmpty { failure = String(localized: "YouTube Music sent an empty home page. Pull to refresh.") }
+            if fresh.shelves.isEmpty { failure = String(localized: "YouTube Music sent an empty home page. Pull to refresh.") }
         } catch {
             failure = Core.message(for: error)
         }

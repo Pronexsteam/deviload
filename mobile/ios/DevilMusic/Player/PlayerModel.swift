@@ -20,10 +20,14 @@ final class PlayerModel: ObservableObject {
     @Published private(set) var index = 0
     @Published private(set) var phase: Phase = .idle
     @Published private(set) var isPlaying = false
-    @Published private(set) var elapsed: Double = 0
-    @Published private(set) var duration: Double = 0
     @Published private(set) var artwork: UIImage?
     @Published private(set) var tint = UIColor(white: 0.3, alpha: 1)
+    /// Three colours of the cover, for the ambient background.
+    @Published private(set) var palette: [UIColor] = [UIColor(white: 0.3, alpha: 1), UIColor(white: 0.2, alpha: 1), UIColor(white: 0.12, alpha: 1)]
+    /// The position and length, published apart so that only the views showing time redraw on every tick.
+    let clock = PlaybackClock()
+    var elapsed: Double { clock.elapsed }
+    var duration: Double { clock.duration }
     @Published private(set) var lyrics: LyricsState = .idle
     /// Songs played in this session, newest first.
     @Published private(set) var history: [MediaItem] = []
@@ -53,6 +57,12 @@ final class PlayerModel: ObservableObject {
     private var token = UUID()
     /// The selection already asked for again after a failure (one refresh per selection).
     private var refreshed: UUID?
+    /// The real length of the current song (the core's, from the format or the saved file's index; else the
+    /// catalog's). AVPlayer reads about twice the length of these files, so its own value is used only without one.
+    private var knownLength: Double?
+    /// The song now playing and the furthest it got, told to the library when it ends or the listener moves on.
+    private var listening: (song: MediaItem, furthest: Double)?
+    private var ended = false
     private var sessionActive = false
 
     init() {
@@ -183,7 +193,7 @@ final class PlayerModel: ObservableObject {
 
     func seek(to seconds: Double) {
         let target = max(0, duration > 0 ? min(seconds, duration - 0.5) : seconds)
-        elapsed = target
+        clock.elapsed = target
         player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
             Task { @MainActor [weak self] in self?.updateNowPlaying() }
         }
@@ -208,6 +218,7 @@ final class PlayerModel: ObservableObject {
 
     private func load() {
         guard let song = current else { return }
+        reportListening(completed: false)
         let selection = UUID()
         token = selection
         loadTask?.cancel()
@@ -217,8 +228,10 @@ final class PlayerModel: ObservableObject {
         player.replaceCurrentItem(with: nil)
         phase = .loading
         playingOffline = false
-        elapsed = 0
-        duration = Double(song.durationSeconds ?? 0)
+        ended = false
+        clock.elapsed = 0
+        knownLength = song.durationSeconds.map(Double.init)
+        clock.duration = knownLength ?? 0
         lyrics = .idle
         refreshed = nil
         loadTask = Task { [weak self] in await self?.begin(song, selection: selection) }
@@ -237,6 +250,7 @@ final class PlayerModel: ObservableObject {
                 guard token == selection, queue.indices.contains(index) else { return }
                 song = found
                 queue[index] = found
+                if let seconds = found.durationSeconds { knownLength = Double(seconds); clock.duration = Double(seconds) }
             } catch {
                 if token == selection { fail(Core.message(for: error)) }
                 return
@@ -250,18 +264,39 @@ final class PlayerModel: ObservableObject {
 
     private func resolve(_ song: MediaItem, selection: UUID, refresh: Bool) async {
         if !refresh, let file = downloads?.fileURL(for: song.id) {
-            start(AVPlayerItem(url: file), song: song, selection: selection, offline: true)
+            useLength(downloads?.lengthSeconds(for: song.id))
+            start(Self.item(for: file), song: song, selection: selection, offline: true)
             return
         }
         do {
             let found = try await Core.audio(for: song.id, refresh: refresh)
             guard token == selection, let url = URL(string: found.url) else { return }
-            start(AVPlayerItem(url: url), song: song, selection: selection, offline: false)
+            useLength(found.durationMs.map { Double($0) / 1000 })
+            start(Self.item(for: url), song: song, selection: selection, offline: false)
         } catch {
             guard token == selection else { return }
             if let core = error as? CoreError, core == .Cancelled { return }
             fail(Core.message(for: error))
         }
+    }
+
+    /// Asks AVFoundation for exact timing too (it still misreads these files, hence `knownLength`).
+    private static func item(for url: URL) -> AVPlayerItem {
+        AVPlayerItem(asset: AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true]))
+    }
+
+    private func useLength(_ seconds: Double?) {
+        guard let seconds, seconds.isFinite, seconds > 1 else { return }
+        knownLength = seconds
+        clock.duration = seconds
+        updateNowPlaying()
+    }
+
+    /// Tells the library how far the song got (Listen again, favourite artists).
+    private func reportListening(completed: Bool) {
+        guard let (song, furthest) = listening else { return }
+        listening = nil
+        library?.recordListening(song, seconds: furthest, duration: duration, skipped: !completed)
     }
 
     private func start(_ item: AVPlayerItem, song: MediaItem, selection: UUID, offline: Bool) {
@@ -272,6 +307,7 @@ final class PlayerModel: ObservableObject {
         player.play()
         phase = .ready
         playingOffline = offline
+        listening = (song, 0.0)
         history.removeAll { $0.id == song.id }
         history.insert(song, at: 0)
         if history.count > 50 { history.removeLast(history.count - 50) }
@@ -296,8 +332,9 @@ final class PlayerModel: ObservableObject {
             .sink { [weak self] time in
                 let seconds = time.seconds
                 Task { @MainActor [weak self] in
-                    guard let self, self.token == selection, seconds.isFinite, seconds > 0 else { return }
-                    self.duration = seconds
+                    // AVPlayer's own reading only when the real length is unknown.
+                    guard let self, self.token == selection, self.knownLength == nil, seconds.isFinite, seconds > 0 else { return }
+                    self.clock.duration = seconds
                     self.updateNowPlaying()
                 }
             }
@@ -331,8 +368,11 @@ final class PlayerModel: ObservableObject {
     }
 
     private func finished() {
+        reportListening(completed: true)
         switch repeatMode {
         case .one:
+            ended = false
+            listening = current.map { ($0, 0.0) }
             seek(to: 0)
             player.play()
         case .all where index + 1 >= queue.count:
@@ -344,6 +384,7 @@ final class PlayerModel: ObservableObject {
                 load()
             } else {
                 player.pause()
+                ended = false
                 seek(to: 0)
             }
         }
@@ -351,7 +392,14 @@ final class PlayerModel: ObservableObject {
 
     private func tick(_ seconds: Double) {
         guard seconds.isFinite, phase == .ready else { return }
-        elapsed = seconds
+        let length = knownLength ?? 0
+        clock.elapsed = length > 0 ? min(seconds, length) : seconds
+        if let current = listening, seconds > current.furthest { listening = (current.song, seconds) }
+        // The file's audio ends at the real length; AVPlayer would go on playing silence to the length it misread.
+        if length > 0, seconds >= length - 0.3, !ended {
+            ended = true
+            finished()
+        }
     }
 
     private func statusChanged(_ status: AVPlayer.TimeControlStatus) {
@@ -389,15 +437,17 @@ final class PlayerModel: ObservableObject {
         artworkTask = Task { [weak self] in
             var image: UIImage?
             if let local, let data = try? Data(contentsOf: local) { image = UIImage(data: data) }
-            if image == nil, let address = Core.art(song.artworkUrl, points: 360, scale: 2) {
-                image = await ImagePipeline.shared.image(address)
+            if image == nil {
+                // A large cover for the full player and the lock screen.
+                image = await ImagePipeline.shared.image(Core.artCandidates(song.artworkUrl, pixels: 1200))
             }
             guard let image else { return }
-            let color = await Task.detached(priority: .utility) { image.averageColor() }.value
+            let colors = await Task.detached(priority: .utility) { (image.averageColor(), image.palette()) }.value
             guard let self, !Task.isCancelled, self.token == selection else { return }
-            withAnimation(.easeInOut(duration: 0.4)) {
+            withAnimation(.easeInOut(duration: 0.6)) {
                 self.artwork = image
-                if let color { self.tint = color }
+                if let color = colors.0 { self.tint = color }
+                if colors.1.count == 3 { self.palette = colors.1 }
             }
             self.updateNowPlaying()
         }
