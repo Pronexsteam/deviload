@@ -3645,3 +3645,13 @@ body.music-focus .music-library-sidebar {
     min-width: 28px;
   }
 }
+
+/* Sync with phone (music-profile-ui.js): the choice of phone sits on one row; Android waits as coming soon. */
+.music-phone-sync-choice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.music-phone-sync-choice[hidden] {
+  display: none;
+}

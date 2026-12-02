@@ -212,22 +212,38 @@ export function wireMusicProfile({ invoke, read, restore }) {
       preview.hidden = false;
     }),
   );
-  // Syncing with Devil Music on an iPhone over Wi-Fi (music_sync.rs): a QR code with this computer's address and a
-  // one-time token. The iPhone reads this profile and sends back its liked songs and playlists, which are added
-  // here the way an imported collection is: nothing is replaced.
+  // Syncing with Devil Music on a phone over Wi-Fi (music_sync.rs): "Sync with phone" asks which phone. The iPhone
+  // gets a QR code with this computer's address and a one-time token; it reads this profile and sends back its liked
+  // songs and playlists, which are added here the way an imported collection is: nothing is replaced. Android is
+  // shown as coming soon.
   const sync = document.createElement("div"),
     syncButton = document.createElement("button"),
+    syncChoice = document.createElement("div"),
+    iphoneButton = document.createElement("button"),
+    androidButton = document.createElement("button"),
     syncCode = document.createElement("div"),
     syncNote = document.createElement("p");
   sync.className = "setting-actions music-phone-sync";
-  syncButton.type = "button";
+  syncButton.type = iphoneButton.type = androidButton.type = "button";
   syncButton.className = "outline small";
+  syncChoice.className = "music-phone-sync-choice";
+  syncChoice.hidden = true;
+  iphoneButton.className = "outline small";
+  iphoneButton.textContent = "iPhone";
+  androidButton.className = "outline small";
+  androidButton.disabled = true;
+  syncChoice.append(iphoneButton, androidButton);
   syncCode.hidden = true;
   syncNote.className = "music-backup-last";
-  sync.append(syncButton, syncCode, syncNote);
+  sync.append(syncButton, syncChoice, syncCode, syncNote);
   backup.after(sync);
   let syncing = false;
-  const syncText = () => (syncButton.textContent = syncing ? t("Stop syncing") : t("Sync with iPhone"));
+  const syncText = () => {
+    syncButton.textContent = syncing ? t("Stop syncing") : t("Sync with phone");
+    androidButton.textContent = t("Android: coming soon");
+    // Read by the player's ⋯ menu entry, which opens this section and offers the choice unless syncing already runs.
+    syncButton.setAttribute("aria-pressed", String(syncing || !syncChoice.hidden));
+  };
   syncText();
   onLanguageChange(syncText);
   async function stopSync(message = "") {
@@ -238,9 +254,14 @@ export function wireMusicProfile({ invoke, read, restore }) {
     syncText();
     await invoke("music_sync_stop").catch(() => {});
   }
-  syncButton.addEventListener("click", () =>
+  syncButton.addEventListener("click", () => {
+    if (syncing) return run(() => stopSync());
+    syncChoice.hidden = !syncChoice.hidden;
+    syncText();
+  });
+  iphoneButton.addEventListener("click", () =>
     run(async () => {
-      if (syncing) return stopSync();
+      syncChoice.hidden = true;
       const { saved, taste } = read();
       const { link } = await invoke("music_sync_start", { profile: exportMusicProfile(saved, taste) });
       syncing = true;

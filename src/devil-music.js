@@ -6833,6 +6833,20 @@ export function createMusic({ invoke, onDownload, storage }) {
   onLanguageChange(() => {
     desktopItem.title = desktopItem.ariaLabel = t("Lyrics on the desktop");
   });
+  // Sync with a phone from More, beside the phone remote: it opens music settings at the sync section (beside the
+  // music profile, music-profile-ui.js) and offers the choice of phone at once.
+  const iphoneSync = button(t("Sync with phone"), "phone-transfer", () => {
+    $("music-settings-open")?.click();
+    requestAnimationFrame(() => {
+      const start = document.querySelector(".music-phone-sync button");
+      if (!start) return;
+      start.scrollIntoView({ block: "center", behavior: "smooth" });
+      if (start.getAttribute("aria-pressed") !== "true") start.click();
+    });
+  });
+  onLanguageChange(() => {
+    iphoneSync.title = iphoneSync.ariaLabel = t("Sync with phone");
+  });
   // Quick speed: common speeds in More, a badge beside it when the speed is not normal, and [ and ].
   const quickSpeed = wireMusicSpeed({ sound, button, notify: message => status(message) });
   const quickVibe = wireMusicVibe({ sound, button });
@@ -6867,6 +6881,7 @@ export function createMusic({ invoke, onDownload, storage }) {
       downloadButton,
       el("div", "music-dock-menu-sep"),
       ...["music-room-open", "music-remote-open"].map($),
+      iphoneSync,
       cast.trigger,
       cast.menuStop,
       el("div", "music-dock-menu-sep"),
