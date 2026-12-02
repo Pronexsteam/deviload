@@ -221,6 +221,7 @@ export function wireMusicProfile({ invoke, read, restore }) {
     syncButton = document.createElement("button"),
     syncDialog = document.createElement("dialog"),
     syncTitle = document.createElement("h2"),
+    syncLead = document.createElement("p"),
     syncClose = document.createElement("button"),
     syncChoice = document.createElement("div"),
     iphoneButton = document.createElement("button"),
@@ -233,22 +234,37 @@ export function wireMusicProfile({ invoke, read, restore }) {
   syncDialog.className = "music-library-dialog music-sync-dialog";
   syncClose.className = "outline small music-sync-close";
   syncChoice.className = "music-phone-sync-choice";
-  iphoneButton.className = "music-sync-phone";
-  iphoneButton.textContent = "iPhone";
-  androidButton.className = "music-sync-phone";
+  syncLead.className = "music-sync-lead";
+  // A phone tile: its picture, the name, and a line under it (the Android one says it is coming soon).
+  const tile = (node, glyph, name) => {
+    const picture = document.createElement("span"),
+      label = document.createElement("strong"),
+      line = document.createElement("small");
+    picture.className = "icon music-sync-phone-icon";
+    picture.dataset.icon = glyph;
+    label.textContent = name;
+    node.className = "music-sync-phone";
+    node.append(picture, label, line);
+    return line;
+  };
+  const iphoneLine = tile(iphoneButton, "phone-iphone", "iPhone"),
+    androidLine = tile(androidButton, "phone-android", "Android");
   androidButton.disabled = true;
+  androidButton.classList.add("is-soon");
   syncChoice.append(iphoneButton, androidButton);
   syncCode.className = "music-sync-code";
   syncCode.hidden = true;
   syncNote.className = "music-backup-last";
-  syncDialog.append(syncTitle, syncChoice, syncCode, syncNote, syncClose);
+  syncDialog.append(syncTitle, syncLead, syncChoice, syncCode, syncNote, syncClose);
   sync.append(syncButton);
   backup.after(sync);
   document.body.append(syncDialog);
   let syncing = false;
   const syncText = () => {
     syncButton.textContent = syncTitle.textContent = t("Sync with phone");
-    androidButton.textContent = t("Android: coming soon");
+    syncLead.textContent = t("Your music goes to the phone, and its liked songs and playlists come back here.");
+    iphoneLine.textContent = "Devil Music";
+    androidLine.textContent = t("Coming soon");
     syncClose.textContent = syncing ? t("Stop syncing") : t("Close");
   };
   syncText();

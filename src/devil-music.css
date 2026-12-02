@@ -3655,19 +3655,42 @@ body.music-focus .music-library-sidebar {
 .music-phone-sync-choice[hidden] {
   display: none;
 }
-/* The sync window: a title, two phone tiles, then the code and its note. */
+/* The sync window: a title and a line, two phone tiles, then the code and its note. */
+.icon[data-icon="phone-iphone"] {
+  --glyph: url("assets/icons/phone-iphone.svg");
+}
+.icon[data-icon="phone-android"] {
+  --glyph: url("assets/icons/phone-android.svg");
+}
 .music-sync-dialog {
   display: none;
 }
 .music-sync-dialog[open] {
   display: grid;
-  gap: 16px;
+  gap: 14px;
   justify-items: center;
+  width: min(440px, 92vw);
+  padding: 28px 26px 22px;
   text-align: center;
+  background:
+    radial-gradient(120% 70% at 50% -10%, color-mix(in srgb, var(--accent, #e0204a) 22%, transparent), transparent 70%),
+    #121116;
+  border: 1px solid color-mix(in srgb, var(--accent, #e0204a) 30%, #ffffff14);
+  box-shadow:
+    0 30px 90px #000b,
+    0 0 60px -20px color-mix(in srgb, var(--accent, #e0204a) 55%, transparent);
 }
 .music-sync-dialog h2 {
   margin: 0;
-  font-size: 20px;
+  font-size: 22px;
+  letter-spacing: 0.01em;
+}
+.music-sync-dialog .music-sync-lead {
+  margin: -4px 0 6px;
+  max-width: 32ch;
+  color: #f3ece6b3;
+  font-size: 13px;
+  line-height: 1.45;
 }
 .music-sync-dialog .music-phone-sync-choice {
   display: grid;
@@ -3675,18 +3698,67 @@ body.music-focus .music-library-sidebar {
   gap: 12px;
   width: 100%;
 }
-.music-sync-dialog .music-sync-phone {
-  min-height: 72px;
-  border-radius: 16px;
-  font-size: 15px;
-  font-weight: 600;
+.music-sync-dialog .music-phone-sync-choice[hidden] {
+  display: none;
 }
-.music-sync-dialog .music-sync-phone:disabled {
-  opacity: 0.5;
+.music-sync-dialog .music-sync-phone {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  min-height: 132px;
+  padding: 18px 12px 14px;
+  border: 1px solid #ffffff1f;
+  border-radius: 18px;
+  background: linear-gradient(170deg, #ffffff12, #ffffff05 60%);
+  color: #f7f0ec;
+  cursor: pointer;
+  transition:
+    transform 0.35s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.35s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.music-sync-dialog .music-sync-phone:not(:disabled):hover,
+.music-sync-dialog .music-sync-phone:not(:disabled):focus-visible {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--accent, #e0204a) 70%, #ffffff40);
+  box-shadow: 0 12px 34px -12px color-mix(in srgb, var(--accent, #e0204a) 80%, transparent);
+  outline: none;
+}
+.music-sync-dialog .music-sync-phone-icon {
+  width: 40px;
+  height: 40px;
+  margin-bottom: 4px;
+  color: color-mix(in srgb, var(--accent, #e0204a) 55%, #ffffff);
+}
+.music-sync-dialog .music-sync-phone strong {
+  font-size: 16px;
+}
+.music-sync-dialog .music-sync-phone small {
+  color: #f3ece699;
+  font-size: 12px;
+}
+.music-sync-dialog .music-sync-phone.is-soon {
   cursor: default;
+  opacity: 0.55;
+}
+.music-sync-dialog .music-sync-phone.is-soon small {
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #ffffff14;
+  color: #f3ece6cc;
 }
 .music-sync-dialog .music-sync-code {
   padding: 12px;
-  border-radius: 14px;
+  border-radius: 16px;
   background: #fff;
+  box-shadow: 0 0 0 1px #0002, 0 16px 40px -12px #000a;
+}
+.music-sync-dialog .music-backup-last {
+  margin: 0;
+  max-width: 34ch;
+  font-size: 13px;
+}
+.music-sync-dialog .music-backup-last:empty {
+  display: none;
 }
