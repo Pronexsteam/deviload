@@ -27,7 +27,7 @@ struct Lookup: Hashable {
     let title: String
 }
 
-enum AppTab: Hashable { case home, search, library }
+enum AppTab: Hashable { case home, search, library, downloads }
 
 /// Songs waiting for the "Add to Playlist" sheet.
 struct SongBatch: Identifiable {
@@ -68,7 +68,9 @@ final class Router: ObservableObject {
         switch tab {
         case .home: homePath.append(destination)
         case .search: searchPath.append(destination)
-        case .library: libraryPath.append(destination)
+        case .library, .downloads:
+            tab = .library
+            libraryPath.append(destination)
         }
     }
 }

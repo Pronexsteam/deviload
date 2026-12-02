@@ -1,12 +1,13 @@
 import SwiftUI
 
-/// Home, Search and Library tabs with the mini player above the tab bar; the full player, settings, sign-in and
+/// Home, Search, Library and Downloads tabs with the mini player above the tab bar; the full player, settings, sign-in and
 /// "Add to Playlist" as sheets; one alert for what the library or a download could not do.
 struct RootView: View {
     @EnvironmentObject private var router: Router
     @EnvironmentObject private var player: PlayerModel
     @EnvironmentObject private var library: LibraryStore
     @EnvironmentObject private var downloads: DownloadCenter
+    @Environment(\.scenePhase) private var scenePhase
     @Namespace private var playerSpace
 
     var body: some View {
@@ -41,6 +42,10 @@ struct RootView: View {
             .banner(text: library.banner) { library.banner = nil }
             .task { await Core.warmUp() }
             .task { await ScreenshotDriver.run(router: router, player: player, library: library, downloads: downloads) }
+            // Links shared to Deviload while the app was away, a link on the clipboard, paused downloads.
+            .onChange(of: scenePhase) { phase in
+                if phase == .active { LinkDownloads.shared.appBecameActive() }
+            }
     }
 
     private var problem: String? { library.message ?? downloads.message }
@@ -56,6 +61,9 @@ struct RootView: View {
             LibraryView()
                 .tabItem { Label("Library", systemImage: "square.stack.fill") }
                 .tag(AppTab.library)
+            LinkDownloadsView()
+                .tabItem { Label("Downloads", systemImage: "arrow.down.circle.fill") }
+                .tag(AppTab.downloads)
         }
     }
 

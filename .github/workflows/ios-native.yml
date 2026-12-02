@@ -53,6 +53,8 @@ jobs:
       - name: Test the core on the Mac
         working-directory: mobile/core
         run: cargo test --workspace
+      - name: Test the link downloader's format choice (yt-dlp bridge)
+        run: python3 -m unittest discover -s mobile/ios/Python -v
       - name: Build the core for iPhone and the Simulator, and its Swift bindings
         run: bash mobile/ios/scripts/build-core.sh
       - uses: actions/upload-artifact@v4
@@ -77,6 +79,13 @@ jobs:
         run: |
           xcodebuild -version
           ls -lR mobile/ios/Generated
+      - name: Cache Python, yt-dlp and certifi
+        uses: actions/cache@v4
+        with:
+          path: mobile/ios/Vendor
+          key: ios-python-${{ hashFiles('mobile/ios/scripts/fetch-python.sh') }}
+      - name: Fetch Python, yt-dlp and certifi
+        run: bash mobile/ios/scripts/fetch-python.sh
       - name: Install XcodeGen
         run: brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
       - name: Generate the Xcode project
@@ -109,13 +118,22 @@ jobs:
           test -n "$app"
           plutil -p "$app/Info.plist" | head -40
           ls "$app/PlugIns" || echo "::warning::The widget extension is not in the app"
+          [ -d "$app/PlugIns/DeviloadShare.appex" ] || echo "::warning::The share extension is not in the app"
+          du -sh "$app" "$app/python" "$app/Frameworks" 2>/dev/null || true
           mkdir -p "$RUNNER_TEMP/ipa/Payload"
           cp -R "$app" "$RUNNER_TEMP/ipa/Payload/"
           staged="$RUNNER_TEMP/ipa/Payload/$(basename "$app")"
           # An ad-hoc signature carries the App Group entitlement, so the sideloading tool sees it and grants the
-          # group when it signs with the listener's team (the extension first, then the app around it).
+          # group when it signs with the listener's team (the extensions first, then the app around them). The
+          # embedded frameworks (Python and its compiled modules) are signed before everything that contains them.
+          if [ -d "$staged/Frameworks" ]; then
+            find "$staged/Frameworks" -maxdepth 1 -name '*.framework' -print0 | xargs -0 -n 1 codesign --force --sign -
+          fi
           if [ -d "$staged/PlugIns/DevilMusicWidget.appex" ]; then
             codesign --force --sign - --entitlements mobile/ios/DevilMusicWidget/DevilMusicWidget.entitlements "$staged/PlugIns/DevilMusicWidget.appex"
+          fi
+          if [ -d "$staged/PlugIns/DeviloadShare.appex" ]; then
+            codesign --force --sign - --entitlements mobile/ios/DeviloadShare/DeviloadShare.entitlements "$staged/PlugIns/DeviloadShare.appex"
           fi
           codesign --force --sign - --entitlements mobile/ios/DevilMusic/DevilMusic.entitlements "$staged"
           codesign -d --entitlements - "$staged" || true
@@ -177,6 +195,7 @@ jobs:
                           "NSCameraUsageDescription": "Devil Music reads the sync code shown by Devil Music on your computer.",
                           "NSLocalNetworkUsageDescription": "Devil Music syncs your library with Devil Music on your computer over your home Wi-Fi.",
                           "NSMicrophoneUsageDescription": "Devil Music listens for a moment to recognize the song playing around you.",
+                          "NSPhotoLibraryAddUsageDescription": "Devil Music saves the videos you download to your photo library when you ask it to.",
                       },
                   },
               }],
@@ -203,6 +222,13 @@ jobs:
         with:
           name: core-generated
           path: mobile/ios/Generated
+      - name: Cache Python, yt-dlp and certifi
+        uses: actions/cache@v4
+        with:
+          path: mobile/ios/Vendor
+          key: ios-python-${{ hashFiles('mobile/ios/scripts/fetch-python.sh') }}
+      - name: Fetch Python, yt-dlp and certifi
+        run: bash mobile/ios/scripts/fetch-python.sh
       - name: Install XcodeGen
         run: brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
       - name: Generate the Xcode project
@@ -267,7 +293,8 @@ jobs:
           data=$(xcrun simctl get_app_container "$SIM" "$BUNDLE_ID" data)
           # One screen per launch: the app opens it from -screenshot <scene> and writes
           # Documents/screenshot-ready-<scene> once its content is there (at most about 60 s on a slow network).
-          # Extra arguments after the appearance go to the app (a language for one shot).
+          # Extra arguments after the appearance go to the app (a language for one shot). WAIT=<seconds> waits longer
+          # for a scene that downloads for real.
           shoot() {
             local scene="$1" file="$2" appearance="$3"
             shift 3
@@ -275,11 +302,11 @@ jobs:
             xcrun simctl terminate "$SIM" "$BUNDLE_ID" >/dev/null 2>&1 || true
             rm -f "$data/Documents/screenshot-ready-$scene"
             xcrun simctl launch "$SIM" "$BUNDLE_ID" -screenshot "$scene" -query "Daft Punk" -mute "$@"
-            for _ in $(seq 1 60); do
+            for _ in $(seq 1 "${WAIT:-60}"); do
               [ -f "$data/Documents/screenshot-ready-$scene" ] && break
               sleep 1
             done
-            [ -f "$data/Documents/screenshot-ready-$scene" ] || echo "::warning::$scene did not report ready within 60 s"
+            [ -f "$data/Documents/screenshot-ready-$scene" ] || echo "::warning::$scene did not report ready within ${WAIT:-60} s"
             # Covers load after the content; give them a moment.
             sleep 3
             xcrun simctl io "$SIM" screenshot "$shots/$file.png"
@@ -302,9 +329,16 @@ jobs:
           shoot stats stats light
           shoot lyrics lyrics-ru dark -AppleLanguages "(ru)" -AppleLocale ru_RU
           shoot signin signin light
+          shoot downloads downloads light
+          shoot downloads downloads-dark dark
+          shoot downloads downloads-ru light -AppleLanguages "(ru)" -AppleLocale ru_RU
+          shoot share share light
+          WAIT=190 shoot engine engine light
           xcrun simctl terminate "$SIM" "$BUNDLE_ID" >/dev/null 2>&1 || true
           # What the app noted (a start failure, if any) and its log, for debugging. No cookies are written there.
           cp "$data/Documents/devil-music-error.txt" "$shots/" 2>/dev/null || true
+          cp "$data/Documents/devil-music-log.txt" "$shots/" 2>/dev/null || true
+          ls -lR "$data/Documents/Deviload" > "$shots/deviload-files.txt" 2>&1 || true
           xcrun simctl spawn "$SIM" log show --last 10m --style compact --predicate 'process == "DevilMusic"' > "$shots/app-log.txt" 2>/dev/null || true
           ls -l "$shots"
       - uses: actions/upload-artifact@v4

@@ -13,7 +13,8 @@ enum ScreenshotMode {
     }
 
     /// home, homescroll, search, album, player, clip, lyrics, library, liked, queue, settings, download, signin,
-    /// sound or stats.
+    /// sound, stats, downloads (the Downloads tab with made-up items), share (the Share → Deviload sheet) or engine
+    /// (real downloads by link: a file through yt-dlp, a YouTube video through the core, a SoundCloud card).
     static let scene: String? = value(after: "-screenshot")
     static let muted = arguments.contains("-mute")
     /// A CI screenshot run: nothing is shared with the widget or the Live Activity.
@@ -127,7 +128,31 @@ enum ScreenshotDriver {
             break
         case "settings":
             router.showSettings = true
+            // The Downloader section names the yt-dlp and Python versions once the embedded Python answers.
+            let store = LinkDownloads.shared
+            store.loadVersions()
+            await waitUntil { store.versions != nil }
             ScreenshotMode.readyLater("settings", after: 2)
+        case "downloads":
+            LinkDownloads.shared.showSamples()
+            router.tab = .downloads
+            ScreenshotMode.readyLater("downloads", after: 2)
+        case "share":
+            LinkDownloads.shared.showSamples()
+            router.tab = .downloads
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            LinkDownloads.shared.shareSample = true
+            ScreenshotMode.readyLater("share", after: 2)
+        case "engine":
+            let store = LinkDownloads.shared
+            router.tab = .downloads
+            store.screenshotDownload("https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_1MB.mp4", mode: .video, quality: .best)
+            store.screenshotDownload("https://www.youtube.com/watch?v=jNQXAC9IVRw", mode: .video, quality: .p480)
+            store.read("https://soundcloud.com/ethmusic/lostin-powers-she-so-heavy")
+            await waitUntil(seconds: 170) { !store.probing && store.jobs.allSatisfy { !$0.isActive } }
+            for job in store.jobs { Diagnostics.note("Screenshot download \(job.engine.rawValue) \(job.state.rawValue) \(job.file ?? "") \(job.error ?? "")") }
+            if let problem = store.probeError { Diagnostics.note("Screenshot card: \(problem)") }
+            ScreenshotMode.ready("engine")
         case "signin":
             router.signIn = .youTube
         default:
@@ -148,9 +173,9 @@ enum ScreenshotDriver {
         for song in songs.prefix(5).reversed() { library.recordPlay(song) }
     }
 
-    private static func waitUntil(_ condition: () -> Bool) async {
+    private static func waitUntil(seconds: Int = 45, _ condition: () -> Bool) async {
         var waited = 0
-        while !condition() && waited < 90 {
+        while !condition() && waited < seconds * 2 {
             try? await Task.sleep(nanoseconds: 500_000_000)
             waited += 1
         }

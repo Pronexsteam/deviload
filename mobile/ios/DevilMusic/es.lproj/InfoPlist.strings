@@ -1,3 +1,4 @@
 "NSCameraUsageDescription" = "Devil Music lee el código de sincronización que muestra Devil Music en tu ordenador.";
 "NSLocalNetworkUsageDescription" = "Devil Music sincroniza tu biblioteca con Devil Music en tu ordenador a través de tu wifi.";
 "NSMicrophoneUsageDescription" = "Devil Music escucha un momento para reconocer la canción que suena a tu alrededor.";
+"NSPhotoLibraryAddUsageDescription" = "Devil Music guarda los videos que descargas en tu fototeca cuando se lo pides.";

@@ -1,0 +1,11 @@
+/* Share → Deviload extension (es). */
+"Video file" = "Video";
+"Audio" = "Audio";
+"Cancel" = "Cancelar";
+"Done" = "Listo";
+"Opening Devil Music…" = "Abriendo Devil Music…";
+"Devil Music downloads it and keeps it in the Files app." = "Devil Music lo descarga y lo guarda en la app Archivos.";
+"Added — open Devil Music to start" = "Añadido: abre Devil Music para empezar";
+"Could not hand the link to Devil Music. Copy it and paste it in the Downloads tab." = "No se pudo pasar el enlace a Devil Music. Cópialo y pégalo en la pestaña Descargas.";
+"Copy Link" = "Copiar enlace";
+"No link was found in what you shared." = "No se encontró ningún enlace en lo que compartiste.";

@@ -1,6 +1,7 @@
 # Devil Music for iPhone, native (SwiftUI + the Rust core in mobile/core). XcodeGen turns this into
 # DevilMusic.xcodeproj; `scripts/build-core.sh` must run first, because the project links what it writes into
 # Generated/: the core library for iPhone and the Simulator, its Swift bindings and their C module.
+# `scripts/fetch-python.sh` must run too: it puts Python, yt-dlp and certifi into Vendor/ for the Downloads tab.
 name: DevilMusic
 options:
   bundleIdPrefix: com.deviload
@@ -25,9 +26,23 @@ targets:
       - path: Shared
       - path: Generated/DevilMusicCore.swift
         group: Generated
+      # The Share -> Deviload sheet, also shown in the app for its CI screenshot.
+      - path: DeviloadShare/ShareCard.swift
+        group: DeviloadShare
     dependencies:
       # The home-screen widget, embedded in the app's PlugIns folder.
       - target: DevilMusicWidget
+      # "Share -> Deviload" in other apps, also in PlugIns.
+      - target: DeviloadShare
+      # Python for yt-dlp (downloads by link from sites other than YouTube): BeeWare's Python-Apple-support,
+      # fetched by scripts/fetch-python.sh. Its standard library and compiled modules are installed by the
+      # build phase below.
+      - framework: Vendor/Python.xcframework
+        embed: true
+    postBuildScripts:
+      - name: Install Python and yt-dlp
+        script: bash "$PROJECT_DIR/scripts/install-python.sh"
+        basedOnDependencyAnalysis: false
     entitlements:
       # Applied by the sideloading tool when it signs (the CI build is unsigned; the IPA step signs ad hoc with
       # this file so the tool can see it). The tools may rename the group: see Shared/NowPlayingShared.swift.
@@ -61,15 +76,20 @@ targets:
         NSCameraUsageDescription: Devil Music reads the sync code shown by Devil Music on your computer.
         # "What's playing?" listens for a moment to name a song (ShazamKit, iOS 17).
         NSMicrophoneUsageDescription: Devil Music listens for a moment to recognize the song playing around you.
+        # Downloads tab: "Save to Photos" for a downloaded video.
+        NSPhotoLibraryAddUsageDescription: Devil Music saves the videos you download to your photo library when you ask it to.
         # AltStore and SideStore rename App Groups per team and rewrite this list; the app reads the group from it.
         ALTAppGroups:
           - group.com.deviload.music.native
         NSLocalNetworkUsageDescription: Devil Music syncs your library with Devil Music on your computer over your home Wi-Fi.
+        # devilmusic://sync?... (sync codes), devilmusic://player (the widget), devilmusic://download?url=... (the
+        # share extension).
         CFBundleURLTypes:
           - CFBundleURLName: com.deviload.music.native.sync
             CFBundleURLSchemes:
               - devilmusic
-        # The app's Documents folder shows in the Files app: a note of what stopped the app at start lands there.
+        # The app's Documents folder shows in the Files app: downloads by link (Documents/Deviload) and a note of
+        # what stopped the app at start land there.
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
     settings:
@@ -88,6 +108,12 @@ targets:
         DEAD_CODE_STRIPPING: YES
         # The core's C module (header + module.modulemap) and its static library, one per platform.
         SWIFT_INCLUDE_PATHS: $(PROJECT_DIR)/Generated/include
+        # The embedded Python's few C functions (DevilMusic/Downloader/PythonBridge.c), and its headers there.
+        SWIFT_OBJC_BRIDGING_HEADER: DevilMusic/Downloader/PythonBridge.h
+        HEADER_SEARCH_PATHS: $(BUILT_PRODUCTS_DIR)/Python.framework/Headers
+        CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER: NO
+        # The Python build phase reads Vendor/ and writes into the app bundle.
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
         "LIBRARY_SEARCH_PATHS[sdk=iphoneos*]": $(PROJECT_DIR)/Generated/lib/ios
         "LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]": $(PROJECT_DIR)/Generated/lib/ios-simulator
         # The core is built for Apple silicon simulators only (aarch64-apple-ios-sim).
@@ -135,6 +161,47 @@ targets:
         SWIFT_EMIT_LOC_STRINGS: YES
         ENABLE_BITCODE: NO
         IPHONEOS_DEPLOYMENT_TARGET: "16.1"
+  DeviloadShare:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: DeviloadShare
+      - path: Shared/SharedLinkQueue.swift
+        group: Shared
+    entitlements:
+      # Signed into the IPA like the widget's (see ios-native.yml): the queue of shared links lives in the group.
+      path: DeviloadShare/DeviloadShare.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.deviload.music.native
+    info:
+      path: DeviloadShare/Info.plist
+      properties:
+        CFBundleDisplayName: Deviload
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDevelopmentRegion: en
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionAttributes:
+            # A web address, or text with one in it (TikTok and Instagram share text).
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsWebURLWithMaxCount: 1
+              NSExtensionActivationSupportsText: true
+        ALTAppGroups:
+          - group.com.deviload.music.native
+    settings:
+      base:
+        PRODUCT_NAME: DeviloadShare
+        PRODUCT_BUNDLE_IDENTIFIER: com.deviload.music.native.share
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: NO
+        SKIP_INSTALL: YES
+        SWIFT_EMIT_LOC_STRINGS: YES
+        ENABLE_BITCODE: NO
+        APPLICATION_EXTENSION_API_ONLY: YES
 schemes:
   DevilMusic:
     build:

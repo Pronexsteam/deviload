@@ -68,6 +68,8 @@ struct SettingsView: View {
                     Text("Playback")
                 }
 
+                DownloaderSettingsSection()
+
                 Section {
                     HStack { Text("Version"); Spacer(); Text(verbatim: appVersion).foregroundStyle(.secondary) }
                     HStack { Text("Music core"); Spacer(); Text(verbatim: coreVersion()).foregroundStyle(.secondary) }

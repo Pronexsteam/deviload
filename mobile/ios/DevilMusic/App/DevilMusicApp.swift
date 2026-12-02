@@ -15,6 +15,7 @@ struct DevilMusicApp: App {
         let player = PlayerModel()
         library.load()
         downloads.begin()
+        LinkDownloads.shared.begin()
         player.attach(library: library, downloads: downloads)
         _library = StateObject(wrappedValue: library)
         _downloads = StateObject(wrappedValue: downloads)
@@ -30,6 +31,11 @@ struct DevilMusicApp: App {
                 .onOpenURL { url in
                     guard url.scheme == "devilmusic" else { return }
                     if url.host == "sync" { router.syncLink = SyncLink(link: url.absoluteString) }
+                    // Share → Deviload in another app (the share extension).
+                    if url.host == "download", let shared = SharedLinkQueue.link(from: url) {
+                        router.tab = .downloads
+                        LinkDownloads.shared.accept(shared)
+                    }
                     // The widget opens the player.
                     if url.host == "player", player.current != nil { player.showFullPlayer = true }
                 }
