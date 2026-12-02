@@ -79,24 +79,48 @@
     --app-nav-width: 76px;
   }
 }
+/* The ☰ drawer: the page's columns change once, at the start, so the whole page is never laid out again on every
+   frame; the menu then slides and fades into its own column (it never lies over the library rail or the page while
+   opening), and fades quickly as it leaves. Its panel is nearly opaque, so nothing shows through it. */
+:root[data-theme] body.music-navigation-layout > .sidebar::before {
+  background: color-mix(in srgb, var(--theme-bg, #0b0b0e) 92%, transparent);
+}
 @media (prefers-reduced-motion: no-preference) {
   :root body.music-navigation-layout {
-    transition: grid-template-columns 0.24s cubic-bezier(0.2, 0.8, 0.2, 1) !important;
+    transition: grid-template-columns 0.4s steps(1, jump-start) !important;
+  }
+  :root body.music-navigation-layout.music-focus {
+    transition: grid-template-columns 0.4s steps(1, jump-start) !important;
   }
   :root body.music-navigation-layout > .sidebar {
+    position: relative;
+    z-index: 30;
     transition:
-      transform 0.24s cubic-bezier(0.2, 0.8, 0.2, 1),
-      opacity 0.18s,
+      transform 0.42s cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 0.32s cubic-bezier(0.22, 1, 0.36, 1),
       visibility 0s !important;
   }
   :root body.music-navigation-layout.music-focus > .sidebar {
     transition:
-      transform 0.24s cubic-bezier(0.2, 0.8, 0.2, 1),
-      opacity 0.18s,
-      visibility 0s 0.24s !important;
+      transform 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 0.16s ease-out,
+      visibility 0s 0.32s !important;
+  }
+  /* The menu's contents arrive with it, a little behind. */
+  :root body.music-navigation-layout > .sidebar > * {
+    transition:
+      opacity 0.36s cubic-bezier(0.22, 1, 0.36, 1) 0.06s,
+      translate 0.42s cubic-bezier(0.22, 1, 0.36, 1) 0.04s;
+  }
+  :root body.music-navigation-layout.music-focus > .sidebar > * {
+    opacity: 0;
+    translate: -12px 0;
   }
   :root body.music-navigation-layout :is(.music-dock, .window-drag-strip) {
-    transition: left 0.24s cubic-bezier(0.2, 0.8, 0.2, 1) !important;
+    transition: left 0.4s steps(1, jump-start) !important;
+  }
+  :root body.music-navigation-layout.music-focus :is(.music-dock, .window-drag-strip) {
+    transition: left 0.4s steps(1, jump-start) !important;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -436,5 +460,44 @@ main[data-page="music"] .workspace-breadcrumb > span {
     > #music-search {
     background: var(--theme-bg);
     backdrop-filter: none;
+  }
+}
+
+/* The ☰ button turns into ✕ while the menu is open: the bars turn away as the cross turns in. */
+.music-navigation-toggle {
+  position: relative;
+}
+.music-navigation-toggle::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 17px;
+  height: 17px;
+  margin: auto;
+  background: currentColor;
+  -webkit-mask: url("assets/icons/x.svg") center/contain no-repeat;
+  mask: url("assets/icons/x.svg") center/contain no-repeat;
+  opacity: 0;
+  rotate: -90deg;
+  scale: 0.6;
+  pointer-events: none;
+}
+:root body.music-navigation-layout:not(.music-focus) .music-navigation-toggle::before {
+  opacity: 0;
+  rotate: 90deg;
+  scale: 0.6;
+}
+:root body.music-navigation-layout:not(.music-focus) .music-navigation-toggle::after {
+  opacity: 1;
+  rotate: 0deg;
+  scale: 1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .music-navigation-toggle::before,
+  .music-navigation-toggle::after {
+    transition:
+      opacity 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+      rotate 0.42s cubic-bezier(0.22, 1, 0.36, 1),
+      scale 0.42s cubic-bezier(0.22, 1, 0.36, 1);
   }
 }

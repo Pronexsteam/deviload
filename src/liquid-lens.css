@@ -404,6 +404,13 @@
   transition: none !important;
 }
 
+/* A surface that has just turned into glass shows its new look at once (liquid-lens.js removes the class two
+   frames later). */
+:root.liquid-lens body .is-lens-new,
+:root.liquid-lens body .is-lens-new > .liquid-lens-rim {
+  transition: none !important;
+}
+
 /* Dark words of a formerly light button turn light on the glass. */
 :root.liquid-lens:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"])
   body
@@ -486,4 +493,12 @@
    help; only none does. */
 :root.liquid-lens .music-dock.is-lens .music-play-button::after {
   animation: none !important;
+}
+
+/* While the window edge is dragged (ui-motion.js sets is-resizing), the lenses give up their bend for a plain
+   frosted blur: the bend is an SVG filter painted again for every new size, which made the page trail the edge.
+   They bend again as soon as the window settles. */
+:root.is-resizing.liquid-lens:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"]) body .is-lens.is-lens {
+  -webkit-backdrop-filter: blur(14px) saturate(1.3) brightness(1.04) !important;
+  backdrop-filter: blur(14px) saturate(1.3) brightness(1.04) !important;
 }

@@ -99,6 +99,25 @@ export const NEWS = [
     text: () =>
       t("Make a picture of a sung line to share. A right click on any line of the lyrics starts from it."),
   },
+  // 2.20.
+  {
+    key: "new-voice-dj",
+    entry: ".music-dock .music-voice-dj-button",
+    target: ".music-dock .music-voice-dj-button",
+    title: () => t("Voice DJ"),
+    text: () =>
+      t(
+        "A voice between songs, now and then: a greeting for the time of day, your song of the week, a new release. It is off until you press here.",
+      ),
+  },
+  {
+    key: "new-eclipse",
+    entry: "#quick-theme-button",
+    target: '#quick-theme-menu [data-theme-choice="eclipse"]',
+    title: () => t("Eclipse"),
+    text: () =>
+      t("An anniversary theme to go with the new icon: a slow solar eclipse, with stars and sparks that move with the music."),
+  },
 ];
 
 // Inside a closed menu or dialog it is hidden, and saying so takes only a selector match; the styles are asked only

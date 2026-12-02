@@ -1068,3 +1068,42 @@ body.sidebar-collapsed:not(.music-page) .window-drag-strip {
 body:not(.music-page) .music-dock {
   transition: left 0.35s var(--glass-spring);
 }
+
+/* Folding the sidebar (main.js adds sidebar-folding for the moment it takes): the columns switch at once, then the
+   panel's frame grows from the rail and the labels slide in when it opens; the icons settle when it folds. Only
+   transform and opacity move, so nothing is laid out again frame by frame. */
+:root[data-theme] body.sidebar-folding:not(.music-page) {
+  transition: none !important;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-theme] body.sidebar-folding:not(.sidebar-collapsed):not(.music-page) .sidebar::before {
+    transform-origin: left center;
+    animation: sidebar-unfold 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  :root[data-theme]
+    body.sidebar-folding:not(.sidebar-collapsed):not(.music-page)
+    .sidebar
+    :is(.brand-scene, .nav-label, .nav > span:not(.icon), .side-status) {
+    animation: sidebar-labels-in 0.42s cubic-bezier(0.22, 1, 0.36, 1) 0.05s both;
+  }
+  :root[data-theme] body.sidebar-folding.sidebar-collapsed:not(.music-page) .sidebar :is(.nav, .sidebar-collapse) {
+    animation: sidebar-icons-settle 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  @keyframes sidebar-unfold {
+    from {
+      transform: scaleX(0.4);
+    }
+  }
+  @keyframes sidebar-labels-in {
+    from {
+      opacity: 0;
+      translate: -10px 0;
+    }
+  }
+  @keyframes sidebar-icons-settle {
+    from {
+      opacity: 0.4;
+      translate: 10px 0;
+    }
+  }
+}

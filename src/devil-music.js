@@ -149,6 +149,10 @@ import { aiArtistFilter } from "./music-ai-filter.js";
 import { wireAiArtists } from "./music-ai-artists.js";
 import { createWrapped } from "./music-wrapped.js";
 import { createDjMix } from "./music-dj.js";
+import { createDaylist, DAYLIST_ID } from "./music-daylist.js";
+import { createVoiceDj } from "./music-voice-dj.js";
+import { trackFacts, energyChange } from "./music-voice-dj-model.js";
+import { pulseCorona } from "./theme-eclipse.js";
 import { wrappedPeriod } from "./music-wrapped-model.js";
 
 const $ = id => document.getElementById(id);
@@ -256,6 +260,12 @@ export function createMusic({ invoke, onDownload, storage }) {
   // DJ transitions, made once the sound graph exists; [mixTimer] starts the next song on its beat.
   let djMix = null,
     mixTimer = 0;
+  // The voice DJ (music-voice-dj.js), the daylist (music-daylist.js) and the pause-for-other-apps choice, made
+  // once the player exists; [djSource] is the playback source the DJ last saw, to notice a change of mood.
+  let voiceDj = null,
+    daylist = null,
+    musicYield = null,
+    djSource = "";
   let audio = decks.current;
   document.body.append(...decks.nodes);
   if (!storage)
@@ -950,6 +960,8 @@ export function createMusic({ invoke, onDownload, storage }) {
     onLevels: levels => {
       miniPlayer?.ambient(levels);
       orb.energy(levels?.[0]);
+      // Eclipse: the corona around the full player's artwork breathes with the bass.
+      pulseCorona(artwork, levels?.[0]);
       ghost?.pulse(Math.min(1, 1.6 * Math.max(0, ...(levels || [0]))));
     },
   });
@@ -1090,7 +1102,7 @@ export function createMusic({ invoke, onDownload, storage }) {
       for (const name of ["playing", "timeupdate"]) node.addEventListener(name, () => level(node));
   }
   // Optional pause while another app plays sound; a top-level choice in music settings, after Discord.
-  wireMusicYield({
+  musicYield = wireMusicYield({
     invoke,
     host: $("music-preferences"),
     before: $("music-private-session").closest(".music-catalog-context"),
@@ -1180,8 +1192,14 @@ export function createMusic({ invoke, onDownload, storage }) {
       if (!audio.paused) audio.pause();
       status(t("Sleep timer paused playback."));
     },
-    onChange: () => syncSleep(),
+    onChange: () => {
+      syncSleep();
+      // Set from off: the DJ whispers that it is on.
+      if (sleep.mode !== sleepMode && sleepMode === "off") voiceDj?.react("sleep");
+      sleepMode = sleep.mode;
+    },
   });
+  let sleepMode = "off";
   const sleepButton = button(t("Sleep timer"), "moon", () => {
     const box = sleepButton.getBoundingClientRect(),
       entries = [
@@ -1221,6 +1239,95 @@ export function createMusic({ invoke, onDownload, storage }) {
   addEventListener("music-vibe-change", syncDj);
   soundButton.append(el("span", "", t("Sound")));
   extras.insertBefore(soundButton, queueButton);
+  voiceDj = createVoiceDj({
+    storage,
+    decks,
+    getAudio: () => audio,
+    getLevel: () => saved.volume ?? 1,
+    button,
+    notify: message => status(message),
+    quiet: () => ({
+      focus: playbackSourceContext.kind === "mood" && playbackSourceContext.id === "focus",
+      yielded: !!musicYield?.yielded,
+      otherAudio: !!musicYield?.otherPlaying,
+      casting: isCasting(),
+      guest: !!musicRoom?.isGuest(),
+      muted: !(saved.volume > 0) || audio.muted,
+    }),
+  });
+  const voiceDjButton = voiceDj.playerButton();
+  {
+    const preferences = $("music-preferences"),
+      block = voiceDj.settingsBlock(),
+      after = preferences?.querySelector(".music-yield");
+    if (after) after.after(block);
+    else preferences?.append(block);
+  }
+  addEventListener("music-song-change", ({ detail }) => announceSong(detail.from, detail.to, detail));
+  // What the DJ may say as playback moves from [from] to [to]: what the song is to the listener, the change of
+  // energy under DJ mix, a new source (a mood, a playlist, the daylist) and the sleep timer running out.
+  function announceSong(from, to, { skipped = false, mix = "" } = {}) {
+    if (!voiceDj || !to?.id || musicRoom?.isGuest()) return;
+    const source = `${playbackSourceContext.kind}:${playbackSourceContext.id}`,
+      changed = !!djSource && source !== djSource;
+    if (source !== djSource) {
+      if (playbackSourceContext.id === DAYLIST_ID) voiceDj.expect("daylist-start");
+      if (playbackSourceContext.kind === "mood" && playbackSourceContext.id === "focus") voiceDj.expect("focus");
+    }
+    djSource = source;
+    if (sleep.mode === "time" && sleep.remaining() < 6 * 60000) voiceDj.expect("sleep-ending");
+    if (!voiceDj.settings.enabled) return voiceDj.transition({ to, skipped });
+    const month = new Date();
+    month.setFullYear(month.getFullYear() - 1);
+    const lastYear = new Set(
+      weekly
+        .recap("month", `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, "0")}`)
+        .songs.map(song => song.id),
+    );
+    voiceDj.transition({
+      to,
+      skipped,
+      track: trackFacts(to, {
+        entries: taste.entries,
+        favorites: saved.favorites,
+        topSong: weekly.songs(1)[0]?.id || "",
+        topArtist: weekly.recap("month").artists[0]?.name || "",
+        releases: newReleases.cached(releaseArtists(), language()),
+        lastYear,
+      }),
+      energy: energyChange({
+        dj: sound.dj,
+        mixed: mix === "dj",
+        from: djMix?.tempoOf(from?.id) || 0,
+        to: djMix?.tempoOf(to.id) || 0,
+      }),
+      moodChange: changed,
+      tempo: djMix?.tempoOf(to.id) || 0,
+    });
+  }
+  addEventListener("music-song-heard", ({ detail }) => daylist?.record(detail));
+  // The daylist: a card on the home, a page like a smart playlist, and a new one four times a day.
+  daylist = createDaylist({
+    storage,
+    getData: () => ({
+      entries: taste.entries,
+      favorites: saved.favorites,
+      recent: saved.recent,
+      playlists: saved.playlists,
+      hidden: new Set(taste.hiddenSongs || []),
+    }),
+    tempoOf: id => djMix?.tempoOf(id) || 0,
+    button,
+    cover,
+    onPlay: list => playItems(list.items, undefined, { kind: "playlist", id: DAYLIST_ID, label: list.name }),
+    onOpen: () => showPlaylist(DAYLIST_ID),
+    onSave: list => library.createFrom(list.items, list.name),
+    onSlotChange: (before, after) => {
+      if (before !== after && playbackSourceContext.id === DAYLIST_ID) voiceDj?.expect("daylist-changed");
+      if (view === "home" && lastQuery.kind === "home") render();
+      else if (view === "playlist" && playlistId === DAYLIST_ID) showPlaylist(DAYLIST_ID);
+    },
+  });
   const filters = el("div", "music-search-filters");
   filters.hidden = true;
   for (const [value, label] of [
@@ -2631,6 +2738,8 @@ export function createMusic({ invoke, onDownload, storage }) {
       qualified || transitionIntent === "next" ? recommendationFamiliarity(current, saved, taste) : undefined;
     if (delta > 0 || qualified) {
       weekly.record({ item: current, seconds: delta, qualified });
+      // The daylist counts the song in its part of the day (it listens for this, see createDaylist below).
+      if (qualified) globalThis.dispatchEvent?.(new CustomEvent("music-song-heard", { detail: current }));
       librarySidebar?.refreshStats();
     }
     statsSeconds = clock.seconds;
@@ -3188,6 +3297,11 @@ export function createMusic({ invoke, onDownload, storage }) {
           setPlaybackContext([queue[position]], { kind: "manual" });
         }
       }
+      // The voice DJ listens for this (announceSong): the song leaving and the one coming, before either changes.
+      if (origin !== "room")
+        globalThis.dispatchEvent?.(
+          new CustomEvent("music-song-change", { detail: { from: current, to: queue[position], skipped, mix } }),
+        );
     }
     diagnostics.record(recovery ? "recovery" : "source", "requested");
     sessionTransition = true;
@@ -4497,6 +4611,10 @@ export function createMusic({ invoke, onDownload, storage }) {
     if (view === "home") {
       homeTiles?.render();
       homeWrapped?.(root);
+      const djCard = voiceDj?.homeCard(),
+        dayCard = daylist?.card();
+      if (djCard) root.append(djCard);
+      if (dayCard) root.append(dayCard);
       interestUI.render(root, { compact: true });
     }
     if (view === "interest") {
@@ -4640,7 +4758,11 @@ export function createMusic({ invoke, onDownload, storage }) {
         actions = el("div", "music-playlist-feature-actions");
       banner.append(library.artwork(playlist));
       copy.append(
-        el("span", "music-eyebrow", playlist.smart ? t("MADE FOR YOU") : t("YOUR PLAYLIST")),
+        el(
+          "span",
+          "music-eyebrow",
+          playlist.daylist ? t("DAYLIST") : playlist.smart ? t("MADE FOR YOU") : t("YOUR PLAYLIST"),
+        ),
         el("h2", "", playlist.name),
       );
       if (playlist.description) copy.append(el("p", "", playlist.description));
@@ -4655,6 +4777,10 @@ export function createMusic({ invoke, onDownload, storage }) {
               "music-primary music-text-button",
             );
       actions.append(start);
+      if (playlist.daylist && hasTracks)
+        actions.append(
+          button(t("Save as playlist"), null, () => library.createFrom(playlist.items, playlist.name), "outline small"),
+        );
       $("music-library-tools").hidden = playlist.items.length < 2;
       if (!playlist.smart)
         actions.append(
@@ -6032,6 +6158,7 @@ export function createMusic({ invoke, onDownload, storage }) {
     discover: { name: t("New to you"), description: t("Recommendations you have not played or liked yet.") },
   });
   function getPlaylist(id) {
+    if (id === DAYLIST_ID) return daylist?.playlist() || undefined;
     if (!id?.startsWith("smart:")) return library.find(id);
     const key = id.slice(6),
       definition = smartDefinitions()[key];
@@ -6158,9 +6285,12 @@ export function createMusic({ invoke, onDownload, storage }) {
     row.prepend(back);
     row.append(forward);
     const sync = () => {
-      const max = row.scrollWidth - row.clientWidth;
-      back.hidden = row.scrollLeft <= 2;
-      forward.hidden = max - row.scrollLeft <= 2;
+      const max = row.scrollWidth - row.clientWidth,
+        start = row.scrollLeft <= 2,
+        end = max - row.scrollLeft <= 2;
+      // Only a change is written: rewriting the same value still makes the browser restyle the row.
+      if (back.hidden !== start) back.hidden = start;
+      if (forward.hidden !== end) forward.hidden = end;
     };
     row.addEventListener("scroll", sync, { passive: true });
     new ResizeObserver(sync).observe(row);
@@ -6717,6 +6847,7 @@ export function createMusic({ invoke, onDownload, storage }) {
       $("music-expand"),
       $("music-mini-open"),
       $("music-clip-open"),
+      voiceDjButton,
       quickSpeed.badge,
       quickVibe.badge,
       downloadBadgeNode(),

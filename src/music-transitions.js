@@ -47,12 +47,16 @@ export function cascadeIn(
     top: 0,
     bottom: innerHeight,
   };
-  const nodes = [...root.querySelectorAll(selector)]
-    .filter(node => {
-      const box = node.getBoundingClientRect();
-      return box.height && box.bottom > view.top && box.top < view.bottom;
-    })
-    .slice(0, limit);
+  // Shelves out of sight are not drawn (content-visibility); asking where a card in one of them is would draw that
+  // whole shelf just to answer, one shelf after another (over 100 ms when Home opened). They are skipped unasked,
+  // and the search stops once enough cards in view are found.
+  const nodes = [];
+  for (const node of root.querySelectorAll(selector)) {
+    if (nodes.length >= limit) break;
+    if (node.checkVisibility && !node.checkVisibility({ contentVisibilityAuto: true })) continue;
+    const box = node.getBoundingClientRect();
+    if (box.height && box.bottom > view.top && box.top < view.bottom) nodes.push(node);
+  }
   nodes.forEach((node, index) =>
     node.animate?.(
       [

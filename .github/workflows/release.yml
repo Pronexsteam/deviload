@@ -10,6 +10,8 @@ on:
 
 permissions:
   contents: write
+  # The Windows workflow hands its files to SignPath as artifacts of the run.
+  actions: read
 
 jobs:
   # A draft release with its notes comes first, so the three systems build at the same time and each
@@ -32,44 +34,30 @@ jobs:
           if [ -f "$notes" ]; then source=(--notes-file "$notes"); else source=(--generate-notes); fi
           gh release create "$GITHUB_REF_NAME" --draft --title "Deviload $GITHUB_REF_NAME" "${source[@]}" --repo "$GITHUB_REPOSITORY"
 
-  windows:
+  # Windows builds in its own workflow, which also signs Deviload.exe and the installer through SignPath
+  # Foundation once SIGNPATH_RELEASE_POLICY names the signing policy (empty: unsigned, as before).
+  windows-build:
     needs: prepare
-    runs-on: windows-latest
-    timeout-minutes: 60
+    uses: ./.github/workflows/build-windows.yml
+    with:
+      signing-policy: ${{ vars.SIGNPATH_RELEASE_POLICY }}
+    secrets: inherit
+
+  windows:
+    needs: [prepare, windows-build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/download-artifact@v4
         with:
-          node-version: 22
-          cache: npm
-      - uses: dtolnay/rust-toolchain@stable
-      - run: npm ci
-      - run: npm run check
-      - run: npm test
-      - name: Check that the tag matches the app version
-        shell: pwsh
-        run: |
-          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          if ("v$version" -ne "${{ github.ref_name }}") { throw "Tag ${{ github.ref_name }} does not match version $version" }
-      - name: Fetch yt-dlp, FFmpeg and Deno
-        run: pwsh -File scripts/fetch-tools.ps1
-      - run: cargo test --manifest-path src-tauri/Cargo.toml --locked
-      - name: Build the installer, the portable zip and latest.json
-        shell: pwsh
-        env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          DEVILOAD_LASTFM_KEY: ${{ secrets.LASTFM_API_KEY }}
-          DEVILOAD_LASTFM_SECRET: ${{ secrets.LASTFM_SHARED_SECRET }}
-        run: ./scripts/package.ps1
+          name: windows-dist
+          path: dist
       - name: Upload the Windows packages
-        shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $files = Get-ChildItem dist -File | Where-Object { $_.Extension -in '.exe', '.zip', '.json' } | ForEach-Object { $_.FullName }
-          gh release upload "${{ github.ref_name }}" @files
-          if ($LASTEXITCODE -ne 0) { throw "Uploading the Windows packages failed with exit code $LASTEXITCODE" }
+          set -euo pipefail
+          gh release upload "$GITHUB_REF_NAME" dist/*.exe dist/*.zip dist/latest.json --repo "$GITHUB_REPOSITORY"
       # The Windows part of the update feed; the feed job adds the other systems.
       - uses: actions/upload-artifact@v4
         with:

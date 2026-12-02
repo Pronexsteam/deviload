@@ -299,3 +299,97 @@
   justify-content: space-between;
   gap: 8px;
 }
+
+/* Eclipse, the 2.20 anniversary theme (paired with the eclipse icon): a palette over Prism. The page is the black
+   disc, a red corona glows faintly around the window's edges, controls are silver like the rim's glint and what is
+   active or chosen is red. The effects that belong to the main window are in theme-eclipse.css. */
+:root[data-theme][data-variant="eclipse"] {
+  --eclipse-red: #e0204a;
+  --eclipse-red-light: #ff4d6d;
+  --eclipse-silver: #d7dbe1;
+  /* Dark cherry: the shadows and corners of a black lit by a red eclipse, darker and warmer than the red. */
+  --eclipse-cherry: #3a0612;
+  --eclipse-cherry-deep: #4a0a1a;
+  --theme-bg: #020203;
+  --theme-text: #eef0f3;
+  --theme-muted: #9ca1aa;
+  --theme-surface: #08080bd1;
+  --theme-surface-strong: #0e0e12f5;
+  --theme-input: #07070ae0;
+  --theme-line: #cfd4dc24;
+  --theme-accent: #d7dbe1;
+  --theme-accent-text: #050506;
+  --theme-hover: #16161cd9;
+  --theme-selected: #e0204a2e;
+  --theme-error: #ff8fa6;
+  --theme-shadow: inset 0 1px 0 #ffffff08, 0 12px 32px #3a061299, 0 2px 8px #000a;
+  --atmosphere-panel: #050507bd;
+  --atmosphere-dock: #050507e0;
+  /* The corona: the middle stays black, red light gathers at the edges and pools in two corners. */
+  --atmosphere-base:
+    radial-gradient(ellipse at 50% 50%, transparent 46%, #e0204a12 66%, #e0204a2e 84%, #ff4a3a3d 100%),
+    radial-gradient(ellipse 55% 40% at 6% 100%, #e0204a38, transparent 70%),
+    radial-gradient(ellipse 45% 32% at 96% 0%, #ff5a3a26, transparent 70%),
+    radial-gradient(ellipse 35% 55% at 100% 72%, #a80c2c2e, transparent 70%),
+    radial-gradient(circle at 0% 0%, #4a0a1a8c, transparent 42%),
+    radial-gradient(circle at 100% 100%, #4a0a1a8c, transparent 42%),
+    radial-gradient(circle at 100% 0%, #3a061273, transparent 38%),
+    radial-gradient(circle at 0% 100%, #3a061280, transparent 40%), #010102;
+  --ambient-light-art:
+    radial-gradient(ellipse at 50% 110%, #e0204a, transparent 65%),
+    radial-gradient(ellipse at 15% 30%, #6e0a1e, transparent 60%), #050505;
+  --music-pane: #05050799;
+  --music-field: #0a0a0d99;
+  --bg: #020203;
+  --panel: #141418;
+  --ink: #eef0f3;
+  --muted: #9ca1aa;
+  --player-primary: #d7dbe1;
+  --player-on-primary: #050506;
+  --brand-prism: linear-gradient(110deg, #f4f5f7, #9aa0aa 30%, #ffffff 48%, #e0204a 70%, #f4f5f7);
+}
+:root[data-theme][data-variant="eclipse"] body {
+  background-color: var(--theme-bg);
+}
+:root[data-theme][data-variant="eclipse"] body :is(.music-dock, .music-stage) {
+  --player-primary: #d7dbe1;
+}
+:root[data-theme][data-variant="eclipse"] :is(input[type="range"], input[type="checkbox"], progress) {
+  accent-color: var(--eclipse-silver);
+}
+:root[data-theme][data-variant="eclipse"] :focus-visible {
+  outline-color: var(--eclipse-silver);
+}
+[data-theme-choice="eclipse"] .quick-theme-swatch {
+  background:
+    radial-gradient(circle at 50% 50%, #000 34%, #fff1ee 37%, #ff4d6d 40%, #e0204a99 48%, transparent 66%),
+    radial-gradient(circle at 70% 30%, #e0204a55, transparent 60%), #000;
+}
+/* The corona drifts and breathes, slowly: one fixed layer moved by the compositor, paused while the window is
+   hidden (data-atmosphere-paused) and still for reduced motion (the Prism rule above leaves it unanimated). */
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-theme="prism"][data-variant="eclipse"] body::before {
+    inset: -5%;
+    animation: eclipse-corona 38s ease-in-out infinite alternate !important;
+  }
+  :root[data-theme="prism"][data-variant="eclipse"][data-atmosphere-paused="true"] body::before {
+    animation-play-state: paused !important;
+  }
+  :root[data-theme="prism"][data-variant="eclipse"] body.music-mini-page::before {
+    inset: 0;
+    animation: none !important;
+  }
+  @keyframes eclipse-corona {
+    0% {
+      transform: scale(1.02) rotate(-0.8deg);
+      opacity: 0.72;
+    }
+    50% {
+      opacity: 1;
+    }
+    100% {
+      transform: scale(1.07) rotate(0.8deg);
+      opacity: 0.8;
+    }
+  }
+}

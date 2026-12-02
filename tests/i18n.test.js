@@ -14,7 +14,7 @@ import {SPOTIFY_MESSAGES} from '../src-tauri/spotify-import.mjs';
 const root = fileURLToPath(new URL("../", import.meta.url));
 const read = path => readFileSync(join(root, path), "utf8");
 const keys = new Set(Object.keys(ru));
-const translatedSources = ["src/cinema-youtube-player.js","src/cinema-home.js","src/cinema-player.js", "src/gallery-download.js", "src/main.js", "src/appearance.js", "src/app-release-notes.js", "src/supporters.js", "src/custom-theme.js", "src/app-mode.js", "src/lyrics-overlay.js", "src/devil-music.js", ...readdirSync(join(root,"src")).filter(name=>/^music-.*\.js$/.test(name)).map(name=>"src/"+name), "src/tour.js", "src/devil-mascot.js", "src/devil-cut.js", "src/quick-cut.js", "src/cut-main.js", "src/converter.js", "src/export-folder.js", "src/download-profiles.js", "src/download-options.js", "src/queue-selection.js", "src/settings-backup.js"];
+const translatedSources = ["src/cinema-youtube-player.js","src/cinema-home.js","src/cinema-player.js", "src/gallery-download.js", "src/main.js", "src/appearance.js", "src/app-release-notes.js", "src/supporters.js", "src/custom-theme.js", "src/app-mode.js", "src/lyrics-overlay.js", "src/devil-music.js", ...readdirSync(join(root,"src")).filter(name=>/^music-.*\.js$/.test(name)).map(name=>"src/"+name), "src/tour.js", "src/devil-mascot.js", "src/devil-cut.js", "src/quick-cut.js", "src/cut-main.js", "src/converter.js", "src/export-folder.js", "src/download-profiles.js", "src/download-options.js", "src/queue-selection.js", "src/settings-backup.js", "src/theme-eclipse.js"];
 // Brand names, formats and codes read the same in both languages.
 const neutral = new Set(["Devil Library", "MOV", "MEDIA", "Deviload", "Devil Music", "01 / DM", "Devil", "oad", "Devil Cut", "Devil Cut · Deviload", "Devil Convert", "Devil Convert · Deviload", "DEVIL CINEMA", "YouTube", "YouTube Music", "VK", "TikTok",
   "Instagram", "Twitch", "SoundCloud", "1080p", "720p", "480p", "1440p", "4K", "H.264", "H.265", "MP3", "FLAC", "WAV", "GIF", "GIF · 480px", "Chrome", "Edge", "Ctrl K",
@@ -225,7 +225,8 @@ test("Cyrillic text lives only in the Russian locale", () => {
       if (statSync(path).isDirectory()) { walk(path); continue; }
       if (!/\.(js|mjs|html|css|rs|toml|json|md|yml|ps1|sh|nsh)$/.test(name)) continue;
       const file = relative(root, path).replaceAll("\\", "/");
-      if (file === "src/locales/ru.js" || file === "src-tauri/windows/locales/ru.nsh") continue;
+      // The voice DJ's script: spoken Russian lines rendered into audio files, not interface strings.
+      if (file === "src/locales/ru.js" || file === "src-tauri/windows/locales/ru.nsh" || file === "scripts/dj-lines/lines.json") continue;
       if (/\p{Script=Cyrillic}/u.test(readFileSync(path, "utf8"))) offenders.push(file);
     }
   };

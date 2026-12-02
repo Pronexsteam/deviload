@@ -8,6 +8,7 @@ export const THEMES = Object.freeze([
   "aurora",
   "prism",
   "live",
+  "eclipse",
   "noir",
   "vinyl",
   "paper",
@@ -19,6 +20,7 @@ const themeLabels = {
   aurora: "Aurora",
   prism: "Prism",
   live: "Live",
+  eclipse: "Eclipse",
   noir: "Noir",
   vinyl: "Vinyl",
   paper: "Paper",
@@ -32,6 +34,8 @@ export const THEME_BASE = Object.freeze({
   custom: "ambient",
   // Ambient with the playing song's video behind Devil Music instead of the cover wash.
   live: "ambient",
+  // The 2.20 anniversary theme, paired with the eclipse icon: Prism's rules on a black disc with a red corona.
+  eclipse: "prism",
 });
 export const themeBase = theme => THEME_BASE[theme] || theme;
 export const THEME_COLLECTION_KEY = "deviload-theme-collection";

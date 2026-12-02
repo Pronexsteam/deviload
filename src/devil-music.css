@@ -3602,3 +3602,46 @@ body.music-focus .music-library-sidebar {
   padding: 0;
   border-radius: 50%;
 }
+
+/* The player bar follows its own width, not the window's: with the sidebar open the bar is much narrower than
+   the window, and the song's name and the volume slider were the first to be cut. As it narrows, the volume slider
+   gets shorter and the buttons pack closer, so the name keeps room to read; only a really narrow bar hides the
+   slider. The theme rules size these controls with long selectors, so these match them. */
+.music-dock {
+  container: music-dock / inline-size;
+}
+@container music-dock (max-width: 1120px) {
+  :root[data-theme] body .music-dock .music-dock-extras > input[type="range"] {
+    width: 52px;
+    min-width: 52px;
+  }
+  :root[data-theme] body .music-dock .music-dock-extras > .music-dock-download {
+    display: none;
+  }
+}
+/* Only a really narrow bar gives up the slider; the speaker button still mutes. */
+@container music-dock (max-width: 760px) {
+  :root[data-theme] body .music-dock .music-dock-extras > input[type="range"] {
+    display: none;
+  }
+}
+@container music-dock (max-width: 1080px) {
+  /* The width that wins is music-ui-polish.css's `width: var(--polish-m) !important`: the size is set through it. */
+  :root[data-theme] body .music-dock .music-dock-extras {
+    --polish-m: 32px;
+    gap: 0;
+  }
+  :root[data-theme] body .music-dock .music-dock-extras > .music-icon-button {
+    width: 32px;
+    min-width: 32px;
+  }
+}
+@container music-dock (max-width: 860px) {
+  :root[data-theme] body .music-dock .music-dock-extras {
+    --polish-m: 28px;
+  }
+  :root[data-theme] body .music-dock .music-dock-extras > .music-icon-button {
+    width: 28px;
+    min-width: 28px;
+  }
+}

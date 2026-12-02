@@ -1,0 +1,164 @@
+name: Windows build
+
+# Builds the Windows installer, the portable zip and the update feed entry into the `windows-dist` artifact.
+# When a SignPath signing policy is given, Deviload.exe and the installer are signed through SignPath Foundation:
+# the files are handed over as artifacts of this very run, so SignPath can check that they were built here from
+# the public source. Release builds pass the policy from the SIGNPATH_RELEASE_POLICY variable (empty = unsigned);
+# a manual run signs with the test certificate to check the setup.
+on:
+  workflow_call:
+    inputs:
+      signing-policy:
+        description: SignPath signing policy slug, empty for an unsigned build
+        type: string
+        default: ''
+  # A push of this file to a next/* branch runs it once with the test certificate, to check the SignPath setup.
+  push:
+    branches: ['next/**']
+    paths: ['.github/workflows/build-windows.yml', '.signpath/**']
+  workflow_dispatch:
+    inputs:
+      signing-policy:
+        description: SignPath signing policy slug (test-signing or release-signing), empty for an unsigned build
+        type: string
+        default: test-signing
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  # A tag push reaches this file through release.yml, whose input decides; a branch push is the setup check.
+  SIGNING_POLICY: ${{ github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/') && 'test-signing' || inputs.signing-policy }}
+  SIGNPATH_ORGANIZATION_ID: 26972b60-3de5-426a-a767-004ae2a6d924
+  SIGNPATH_PROJECT: deviload
+  SIGNPATH_ARTIFACT_CONFIGURATION: windows-exe
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - name: Check that a tag matches the app version
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: pwsh
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ("v$version" -ne "${{ github.ref_name }}") { throw "Tag ${{ github.ref_name }} does not match version $version" }
+      - name: Fetch yt-dlp, FFmpeg and Deno
+        run: pwsh -File scripts/fetch-tools.ps1
+      - run: cargo test --manifest-path src-tauri/Cargo.toml --locked
+      - name: Build Deviload.exe
+        env:
+          DEVILOAD_LASTFM_KEY: ${{ secrets.LASTFM_API_KEY }}
+          DEVILOAD_LASTFM_SECRET: ${{ secrets.LASTFM_SHARED_SECRET }}
+        run: npm run tauri build -- --no-bundle
+
+      # 1. The app itself, so the installer and the portable zip carry a signed Deviload.exe.
+      - name: Hand Deviload.exe to SignPath
+        id: app-artifact
+        if: env.SIGNING_POLICY != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-app
+          path: src-tauri/target/release/deviload.exe
+          if-no-files-found: error
+      - name: Sign Deviload.exe
+        if: env.SIGNING_POLICY != ''
+        uses: signpath/github-action-submit-signing-request@v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ env.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ env.SIGNPATH_PROJECT }}
+          signing-policy-slug: ${{ env.SIGNING_POLICY }}
+          artifact-configuration-slug: ${{ env.SIGNPATH_ARTIFACT_CONFIGURATION }}
+          github-artifact-id: ${{ steps.app-artifact.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed-app
+      - name: Use the signed Deviload.exe
+        if: env.SIGNING_POLICY != ''
+        shell: pwsh
+        run: Copy-Item signed-app\deviload.exe src-tauri\target\release\deviload.exe -Force
+
+      # 2. The installer, built around the signed app.
+      - name: Build the installer
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: npm run tauri bundle -- --bundles nsis
+      - name: Find the installer
+        id: installer
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem src-tauri\target\release\bundle\nsis -Filter '*-setup.exe' | Sort-Object LastWriteTime | Select-Object -Last 1
+          if (-not $setup) { throw 'The installer was not built' }
+          "path=$($setup.FullName)" >> $env:GITHUB_OUTPUT
+          "name=$($setup.Name)" >> $env:GITHUB_OUTPUT
+      - name: Hand the installer to SignPath
+        id: setup-artifact
+        if: env.SIGNING_POLICY != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-installer
+          path: ${{ steps.installer.outputs.path }}
+          if-no-files-found: error
+      - name: Sign the installer
+        if: env.SIGNING_POLICY != ''
+        uses: signpath/github-action-submit-signing-request@v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ env.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ env.SIGNPATH_PROJECT }}
+          signing-policy-slug: ${{ env.SIGNING_POLICY }}
+          artifact-configuration-slug: ${{ env.SIGNPATH_ARTIFACT_CONFIGURATION }}
+          github-artifact-id: ${{ steps.setup-artifact.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed-installer
+      # The update signature covers the exact installer bytes, so it is made again over the signed file;
+      # otherwise installed copies would refuse the update.
+      - name: Use the signed installer and sign it again for in-app updates
+        if: env.SIGNING_POLICY != ''
+        shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          $setup = "${{ steps.installer.outputs.path }}"
+          Copy-Item "signed-installer\${{ steps.installer.outputs.name }}" $setup -Force
+          Remove-Item "$setup.sig" -ErrorAction SilentlyContinue
+          npm run tauri signer sign -- "$setup"
+          if ($LASTEXITCODE -ne 0) { throw "Signing the installer for updates failed with exit code $LASTEXITCODE" }
+          if (-not (Test-Path "$setup.sig")) { throw "The update signature was not written next to the installer" }
+      - name: Check the signatures
+        if: env.SIGNING_POLICY != ''
+        shell: pwsh
+        run: |
+          foreach ($file in @('src-tauri\target\release\deviload.exe', "${{ steps.installer.outputs.path }}")) {
+            $signature = Get-AuthenticodeSignature $file
+            Write-Host ("{0}: {1} ({2})" -f (Split-Path $file -Leaf), $signature.Status, $signature.SignerCertificate.Subject)
+            if (-not $signature.SignerCertificate) { throw "$file carries no signature" }
+          }
+
+      - name: Build the portable zip and latest.json
+        shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: ./scripts/package.ps1 -SkipBuild
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-dist
+          path: |
+            dist/*.exe
+            dist/*.zip
+            dist/latest.json
+          if-no-files-found: error

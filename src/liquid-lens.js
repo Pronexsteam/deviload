@@ -155,16 +155,23 @@ export function lightAngle(x, width) {
   return Math.round(160 + lean * 35);
 }
 
+// The light is a variable on the root, read by every rim: writing it restyles the whole page. So it moves in
+// steps of five degrees and is written only when the step changes, a dozen times across the window, not on
+// every movement of the pointer.
 function followLight(root) {
   let frame = 0;
   let x = 0;
+  let written = "";
   window.addEventListener(
     "pointermove",
     event => {
       x = event.clientX;
       frame ||= requestAnimationFrame(() => {
         frame = 0;
-        root.style.setProperty("--lens-light", `${lightAngle(x, window.innerWidth)}deg`);
+        const angle = `${Math.round(lightAngle(x, window.innerWidth) / 5) * 5}deg`;
+        if (angle === written) return;
+        written = angle;
+        root.style.setProperty("--lens-light", angle);
       });
     },
     { passive: true },
@@ -298,7 +305,40 @@ export function createLiquidLens({ root = document.documentElement } = {}) {
     return false;
   };
 
-  function attach(element, options = {}) {
+  // A surface that just turned into glass takes its new look at once. Its own transitions (a shadow easing in over
+  // a quarter second, say) would otherwise all start together, and a page of cards turning into glass restyled
+  // a few hundred elements on every frame for that long. The class goes once two frames have drawn the new look.
+  const fresh = new Set();
+  let settling = 0;
+  const settleFresh = () => {
+    if (settling || !fresh.size) return;
+    settling = requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        settling = 0;
+        for (const element of fresh) element.classList.remove("is-lens-new");
+        fresh.clear();
+      }),
+    );
+  };
+
+  // What attach has to read of an element before it changes anything. Reading one element after another was
+  // changed makes the browser restyle the page for each, so a batch reads them all first (flush, below).
+  const readLens = (element, coming = null) => {
+    const style = getComputedStyle(element);
+    let inside = false;
+    for (let parent = element.parentElement; parent && parent !== document.body; parent = parent.parentElement) {
+      if (coming?.has(parent)) inside = true;
+    }
+    return {
+      blocked: inside || blocked(element),
+      overflowY: style.overflowY,
+      color: style.color,
+      position: style.position,
+      sizes: [],
+    };
+  };
+
+  function attach(element, options = {}, known = null) {
     if (lenses.has(element)) return lenses.get(element).dispose;
     const id = `liquid-lens-${++count}`;
     const { tint, kind, rim: wantsRim = true, refract = true, ...rest } = options;
@@ -306,25 +346,27 @@ export function createLiquidLens({ root = document.documentElement } = {}) {
     // Bending costs a filter pass per lens on every frame the page moves under it. Dozens of buttons at once
     // would halve the frame rate, and over a plain panel the bend cannot be seen anyway, so buttons and cards
     // are frosted glass, and only the surfaces that float over the page bend it.
-    const flat = !refract || blocked(element);
+    const read = known || readLens(element);
+    const flat = !refract || read.blocked;
     let filter = null;
     let size = "";
     // A panel that scrolls as a whole would carry a laid-on rim away with its contents, and buttons and fields
     // have labels that get rewritten, so those draw the rim with inner shadows instead.
-    const scrolls = /auto|scroll/.test(getComputedStyle(element).overflowY);
+    const scrolls = /auto|scroll/.test(read.overflowY);
     const rim = scrolls || !wantsRim ? null : document.createElement("span");
     if (rim) {
       rim.className = "liquid-lens-rim";
       rim.setAttribute("aria-hidden", "true");
       element.append(rim);
     }
-    element.classList.add("is-lens");
+    element.classList.add("is-lens", "is-lens-new");
+    fresh.add(element);
     element.classList.toggle("is-lens-scroller", !rim);
     if (kind) element.classList.add(`is-lens-${kind}`);
     // A button drawn light with dark words would keep the dark words on clear glass, where they cannot be read.
-    if (kind === "control" && darkInk(getComputedStyle(element).color)) element.classList.add("is-lens-ink");
+    if (kind === "control" && darkInk(read.color)) element.classList.add("is-lens-ink");
     // The rim is laid over the element, so a toast in a stack has to be its own positioning box.
-    const placed = Boolean(rim) && getComputedStyle(element).position === "static";
+    const placed = Boolean(rim) && read.position === "static";
     if (placed) element.style.position = "relative";
     if (tint) element.style.setProperty("--lens-tint", tint);
     // Glass that does not bend needs no pass over what is behind it at all: its look is its own light and rim.
@@ -332,10 +374,12 @@ export function createLiquidLens({ root = document.documentElement } = {}) {
     if (flat && settings.blur) element.style.setProperty("--lens-filter", `blur(${settings.blur}px)`);
     else if (flat) element.classList.add("is-lens-flat");
 
-    const update = () => {
+    const measure = () => {
       const width = Math.round(element.offsetWidth);
       const height = Math.round(element.offsetHeight);
-      const radius = Math.round(cornerRadius(getComputedStyle(element).borderTopLeftRadius, width, height));
+      return { width, height, radius: Math.round(cornerRadius(getComputedStyle(element).borderTopLeftRadius, width, height)) };
+    };
+    const apply = ({ width, height, radius }) => {
       const next = `${width}x${height}r${radius}`;
       if (!width || !height || next === size) return;
       size = next;
@@ -346,6 +390,7 @@ export function createLiquidLens({ root = document.documentElement } = {}) {
       filter = fresh;
       element.style.setProperty("--lens-filter", `url(#${id})`);
     };
+    const update = () => apply(measure());
     // Building a map costs a few milliseconds, so a window being dragged wider rebuilds it once it settles.
     let timer = 0;
     const observer = flat
@@ -355,7 +400,8 @@ export function createLiquidLens({ root = document.documentElement } = {}) {
           timer = setTimeout(update, size ? 120 : 0);
         });
     observer?.observe(element);
-    if (!flat) update();
+    // In a batch the sizes are read once everything has been changed, then the filters are built.
+    if (!flat) known ? known.sizes.push({ measure, apply }) : update();
 
     const dispose = () => {
       clearTimeout(timer);
@@ -369,12 +415,15 @@ export function createLiquidLens({ root = document.documentElement } = {}) {
         `is-lens-${kind}`,
         "is-lens-ink",
         "is-lens-flat",
+        "is-lens-new",
       );
+      fresh.delete(element);
       element.style.removeProperty("--lens-filter");
       element.style.removeProperty("--lens-tint");
       if (placed) element.style.removeProperty("position");
     };
     lenses.set(element, { rim, dispose });
+    settleFresh();
     return dispose;
   }
 
@@ -383,22 +432,32 @@ export function createLiquidLens({ root = document.documentElement } = {}) {
   const watched = [];
   const queue = new Set();
   let pending = 0;
-  const consider = element => {
-    if (lenses.has(element) || !element.isConnected) return;
+  const optionsFor = element => {
+    if (lenses.has(element) || !element.isConnected) return null;
     for (const { selector, options, when } of watched) {
-      if (element.matches(selector) && (!when || when(element))) {
-        attach(element, options);
-        return;
-      }
+      if (element.matches(selector) && (!when || when(element))) return options;
     }
+    return null;
   };
+  // A batch is read in one go, then changed in one go, then measured in one go, so the page is restyled about
+  // three times per batch rather than several times for each lens in it.
   const flush = deadline => {
     pending = 0;
+    const started = performance.now(),
+      budget = deadline ? Math.max(4, deadline.timeRemaining() - 2) : 12,
+      batch = new Map();
     for (const element of queue) {
-      if (deadline && deadline.timeRemaining() < 2) break;
+      if (batch.size >= 24 || performance.now() - started > budget / 3) break;
       queue.delete(element);
-      consider(element);
+      const options = optionsFor(element);
+      if (options) batch.set(element, options);
     }
+    const coming = new Set(batch.keys()),
+      reads = [...batch].map(([element, options]) => [element, options, readLens(element, coming)]);
+    for (const [element, options, read] of reads) attach(element, options, read);
+    const sizes = reads.flatMap(([, , read]) => read.sizes);
+    const measured = sizes.map(size => size.measure());
+    sizes.forEach((size, index) => size.apply(measured[index]));
     if (queue.size) schedule();
   };
   function schedule() {

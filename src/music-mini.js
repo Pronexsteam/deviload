@@ -91,7 +91,7 @@ function render(value) {
   document.documentElement.dataset.theme = ["ambient", "glass-light", "aurora", "prism"].includes(state.theme)
     ? state.theme
     : "ambient";
-  const variants = ["noir", "vinyl", "paper"];
+  const variants = ["noir", "vinyl", "paper", "eclipse"];
   if (variants.includes(state.variant)) document.documentElement.dataset.variant = state.variant;
   else delete document.documentElement.dataset.variant;
   $("mini-title").textContent = state.title || t("Pick your first track");

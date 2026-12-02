@@ -1,0 +1,1001 @@
+/* Eclipse in the main window (its palette and corner light are in theme-variants.css). A black moon with a red
+   corona hangs top right behind everything (.eclipse-sky, added by theme-eclipse.js); panels are black glass with a
+   red rim lit from the top and dark cherry shadows; primary buttons, the play button and headings are silver;
+   what is active, chosen or under the pointer is red; in the full player the artwork becomes the moon with a corona
+   that breathes with the bass (theme-eclipse.js sets --eclipse-bass). All that moves is a transform or an opacity,
+   and only when the system allows motion. */
+
+/* No cover behind the app at all: not the window's blur, not the music page's. Only the eclipse lights it. */
+:root[data-variant="eclipse"] :is(.ambient-scene, #devil-music > .music-scene-backdrop) {
+  display: none !important;
+}
+
+/* The eclipse. A fixed layer behind the content: drawn once, never laid out again. */
+.eclipse-sky {
+  display: none;
+}
+:root[data-variant="eclipse"] .eclipse-sky {
+  display: block;
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  contain: strict;
+}
+.eclipse-sky > .eclipse-orb {
+  position: absolute;
+  top: -15vh;
+  right: -13vh;
+  width: 70vh;
+  height: 70vh;
+}
+.eclipse-orb > i {
+  position: absolute;
+  border-radius: 50%;
+}
+/* The corona's glow: a white-hot rim at the moon's edge (54% of this layer's radius) going red, fading far out. */
+.eclipse-orb > .eclipse-glow {
+  inset: -42%;
+  background: radial-gradient(
+    circle closest-side,
+    transparent 53.2%,
+    #ffe8e2 54.4%,
+    #ff5a62 55.6%,
+    #e0204ae6 58%,
+    #c4163ca6 63%,
+    #8a0d2a5e 71%,
+    #4a0a1a33 82%,
+    transparent 100%
+  );
+}
+/* Its feathery rays: thin streaks of uneven length, softened a little. */
+.eclipse-orb > .eclipse-rays {
+  inset: -38%;
+  background:
+    repeating-conic-gradient(from 3deg, #ff4a5a00 0deg, #ff4a5a80 0.8deg, #ff4a5a00 2.2deg, #e0204a4d 3.4deg, #e0204a00 5.2deg),
+    repeating-conic-gradient(from 0deg, #ffb0a800 0deg, #ffb0a859 0.5deg, #ffb0a800 1.4deg, #ffb0a800 7deg);
+  -webkit-mask: radial-gradient(circle closest-side, transparent 56%, #000 59%, #0008 72%, transparent 96%);
+  mask: radial-gradient(circle closest-side, transparent 56%, #000 59%, #0008 72%, transparent 96%);
+  filter: blur(1.4px);
+  opacity: 0.9;
+}
+/* The sweeping ray's light where it lands on the player bar's top edge (moved by theme-eclipse-living.js). */
+.eclipse-dock-glint {
+  position: absolute;
+  top: -1px;
+  left: -90px;
+  width: 180px;
+  height: 3px;
+  z-index: 0;
+  border-radius: 2px;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(ellipse at center, #fff3d6 0%, #ffb27acc 25%, #ff5a5a66 55%, transparent 75%);
+  box-shadow: 0 0 18px 4px #ff7a5a40;
+  transition: opacity 0.25s linear;
+}
+:root:not([data-variant="eclipse"]) .eclipse-dock-glint {
+  display: none;
+}
+/* Light spill: the panels nearest the sun (top right) catch a warmer rim; the player bar a corona reflection
+   that drifts slowly along it. */
+:root[data-theme][data-variant="eclipse"] body main[data-page="music"] #devil-music .music-toolbar {
+  background-image: linear-gradient(90deg, transparent 35%, #ff9a6a59 85%, #ffb08a73) !important;
+  background-size: 100% 1px !important;
+  background-repeat: no-repeat !important;
+  background-position: top !important;
+}
+:root[data-theme][data-variant="eclipse"] body .music-dock::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 40%;
+  height: 100%;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(ellipse 60% 90% at 50% 0%, #ff6a7a26, transparent 70%);
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-theme][data-variant="eclipse"] body .music-dock::after {
+    animation: eclipse-reflection 46s ease-in-out infinite alternate;
+  }
+  @keyframes eclipse-reflection {
+    from {
+      transform: translateX(0);
+    }
+    to {
+      transform: translateX(150%);
+    }
+  }
+}
+/* God rays: wide, very faint beams behind the disc, turning slower than anything else. */
+.eclipse-orb > .eclipse-godrays {
+  inset: -110%;
+  background: repeating-conic-gradient(
+    from 10deg,
+    #ff6a7a00 0deg,
+    #ff6a7a26 6deg,
+    #ff6a7a00 14deg,
+    #ffd0d014 22deg,
+    #ff6a7a00 31deg
+  );
+  -webkit-mask: radial-gradient(circle closest-side, transparent 22%, #000 30%, transparent 100%);
+  mask: radial-gradient(circle closest-side, transparent 22%, #000 30%, transparent 100%);
+  opacity: 0.8;
+}
+/* Depth: a wide, soft bloom of red light around the eclipse, behind everything else in it. */
+.eclipse-orb::before {
+  content: "";
+  position: absolute;
+  inset: -70%;
+  border-radius: 50%;
+  background: radial-gradient(circle closest-side, #e0204a40, #6e0e2426 45%, transparent 75%);
+  pointer-events: none;
+}
+/* The living background's canvas (theme-eclipse-living.js): stars, embers, flares, over the moon. */
+.eclipse-sky > .eclipse-living {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+/* A faint film grain over the sky, moved in small jumps by the compositor, still for reduced motion. */
+:root[data-variant="eclipse"] .eclipse-sky::after {
+  content: "";
+  position: absolute;
+  inset: -64px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 .92 0 0 0 0 .94 0 0 0 .5 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  opacity: 0.05;
+}
+/* The moon: black with a faint embossed sheen and a silver glint on its rim, like the icon. */
+.eclipse-orb > .eclipse-moon {
+  inset: 0;
+  background: radial-gradient(circle at 34% 30%, #1b1b20, #070708 46%, #000 72%);
+  box-shadow:
+    inset -18px -22px 50px #000,
+    inset 10px 12px 26px #ffffff0c;
+}
+/* The sun the moon passes over, uncovered at the ends of the cycle (theme-eclipse-cycle.js): a white-hot disc,
+   darker toward its limb, in layered bloom. All of it is painted once; the cycle only fades it. */
+.eclipse-orb > .eclipse-sun {
+  inset: 0;
+  /* A small white-hot core going gold, then red toward the limb: dimmed under the panels it still reads as a glowing
+     ember rather than a grey disc. */
+  background: radial-gradient(circle, #fff6ea 0%, #ffd9b0 16%, #ffab7a 38%, #ff6a4a 64%, #f03048 86%, #b81038 100%);
+  box-shadow:
+    0 0 0 1px #ffb08a,
+    0 0 26px 8px #ff8a5acc,
+    0 0 80px 28px #ff5a3a8c,
+    0 0 190px 80px #e0204a59,
+    0 0 340px 160px #a80c2c26;
+}
+/* The corona's second copy: larger, fainter, slowly turning against the first, so its filaments read as fine
+   structure in a soft glow rather than as fixed streaks. */
+.eclipse-orb > .eclipse-veil {
+  inset: -62%;
+  border-radius: 0;
+  background: var(--eclipse-image) center / contain no-repeat;
+  opacity: 0.2;
+  pointer-events: none;
+}
+.eclipse-sky:not(.has-image) .eclipse-veil {
+  display: none;
+}
+/* The chromosphere hugging the moon's edge in totality: a crisp red line with a pink fringe and a few small
+   prominences standing on it. */
+.eclipse-orb > .eclipse-chromo {
+  inset: -3%;
+  background:
+    radial-gradient(circle closest-side, transparent 96.9%, #ff1f3d 97.3%, #ff6a82 97.8%, #ff2d4a66 98.5%, transparent 99.3%),
+    radial-gradient(ellipse 2.2% 1.6% at 82% 14%, #ff9ab0d9, transparent 100%),
+    radial-gradient(ellipse 1.6% 2.4% at 3.4% 58%, #ff8aa4cc, transparent 100%),
+    radial-gradient(ellipse 2.6% 1.4% at 40% 98.4%, #ff7a96b3, transparent 100%),
+    radial-gradient(ellipse 1.4% 1.8% at 96.2% 66%, #ffa0b4b3, transparent 100%);
+  opacity: 0;
+  pointer-events: none;
+}
+/* Totality dims the whole sky a little. */
+.eclipse-sky > .eclipse-dusk {
+  position: absolute;
+  inset: 0;
+  background: #000;
+  opacity: 0;
+}
+.eclipse-moon > .eclipse-glint {
+  position: absolute;
+  border-radius: 50%;
+  top: 11%;
+  right: 12%;
+  width: 3.2%;
+  height: 3.2%;
+  background: radial-gradient(circle, #fff 0 35%, #ffffffa0 50%, transparent 72%);
+  box-shadow:
+    0 0 10px 3px #ffffffb3,
+    0 0 26px 8px #ff8a9a66;
+}
+.eclipse-moon > .eclipse-glint::before,
+.eclipse-moon > .eclipse-glint::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  background: linear-gradient(90deg, transparent, #ffffffcc, transparent);
+  transform: translate(-50%, -50%);
+}
+.eclipse-moon > .eclipse-glint::before {
+  width: 900%;
+  height: 1px;
+}
+.eclipse-moon > .eclipse-glint::after {
+  width: 1px;
+  height: 700%;
+  background: linear-gradient(180deg, transparent, #ffffffcc, transparent);
+}
+/* The rendered corona (assets/themes/eclipse-corona*.webp, its hole half the picture's width) replaces the drawn
+   glow and rays once theme-eclipse.js has found it; the moon and the sun stay drawn, as they move. */
+.eclipse-sky.has-image > .eclipse-orb > .eclipse-glow {
+  inset: -50%;
+  border-radius: 0;
+  background: var(--eclipse-image) center / contain no-repeat;
+}
+.eclipse-sky.has-image > .eclipse-orb > .eclipse-rays {
+  display: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-variant="eclipse"] .eclipse-orb > .eclipse-rays {
+    animation: eclipse-turn 240s linear infinite;
+  }
+  :root[data-variant="eclipse"] .eclipse-orb > .eclipse-godrays {
+    animation: eclipse-turn 420s linear infinite reverse;
+  }
+  /* The two corona copies turn against each other on the rotate property, apart from the cycle's scale. */
+  :root[data-variant="eclipse"] .eclipse-orb > .eclipse-glow {
+    animation: eclipse-spin 600s linear infinite;
+  }
+  :root[data-variant="eclipse"] .eclipse-orb > .eclipse-veil {
+    animation: eclipse-spin 380s linear infinite reverse;
+  }
+  @keyframes eclipse-spin {
+    from {
+      rotate: 0deg;
+    }
+    to {
+      rotate: 360deg;
+    }
+  }
+  :root[data-variant="eclipse"] .eclipse-sky::after {
+    animation: eclipse-grain 0.5s steps(1) infinite;
+  }
+  :root[data-variant="eclipse"][data-atmosphere-paused="true"] .eclipse-orb > i,
+  :root[data-variant="eclipse"][data-atmosphere-paused="true"] .eclipse-sky::after {
+    animation-play-state: paused;
+  }
+  @keyframes eclipse-grain {
+    0% {
+      transform: translate(0, 0);
+    }
+    25% {
+      transform: translate(-23px, 17px);
+    }
+    50% {
+      transform: translate(31px, -11px);
+    }
+    75% {
+      transform: translate(-9px, -29px);
+    }
+  }
+  @keyframes eclipse-turn {
+    to {
+      transform: rotate(1turn);
+    }
+  }
+}
+
+/* Panels: black glass lit by the corona. No outline: the edge facing the eclipse catches its light (the rim element
+   below, measured per panel), the top a faint highlight, and dark cherry shadows hold them off the sky (a few soft
+   layers; none on rows of lists, which scroll). */
+:root[data-theme][data-variant="eclipse"] body :is(.sidebar, .music-library-sidebar, .music-dock),
+:root[data-theme][data-variant="eclipse"] body main[data-page="music"] #devil-music .music-toolbar {
+  border-color: transparent;
+  box-shadow:
+    inset 0 1px 0 #ff6a7a40,
+    0 0 0 1px #00000080,
+    0 16px 40px -6px #6e0e24a6,
+    0 0 70px -24px #4a0a1af2;
+}
+/* The greeting and page header is a panel like the others, with their rounded corners. */
+:root[data-theme][data-variant="eclipse"] body main[data-page="music"] #devil-music .music-toolbar {
+  position: relative;
+  border-radius: var(--surf-radius-lg, 22px);
+}
+/* The rim's lit point glides to a new place after a resize instead of jumping (theme-eclipse-cycle.js). */
+@property --rim-x {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 100%;
+}
+@property --rim-y {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 0%;
+}
+.eclipse-rim {
+  display: none;
+}
+:root[data-variant="eclipse"] .eclipse-rim {
+  display: block;
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  padding: 1px;
+  border-radius: inherit;
+  pointer-events: none;
+  transition:
+    opacity 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+    --rim-x 0.6s cubic-bezier(0.22, 1, 0.36, 1),
+    --rim-y 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+  /* Lit around the point of the edge nearest the eclipse (theme-eclipse-cycle.js), fading away along it. */
+  background: radial-gradient(
+    420px circle at var(--rim-x, 100%) var(--rim-y, 0%),
+    #ffd0c4e6,
+    #ff7a7a66 30%,
+    #e0204a1f 55%,
+    transparent 75%
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+}
+:root.eclipse-resizing[data-variant="eclipse"] .eclipse-rim,
+:root[data-variant="eclipse"] .eclipse-rim.eclipse-settling {
+  opacity: 0;
+  transition-duration: 0.15s;
+}
+:root[data-theme][data-variant="eclipse"] body :is(dialog, .quick-theme-menu, .music-context-menu, .music-dock-menu) {
+  border-color: transparent;
+  box-shadow:
+    inset 0 1px 0 #ff6a7a59,
+    0 0 0 1px #000000b3,
+    0 26px 60px #4a0a1ad9,
+    0 0 80px -20px #6e0e24b3;
+}
+/* The app's settings window has stronger rules of its own. */
+:root[data-theme][data-variant="eclipse"] body dialog:is(.app-settings-dialog, .music-settings-dialog)[open] {
+  border-color: transparent !important;
+  box-shadow:
+    inset 0 1px 0 #ff6a7a59,
+    0 0 0 1px #000000b3,
+    0 26px 60px #4a0a1ad9,
+    0 0 80px -20px #6e0e24b3 !important;
+}
+/* The top bar spans the window: a red hairline under it, brightest in the middle, instead of a box. */
+:root[data-theme][data-variant="eclipse"] body .topbar {
+  border-color: transparent;
+  box-shadow: none;
+  background-image: linear-gradient(90deg, transparent, #e0204a66 30%, #ff4d6d80 50%, #e0204a66 70%, transparent);
+  background-size: 100% 1px;
+  background-position: bottom;
+  background-repeat: no-repeat;
+}
+/* The big cards of the home and page banners; songs in lists and on shelves get none, to keep scrolling light. */
+:root[data-theme][data-variant="eclipse"]
+  body
+  #devil-music
+  :is(.music-daylist-card, .music-voice-dj-card, .music-wrapped-banner, .music-playlist-feature, .music-quick-tile) {
+  box-shadow:
+    inset 0 1px 0 #ff4d6d4d,
+    0 14px 34px -8px #6e0e24a6,
+    0 3px 10px #0a0104a6;
+}
+
+/* Silver: primary buttons and the play button are polished metal with dark text. */
+:root[data-theme][data-variant="eclipse"] body :is(.music-primary, button.primary, .music-cover-action),
+:root[data-theme][data-variant="eclipse"] body :is(.music-dock, .music-stage) .music-play-button:not(:disabled) {
+  background: linear-gradient(165deg, #fbfcfd, #d9dde3 38%, #9aa0a9 52%, #cfd3d9 70%, #f2f4f6) !important;
+  color: #0a0a0c !important;
+  border-color: #ffffffb3 !important;
+  box-shadow:
+    inset 0 1px 0 #fff,
+    inset 0 -2px 4px #00000040,
+    0 4px 16px #0009,
+    0 0 22px -6px #e0204a73 !important;
+}
+:root[data-theme][data-variant="eclipse"] body :is(.music-primary, button.primary, .music-cover-action) .icon,
+:root[data-theme][data-variant="eclipse"] body :is(.music-dock, .music-stage) .music-play-button .icon {
+  color: #0a0a0c;
+}
+/* Under Real glass every button turns into glass, and the main button of a set ("Turn on", "Play") became one more
+   pane beside the others. In Eclipse it keeps its silver, so it still reads as the main one. */
+:root.liquid-lens[data-theme][data-variant="eclipse"] body :is(.music-primary, button.primary).is-lens.is-lens {
+  background: linear-gradient(165deg, #fbfcfd, #d9dde3 38%, #9aa0a9 52%, #cfd3d9 70%, #f2f4f6) !important;
+  color: #0a0a0c !important;
+}
+:root.liquid-lens[data-theme][data-variant="eclipse"] body :is(.music-primary, button.primary).is-lens.is-lens * {
+  color: #0a0a0c !important;
+}
+/* Page headings: thin, widely spaced and silver, like the titles of a film. */
+:root[data-theme][data-variant="eclipse"] body #devil-music :is(#music-heading, .music-welcome h2, .music-playlist-feature h2),
+:root[data-theme][data-variant="eclipse"] body main .workspace-heading h1 {
+  font-weight: 300;
+  letter-spacing: 0.06em;
+  background: linear-gradient(176deg, #ffffff 0%, #dfe2e7 45%, #9aa0a9 78%, #cfd3d9 100%);
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+}
+/* Sliders: silver bead, red fill (the fill and the bead read the player colour from the input itself). */
+:root[data-theme][data-variant="eclipse"] body :is(.music-dock, .music-stage) :is(input[type="range"], .music-liquid) {
+  --player-primary: #e0204a;
+}
+:root[data-theme][data-variant="eclipse"]:not(.liquid-lens)
+  body
+  :is(.music-dock, .music-stage)
+  input[type="range"]::-webkit-slider-thumb {
+  background: linear-gradient(160deg, #ffffff, #c9ced6 55%, #8e949d);
+  box-shadow: 0 0 0 1px #0008, 0 0 8px #e0204a66;
+}
+
+/* Red: rows under the pointer get a faint red wash with an accent on the left; the playing or chosen row more. */
+:root[data-theme][data-variant="eclipse"] #devil-music .music-track-row:is(:hover, :focus-within) {
+  background: linear-gradient(90deg, #e0204a24, #e0204a0a 55%, transparent);
+  box-shadow: inset 2px 0 0 #e0204ab3;
+}
+:root[data-theme][data-variant="eclipse"] #devil-music .music-track-row:is(.active, .selected) {
+  background: linear-gradient(90deg, #e0204a38, #e0204a12 60%, transparent);
+  box-shadow: inset 3px 0 0 var(--eclipse-red);
+}
+:root[data-theme][data-variant="eclipse"] body :is(.music-dock, .music-stage, #devil-music) .music-like[aria-pressed="true"] {
+  color: var(--eclipse-red-light);
+  filter: drop-shadow(0 0 6px #e0204a8c);
+}
+/* The page you are on, in the library column and the app's sidebar: red, with a glow. */
+:root[data-theme][data-variant="eclipse"]
+  body
+  :is(
+    .music-library-nav-item.selected,
+    .music-library-sidebar [aria-current="page"],
+    .sidebar [aria-current="page"],
+    .sidebar .active,
+    .app-settings-dialog .settings-nav > button[aria-pressed="true"]
+  ) {
+  background: linear-gradient(90deg, #e0204a33, #e0204a0f) !important;
+  border-color: #e0204a66 !important;
+  color: #ffd9de !important;
+  box-shadow:
+    inset 0 1px 0 #ff4d6d59,
+    0 0 18px -4px #e0204a99 !important;
+}
+
+/* The player bar: the top of a corona rises behind its lower edge, instead of a flat glow. */
+:root[data-theme][data-variant="eclipse"] body .music-dock::before {
+  background:
+    radial-gradient(ellipse 58% 150% at 50% 205%, transparent 62%, #ff8a8a59 64%, #e0204a59 67%, #8a0d2a33 74%, transparent 84%),
+    linear-gradient(180deg, #ff4d6d14, transparent 40%);
+}
+:root[data-theme][data-variant="eclipse"] .music-dock > .music-ambient-glow span {
+  left: 0;
+  width: 100%;
+  background: radial-gradient(ellipse 48% 60% at 50% 100%, #ff6a6a, #e0204a 30%, #6e0e24 55%, transparent 75%);
+  filter: blur(18px);
+}
+:root[data-theme][data-variant="eclipse"] .music-dock > .music-ambient-glow span:nth-child(n + 2) {
+  display: none;
+}
+
+/* Active and chosen: red. */
+:root[data-theme][data-variant="eclipse"]
+  .music-workspace
+  .music-track-row.active
+  :is(.music-track-copy strong, .music-track-number),
+:root[data-theme][data-variant="eclipse"] body :is(.music-dock, .music-stage) button[aria-pressed="true"],
+:root[data-theme][data-variant="eclipse"] .quick-theme-menu [aria-checked="true"] [data-theme-label] {
+  color: var(--eclipse-red-light);
+}
+:root[data-theme][data-variant="eclipse"] .music-workspace .music-track-row.active {
+  border-color: #e0204a47;
+}
+:root[data-theme][data-variant="eclipse"] .quick-theme-menu [aria-checked="true"] .quick-theme-swatch {
+  box-shadow:
+    0 0 0 2px var(--eclipse-red),
+    0 0 14px #e0204a99;
+}
+
+/* A glint of light crosses a button once as the pointer arrives, like the one on the icon's rim. A button that
+   already uses its ::after (a "New" badge, a label, the chosen theme's tick) is left alone. */
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  :root[data-theme][data-variant="eclipse"]
+    body
+    :is(button.outline, #music-moods > button, .music-filter-chip, .quick-theme-menu > [data-theme-choice]):not(
+      [data-news],
+      [aria-checked="true"],
+      .music-text-button
+    ) {
+    position: relative;
+    overflow: hidden;
+  }
+  :root[data-theme][data-variant="eclipse"]
+    body
+    :is(button.outline, #music-moods > button, .music-filter-chip, .quick-theme-menu > [data-theme-choice]):not(
+      [data-news],
+      [aria-checked="true"],
+      .music-text-button
+    )::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(105deg, transparent 38%, #ffffff3d 50%, transparent 62%);
+    transform: translateX(-120%);
+    pointer-events: none;
+  }
+  :root[data-theme][data-variant="eclipse"]
+    body
+    :is(button.outline, #music-moods > button, .music-filter-chip, .quick-theme-menu > [data-theme-choice]):not(
+      [data-news],
+      [aria-checked="true"],
+      .music-text-button
+    ):hover::after {
+    transform: translateX(120%);
+    transition: transform 0.75s cubic-bezier(0.3, 0.6, 0.2, 1);
+  }
+}
+
+/* The full player is the dark sky of the eclipse, not a blurred cover. */
+:root[data-theme][data-variant="eclipse"] body #music-now-playing {
+  background: var(--atmosphere-base) !important;
+}
+:root[data-theme][data-variant="eclipse"] body #music-now-playing .music-stage-background {
+  display: none;
+}
+/* The full player: the artwork is the moon, round, with the corona around it. */
+:root[data-theme][data-variant="eclipse"] body #music-now-playing .music-now-art {
+  overflow: visible;
+  isolation: isolate;
+  border-radius: 50%;
+  background: #000;
+  box-shadow: none;
+}
+:root[data-theme][data-variant="eclipse"] body #music-now-playing .music-now-art :is(.music-art, .music-motion-cover) {
+  border-radius: 50%;
+  overflow: hidden;
+}
+:root[data-theme][data-variant="eclipse"] body #music-now-playing .music-now-art .music-art img {
+  object-fit: cover;
+}
+/* The corona: a bright rim at the moon's edge fading into red; its rays turn very slowly. */
+:root[data-theme][data-variant="eclipse"] body #music-now-playing .music-now-art::before,
+:root[data-theme][data-variant="eclipse"] body #music-now-playing .music-now-art::after {
+  content: "";
+  position: absolute;
+  inset: -16%;
+  z-index: -1;
+  border-radius: 50%;
+  pointer-events: none;
+}
+:root[data-theme][data-variant="eclipse"] body #music-now-playing .music-now-art::before {
+  /* The moon's edge is at 66% of this ring's radius (the ring reaches a quarter of the moon beyond it). */
+  inset: -26%;
+  background: radial-gradient(
+    circle closest-side,
+    transparent 64%,
+    #fff2ee 66%,
+    #ff6a5a 67.5%,
+    #e0204a 70%,
+    #e0204ab3 76%,
+    #e0204a59 85%,
+    #e0204a1f 93%,
+    transparent 100%
+  );
+  /* The artwork is the moon: its corona keeps still with the music, like the eclipse behind the page. */
+  opacity: 0.8;
+}
+:root[data-theme][data-variant="eclipse"] body #music-now-playing .music-now-art::after {
+  inset: -30%;
+  background: repeating-conic-gradient(from 0deg, #e0204a00 0deg, #e0204a73 2deg, #e0204a00 5deg, #ff5a6a4d 8deg, #e0204a00 11deg);
+  -webkit-mask: radial-gradient(circle closest-side, transparent 60%, #000 66%, transparent 100%);
+  mask: radial-gradient(circle closest-side, transparent 60%, #000 66%, transparent 100%);
+  opacity: 0.65;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-theme][data-variant="eclipse"] body.music-stage-open #music-now-playing .music-now-art::after {
+    animation: eclipse-rays 120s linear infinite;
+  }
+  :root[data-atmosphere-paused="true"][data-variant="eclipse"] body #music-now-playing .music-now-art::after {
+    animation-play-state: paused;
+  }
+  @keyframes eclipse-rays {
+    to {
+      transform: rotate(1turn);
+    }
+  }
+}
+
+/* Real glass: the lenses keep their clear look; the corona at the edges is what they bend. Small controls get a
+   silver rim like the icon's glint, the panels (the player, the library, menus) the red corona rim. */
+:root.liquid-lens[data-theme="prism"][data-variant="eclipse"] body .is-lens.is-lens {
+  box-shadow:
+    inset 0 0 0 1px rgb(215 219 225 / 0.1),
+    inset 0 18px 28px -22px rgb(255 255 255 / 0.18),
+    inset 0 -14px 26px -20px rgb(0 0 0 / 0.4),
+    0 12px 28px -8px #3a0612b3,
+    0 2px 6px #0a010480 !important;
+}
+:root.liquid-lens[data-theme="prism"][data-variant="eclipse"]
+  body
+  :is(.is-lens.is-lens-scroller, .music-dock.is-lens, .music-library-sidebar.is-lens) {
+  box-shadow:
+    inset 0 1px 0 #ff8a96a6,
+    inset 1px 0 0 #e0204a40,
+    inset -1px 0 0 #e0204a33,
+    inset 0 -1px 0 #e0204a4d,
+    0 16px 38px -10px #3a0612d9,
+    0 4px 12px #0a010499,
+    0 0 30px -14px #e0204a99 !important;
+}
+:root.liquid-lens[data-theme="prism"][data-variant="eclipse"] body main {
+  background-color: rgb(2 2 3 / 0.3) !important;
+}
+
+/* The anniversary line in About (its layout is in brand-mark.css). */
+:root[data-theme][data-variant="eclipse"] .about-anniversary strong {
+  background: var(--brand-prism);
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+}
+
+/* The 2.20 intro (theme-eclipse.js), shown once over everything when its video is in the app. */
+.eclipse-intro {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483000;
+  display: grid;
+  place-items: center;
+  background: rgb(0 0 0 / 0.86);
+  opacity: 1;
+  transition: opacity 0.6s ease;
+  cursor: pointer;
+}
+.eclipse-intro.is-leaving {
+  opacity: 0;
+  pointer-events: none;
+}
+/* The intro is the 512-pixel icon animation: shown at its own size or smaller, never stretched. */
+.eclipse-intro video {
+  width: min(512px, 62vmin);
+  height: auto;
+  aspect-ratio: 1;
+}
+
+/* Home surfaces with colours of their own take the eclipse's: the daylist and the Voice DJ card become black glass
+   lit by the corona, the Wrapped banner a cherry-to-red sky. The red Liked tile already belongs. */
+:root[data-theme][data-variant="eclipse"] body #devil-music .music-daylist-card {
+  --daylist-a: #e0204a;
+  --daylist-b: #6e0e24;
+  border-color: transparent;
+  background:
+    radial-gradient(circle at 0% 0%, #e0204a38, transparent 55%),
+    radial-gradient(circle at 100% 100%, #4a0a1a99, transparent 62%),
+    #050507db;
+  box-shadow:
+    inset 0 1px 0 #ff6a7a4d,
+    0 14px 34px -8px #6e0e24a6,
+    0 3px 10px #0a0104a6;
+}
+:root[data-theme][data-variant="eclipse"] body #devil-music :is(.music-voice-dj-card, .music-wrapped-banner) {
+  background:
+    radial-gradient(circle at 12% 0%, #ff4d6d2e, transparent 45%),
+    linear-gradient(120deg, #120206, #4a0a1a 55%, #a3173f);
+  box-shadow:
+    inset 0 1px 0 #ff4d6d8c,
+    0 14px 34px -8px #6e0e24a6,
+    0 3px 10px #0a0104a6;
+}
+:root[data-theme][data-variant="eclipse"] body #devil-music .music-library-body > .music-sidebar-stats {
+  --stats-accent: #ff4d6d;
+  border-color: transparent;
+  box-shadow: inset 0 1px 0 #ff6a7a40;
+  background: linear-gradient(180deg, #e0204a14, #05050700 70%), #050507b3;
+}
+:root[data-theme][data-variant="eclipse"] body #devil-music .music-smart-tile {
+  border-color: transparent;
+  box-shadow: inset 0 1px 0 #ff6a7a33;
+  background: radial-gradient(ellipse at 100% 0, #e0204a33, transparent 75%), #0a0507;
+}
+/* Canvas behind the full player stays, dimmed into the eclipse's night so the moon and its corona lead. */
+:root[data-theme][data-variant="eclipse"] body #music-now-playing .music-stage-canvas.is-ready {
+  opacity: 0.3 !important;
+}
+
+/* The card under the pointer: a small corona around its edge instead of the usual highlight. */
+:root[data-theme][data-variant="eclipse"]
+  body
+  #devil-music
+  :is(.music-card, .music-quick-tile, .music-smart-tile, .music-daylist-card, .music-interest-card) {
+  transition: box-shadow 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+}
+:root[data-theme][data-variant="eclipse"]
+  body
+  #devil-music
+  :is(.music-card, .music-quick-tile, .music-smart-tile, .music-daylist-card, .music-interest-card):hover {
+  box-shadow:
+    0 0 0 1px #ff8a7a1f,
+    0 6px 26px -8px #e0204a47,
+    0 0 48px -18px #ff5a5a38;
+}
+
+/* The player bar's vinyl: a thin corona ring that breathes with the bass (--eclipse-bass, theme-eclipse.js), and
+   now and then a glint running around it. */
+:root[data-theme][data-variant="eclipse"] body .music-dock .music-now-art {
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 1.5px rgb(255 110 120 / calc(0.45 + var(--eclipse-bass, 0) * 0.5)),
+    0 0 calc(8px + var(--eclipse-bass, 0) * 14px) rgb(224 32 74 / calc(0.35 + var(--eclipse-bass, 0) * 0.45));
+}
+.eclipse-vinyl-glint {
+  display: none;
+}
+:root[data-variant="eclipse"] .music-dock .eclipse-vinyl-glint {
+  display: block;
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  pointer-events: none;
+  background: conic-gradient(from 0deg, transparent 0 82%, #ffffffcc 88%, transparent 94%);
+  -webkit-mask: radial-gradient(circle closest-side, transparent 88%, #000 92%, transparent 100%);
+  mask: radial-gradient(circle closest-side, transparent 88%, #000 92%, transparent 100%);
+  opacity: 0;
+}
+/* The play button: a soft corona halo around its silver. (A glint moving across it animated its background, which
+   restyled the button on every frame and made every click and hover in the app slower: it stays still.) */
+:root[data-theme][data-variant="eclipse"] body .music-dock .music-play-button:not(:disabled) {
+  background-size: 220% 100% !important;
+  box-shadow:
+    inset 0 1px 0 #fff,
+    inset 0 -2px 4px #00000040,
+    0 4px 16px #0009,
+    0 0 0 1px #ff8a8a40,
+    0 0 26px -4px #e0204ab3 !important;
+}
+/* The player bar's own specks of dust and stars (theme-eclipse-living.js), under its controls. */
+.eclipse-bar-specks {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  pointer-events: none;
+}
+:root:not([data-variant="eclipse"]) .eclipse-bar-specks {
+  display: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-variant="eclipse"] .music-dock .eclipse-vinyl-glint {
+    animation: eclipse-vinyl-glint 17s linear infinite;
+  }
+  @keyframes eclipse-vinyl-glint {
+    0%,
+    86% {
+      opacity: 0;
+      transform: rotate(0deg);
+    }
+    90% {
+      opacity: 1;
+    }
+    100% {
+      opacity: 0;
+      transform: rotate(300deg);
+    }
+  }
+}
+
+/* Everything smooth in Eclipse: the sky fades in with the theme, menus and windows ease open, and the controls,
+   rows and cards ease every change of state (colour, glow, opacity, a small lift), never a jump. Only paint and
+   compositor properties move; the system's reduced motion turns it all off. */
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-variant="eclipse"] .eclipse-sky {
+    opacity: 1;
+    transition: opacity 0.8s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  @starting-style {
+    :root[data-variant="eclipse"] .eclipse-sky {
+      opacity: 0;
+    }
+  }
+  :root[data-theme][data-variant="eclipse"] body :is(.quick-theme-menu:popover-open, .music-dock-menu:popover-open, .music-context-menu, dialog[open]) {
+    transition:
+      opacity 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+      translate 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  @starting-style {
+    :root[data-theme][data-variant="eclipse"] body :is(.quick-theme-menu:popover-open, .music-dock-menu:popover-open, .music-context-menu, dialog[open]) {
+      opacity: 0;
+      translate: 0 6px;
+    }
+  }
+  :root[data-theme][data-variant="eclipse"]
+    body
+    :is(
+      .music-track-row,
+      .music-library-nav-item,
+      .music-sidebar-navigation > button,
+      .music-primary-nav-link,
+      .sidebar .nav,
+      .settings-nav > button,
+      .music-filter-chip,
+      #music-moods > button,
+      button.outline,
+      .quick-theme-menu > button,
+      .music-dock-extras > button,
+      .music-transport-buttons > button
+    ) {
+    transition:
+      background-color 0.4s cubic-bezier(0.22, 1, 0.36, 1),
+      border-color 0.4s cubic-bezier(0.22, 1, 0.36, 1),
+      color 0.3s cubic-bezier(0.22, 1, 0.36, 1),
+      box-shadow 0.5s cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  :root[data-theme][data-variant="eclipse"] body .eclipse-bar-specks {
+    animation: eclipse-fade-in 1.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  @keyframes eclipse-fade-in {
+    from {
+      opacity: 0;
+    }
+  }
+}
+
+/* The top bar's search and round buttons and pills, and the folded library rail, carry the same cherry rim as the
+   big panels: a light top edge, a faint red ring and a soft cherry glow (also over Real glass's own rims). */
+:root[data-theme][data-variant="eclipse"]
+  body
+  :is(
+    .topbar
+      :is(
+        #music-search,
+        .music-navigation-toggle,
+        .music-recognize,
+        .topbar-actions button:not([id^="window-"]),
+        .topbar-actions .toolbar-more > summary,
+        #lang-current
+      ),
+    #devil-music .music-library-sidebar.is-rail
+  ) {
+  border-color: transparent !important;
+  box-shadow:
+    inset 0 1px 0 #ff6a7a59,
+    0 0 0 1px #e0204a33,
+    0 6px 18px -8px #6e0e24b3,
+    0 0 16px -6px #e0204a66 !important;
+}
+/* The folded rail sits flush with the music area's left edge, and that area clips what spills out of it, so a ring
+   drawn outside the rail lost its left side. Its ring is drawn inside instead: a faint red line on every edge, a
+   brighter top edge, then the same cherry glow outside where there is room for it. */
+:root[data-theme][data-variant="eclipse"] body #devil-music > .music-library-sidebar.is-rail.is-rail {
+  box-shadow:
+    inset 0 1px 0 #ff8a8a73,
+    inset 0 0 0 1px #e0204a59,
+    inset 0 0 12px -4px #e0204a40,
+    0 6px 18px -8px #6e0e24b3,
+    0 0 16px -6px #e0204a66 !important;
+}
+/* The daylist card's rim runs all the way round, brightest toward the eclipse (top right), never cut by the cover. */
+:root[data-theme][data-variant="eclipse"] body #devil-music .music-daylist-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  padding: 1px;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(225deg, #ffb0a0d9, #ff6a7a80 25%, #e0204a40 60%, #e0204a33 80%, #ff6a7a59);
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+}
+
+/* The navigation lists (Devil Music's library column, the app's sidebar): silver labels and icons instead of the
+   default blue-grey; under the pointer a soft red wash fades in; the page you are on is red-lit (above). */
+:root[data-theme][data-variant="eclipse"]
+  body
+  :is(#devil-music .music-sidebar-navigation > button, #devil-music .music-primary-nav-link, .sidebar .nav) {
+  color: #d7dbe1 !important;
+}
+:root[data-theme][data-variant="eclipse"]
+  body
+  :is(#devil-music .music-sidebar-navigation > button, #devil-music .music-primary-nav-link, .sidebar .nav)
+  .icon {
+  color: #c9ced6 !important;
+  transition: color 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+}
+:root[data-theme][data-variant="eclipse"]
+  body
+  :is(#devil-music .music-sidebar-navigation > button, #devil-music .music-primary-nav-link, .sidebar .nav):is(
+    :hover,
+    :focus-visible
+  ):not([aria-current="page"], .selected, .active) {
+  background: linear-gradient(90deg, #e0204a2e, #e0204a0d 70%, transparent) !important;
+  color: #ffffff !important;
+}
+:root[data-theme][data-variant="eclipse"]
+  body
+  :is(#devil-music .music-sidebar-navigation > button, #devil-music .music-primary-nav-link, .sidebar .nav):is(
+    :hover,
+    :focus-visible,
+    [aria-current="page"],
+    .selected,
+    .active
+  )
+  .icon {
+  color: #ff8a96 !important;
+}
+
+/* While the window is being resized (theme-eclipse-cycle.js sets eclipse-resizing until the layout settles), the
+   decorations that would be painted again on every frame step back: the wide soft shadows of the panels and glass,
+   the canvas of embers and rays, and the turning layers of the sky. They return as soon as the drag ends. A panel
+   that changes size on its own (eclipse-settling) drops only its own wide shadow meanwhile. */
+:root.eclipse-resizing[data-theme][data-variant="eclipse"] body :is(.sidebar, .music-library-sidebar, .music-dock),
+:root.eclipse-resizing[data-theme][data-variant="eclipse"] body main[data-page="music"] #devil-music .music-toolbar,
+:root[data-theme][data-variant="eclipse"] body :is(.sidebar, .music-dock, #devil-music .music-toolbar).eclipse-settling.eclipse-settling {
+  box-shadow: inset 0 1px 0 #ff6a7a40;
+}
+:root.eclipse-resizing.liquid-lens[data-theme="prism"][data-variant="eclipse"] body .is-lens.is-lens,
+:root.eclipse-resizing.liquid-lens[data-theme="prism"][data-variant="eclipse"]
+  body
+  :is(.is-lens.is-lens-scroller, .music-dock.is-lens, .music-library-sidebar.is-lens) {
+  box-shadow: inset 0 1px 0 #ff8a96a6 !important;
+}
+:root.eclipse-resizing[data-variant="eclipse"] .eclipse-sky > .eclipse-living {
+  visibility: hidden;
+}
+:root.eclipse-resizing[data-variant="eclipse"] .eclipse-orb > i,
+:root.eclipse-resizing[data-variant="eclipse"] .eclipse-sky::after {
+  animation-play-state: paused !important;
+}
+
+/* "New" markers in Eclipse: a small red ember tucked on the control's corner inside its rim, glowing softly and
+   breathing slowly, instead of a white dot that reads as a flaw. */
+:root[data-theme][data-variant="eclipse"] [data-news]:not([data-news-kind="pill"])::after {
+  top: 4px;
+  right: 4px;
+  width: 7px;
+  height: 7px;
+  background: radial-gradient(circle at 40% 35%, #ffd0d6, #ff3b5c 45%, #c4163c 100%);
+  box-shadow:
+    0 0 6px 1px #ff3b5c99,
+    0 0 12px 2px #e0204a59;
+  animation: eclipse-ember 2.8s ease-in-out infinite alternate;
+}
+@keyframes eclipse-ember {
+  from {
+    opacity: 0.7;
+    scale: 0.9;
+  }
+  to {
+    opacity: 1;
+    scale: 1.08;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root[data-theme][data-variant="eclipse"] [data-news]::after {
+    animation: none;
+  }
+}
+/* Real glass over the player bar: darker in Eclipse, so the covers scrolling beneath show only as a faint shimmer
+   rather than a bright blurred picture behind the controls. */
+:root.liquid-lens[data-theme="prism"][data-variant="eclipse"] body .music-dock.is-lens.is-lens {
+  background:
+    linear-gradient(135deg, rgb(255 255 255 / 0.06), rgb(255 255 255 / 0.01) 45%, rgb(255 255 255 / 0.04)),
+    rgb(4 4 6 / 0.72) !important;
+}
+/* Player controls with nothing to play stay legible: dimmed, not washed out. */
+:root[data-theme][data-variant="eclipse"] body .music-dock :is(.music-transport-buttons, .music-dock-extras) > button:disabled {
+  opacity: 0.5;
+}

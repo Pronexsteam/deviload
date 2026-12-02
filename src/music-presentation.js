@@ -1,3 +1,4 @@
+import { createBrandMark } from "./brand-mark.js";
 import { createMotionCover } from "./music-motion.js";
 import { createMusicCanvas, createCanvasSources, applyCanvasLook, readCanvasLook } from "./music-canvas.js";
 import { t, onLanguageChange } from "./i18n.js";
@@ -47,6 +48,8 @@ export function createNowPlaying({
   canvasLayer.setAttribute("aria-hidden", "true");
   const brand = make("span", "music-stage-brand");
   brand.textContent = "Devil Music";
+  // The app's mark beside the name (brand-mark.js).
+  brand.prepend(createBrandMark(24, "music-stage-mark"));
   const heading = make("span", "music-eyebrow"),
     close = button(t("Back to browsing"), "caret-down", () => stage.close());
   const canvasToggle = button(t("Canvas"), "film-strip", () => setCanvas(!canvas.enabled));

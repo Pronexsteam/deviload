@@ -1,0 +1,94 @@
+/* The daylist card on the Devil Music home (music-daylist.js). Its light follows the part of the day: a pale gold
+   morning, a clear afternoon, a warm evening and a deep blue night. */
+:root body #devil-music .music-daylist-card {
+  --daylist-a: #f5b84b;
+  --daylist-b: #e8613c;
+  position: relative;
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 18px;
+  margin: 0 0 24px;
+  padding: 16px 20px 16px 16px;
+  border: 1px solid rgb(255 255 255 / 0.08);
+  border-radius: 22px;
+  background:
+    radial-gradient(circle at 0% 0%, color-mix(in srgb, var(--daylist-a) 34%, transparent), transparent 60%),
+    radial-gradient(circle at 100% 100%, color-mix(in srgb, var(--daylist-b) 26%, transparent), transparent 62%),
+    rgb(20 18 24 / 0.72);
+  color: #fff;
+  overflow: hidden;
+}
+:root body #devil-music .music-daylist-card[data-slot="afternoon"] {
+  --daylist-a: #5cc8f2;
+  --daylist-b: #f2c94c;
+}
+:root body #devil-music .music-daylist-card[data-slot="evening"] {
+  --daylist-a: #f0606e;
+  --daylist-b: #8b5cf6;
+}
+:root body #devil-music .music-daylist-card[data-slot="night"] {
+  --daylist-a: #4f6bed;
+  --daylist-b: #1e2a78;
+}
+:root body #devil-music .music-daylist-art {
+  position: relative;
+  width: 112px;
+  height: 112px;
+  padding: 0;
+  border: 0;
+  border-radius: 16px;
+  background: none;
+  overflow: hidden;
+  cursor: pointer;
+  box-shadow: 0 10px 28px rgb(0 0 0 / 0.35);
+}
+:root body #devil-music .music-daylist-art > .music-playlist-art {
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+}
+/* The colour of the hour washes over the collage of covers, so the cover changes with the daylist. */
+:root body #devil-music .music-daylist-art::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(150deg, color-mix(in srgb, var(--daylist-a) 55%, transparent), transparent 55%),
+    linear-gradient(330deg, color-mix(in srgb, var(--daylist-b) 60%, transparent), transparent 60%);
+  mix-blend-mode: soft-light;
+  pointer-events: none;
+}
+.music-daylist-copy {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+.music-daylist-copy strong {
+  font-size: 22px;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+.music-daylist-meta {
+  color: rgb(255 255 255 / 0.72);
+  font-size: 13px;
+}
+.music-daylist-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+@media (max-width: 760px) {
+  :root body #devil-music .music-daylist-card {
+    grid-template-columns: 84px minmax(0, 1fr);
+  }
+  :root body #devil-music .music-daylist-art {
+    width: 84px;
+    height: 84px;
+  }
+  .music-daylist-actions {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+  }
+}

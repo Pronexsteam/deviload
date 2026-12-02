@@ -17,7 +17,10 @@ export function createMusicDecks({
     prepared = null,
     tail = null,
     level = 0,
-    dim = 1;
+    dim = 1,
+    // The voice DJ steps the music back while it speaks (music-voice-dj.js); separate from the sleep timer's dim.
+    duck = 1,
+    duckTimer = null;
   for (const [index, node] of nodes.entries()) {
     node.id = `music-audio${index ? "-next" : ""}`;
     node.hidden = true;
@@ -29,7 +32,7 @@ export function createMusicDecks({
     node.removeAttribute("src");
     node.load();
   }
-  const gain = () => level * dim;
+  const gain = () => level * dim * duck;
   const progress = () => (tail ? Math.min(1, (now() - tail.start) / tail.duration) : 1);
   function apply() {
     const value = gain(),
@@ -66,6 +69,29 @@ export function createMusicDecks({
     setDim(value) {
       dim = Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 1;
       apply();
+    },
+    // Glides both players to [value] of their level over [seconds], and back with duck(1).
+    duck(value, seconds = 0.4) {
+      const target = Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 1,
+        from = duck,
+        start = now(),
+        length = Math.max(1, seconds * 1000);
+      if (duckTimer !== null) cancel(duckTimer);
+      duckTimer = null;
+      const step = () => {
+        const progress = Math.min(1, (now() - start) / length);
+        duck = from + (target - from) * progress;
+        apply();
+        if (progress >= 1 && duckTimer !== null) {
+          cancel(duckTimer);
+          duckTimer = null;
+        }
+        return progress >= 1;
+      };
+      if (!step()) duckTimer = schedule(step, 30);
+    },
+    get ducked() {
+      return duck;
     },
     ready(id) {
       return (

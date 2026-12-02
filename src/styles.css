@@ -919,6 +919,9 @@ dialog pre {
 .icon[data-icon="waveform"] {
   --glyph: url("assets/icons/waveform.svg");
 }
+.icon[data-icon="broadcast"] {
+  --glyph: url("assets/icons/broadcast.svg");
+}
 .icon[data-icon="cast"] {
   --glyph: url("assets/icons/cast.svg");
 }

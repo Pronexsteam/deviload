@@ -41,7 +41,7 @@ function render(snapshot) {
   received = performance.now();
   document.documentElement.lang = snapshot.lang || "en";
   document.documentElement.dataset.theme = themes.includes(state.theme) ? state.theme : "ambient";
-  const variants = ["noir", "vinyl", "paper"];
+  const variants = ["noir", "vinyl", "paper", "eclipse"];
   if (variants.includes(state.variant)) document.documentElement.dataset.variant = state.variant;
   else delete document.documentElement.dataset.variant;
   $("title").textContent = state.title || labels.empty || "Devil Music";

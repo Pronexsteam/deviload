@@ -252,26 +252,65 @@
   border-radius: var(--polish-round);
 }
 
-/* The top bar on the music page: round buttons of 42, pills of 34, and a search field as tall as the buttons. */
+/* The top bar on the music page: one height for everything in it (the search field, the round buttons and the
+   pills), so they line up on one baseline. */
 :root body.music-page .topbar .music-search {
   box-sizing: border-box;
   height: var(--polish-l);
   min-height: var(--polish-l);
   border-radius: var(--polish-round);
 }
+/* The music header gives the field a taller minimum of its own (by id), so the bar's height has to insist here. */
+:root body.music-page main[data-page="music"] > .topbar > #music-search {
+  height: var(--polish-l);
+  min-height: var(--polish-l);
+  padding-block: 2px;
+}
+:root body.music-page main[data-page="music"] > .topbar > #music-search > #music-query {
+  height: 100%;
+  min-height: 0;
+  padding-block: 0;
+}
 :root body.music-page .topbar .music-search kbd {
   border-radius: var(--polish-round);
   padding-inline: 8px;
 }
-:root body.music-page .topbar-actions > :is(.app-release-open, .quick-theme-toggle) {
+/* The pills ("What's new", Themes, the language), on every page: the same height, padding and type. Themes sits one level down,
+   inside its switcher, and the language is a summary, so neither may be matched as a direct child. */
+:root body main > .topbar .topbar-actions :is(.app-release-open, .quick-theme-toggle, .lang-menu > summary) {
   box-sizing: border-box;
-  height: var(--polish-s);
-  min-height: var(--polish-s);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: auto;
+  min-width: 0;
+  height: var(--polish-l);
+  min-height: var(--polish-l);
+  margin: 0;
   padding: 0 14px;
   border-radius: var(--polish-round);
   font-size: 12px;
   font-weight: 600;
+  letter-spacing: 0.01em;
   line-height: 1;
+  color: var(--workspace-ink);
+}
+/* The "more" button that gathers what does not fit at narrow widths is round like the other icon buttons. */
+:root body main > .topbar .topbar-actions .toolbar-more > summary {
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  width: var(--polish-l);
+  min-width: var(--polish-l);
+  height: var(--polish-l);
+  min-height: var(--polish-l);
+  padding: 0;
+  border-radius: var(--polish-round);
+}
+:root body main > .topbar .topbar-actions :is(.quick-theme-switcher, .lang-menu) {
+  display: inline-flex;
+  align-items: center;
+  margin: 0;
 }
 
 /* ---------- Home: the header, cards and shelves ---------- */
@@ -584,4 +623,27 @@
 /* A row added after the last group still gets air above it. */
 :root body .music-settings-dialog > .music-settings-group ~ .music-catalog-context {
   margin-top: 20px;
+}
+
+/* The buttons of a card on Home (the voice DJ, the daylist): one family, whatever their kind. The main one keeps its
+   silver or lit face, the others their outline or none, but all are pills of one height with the same padding and
+   type, so a row of them reads as one set. */
+:root[data-theme] body #devil-music :is(.music-voice-dj-card-actions, .music-daylist-actions) > button {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: var(--polish-m);
+  min-height: var(--polish-m);
+  margin: 0;
+  padding: 0 16px;
+  border-radius: var(--polish-round) !important;
+  font-size: 12.5px;
+  font-weight: 650;
+  line-height: 1;
+}
+:root[data-theme] body #devil-music :is(.music-voice-dj-card-actions, .music-daylist-actions) > button .icon {
+  width: 16px;
+  height: 16px;
 }

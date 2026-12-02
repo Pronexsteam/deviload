@@ -89,6 +89,24 @@ function tone() {
     hex(getComputedStyle(document.documentElement).backgroundColor);
   if (color) invoke("window_background", { color }).catch(() => {});
 }
-document.addEventListener("deviload-theme-change", () => requestAnimationFrame(tone));
+// A new theme is a new look all at once. Each control with a transition of its own (a shadow, a colour) would
+// otherwise ease into it separately, and a hundred or more of them restyled the page on every frame for over
+// half a second after each switch. Reading the new style creates those transitions; they are finished at once.
+function settle() {
+  getComputedStyle(document.body).color;
+  for (const animation of document.getAnimations?.() || []) {
+    const target = animation.effect?.target;
+    // The page's own backdrop (the sky, the background layers on html and body) keeps its cross-fade.
+    if (!animation.transitionProperty || animation.playState !== "running" || !target) continue;
+    if (target === document.body || target === document.documentElement || target.closest?.(".eclipse-sky")) continue;
+    animation.finish();
+  }
+}
+document.addEventListener("deviload-theme-change", () =>
+  requestAnimationFrame(() => {
+    tone();
+    settle();
+  }),
+);
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", tone, { once: true });
 else tone();

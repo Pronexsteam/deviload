@@ -60,6 +60,15 @@ import { initializeMusic } from "./music-profile-startup.js";
 import { wireReleaseNotes } from "./app-release-notes.js";
 import { wireSupporters } from "./supporters.js";
 import { wireAppearance, applyTheme } from "./appearance.js";
+import {
+  playEclipseIntro,
+  wireEclipseSky,
+  wireBrandMarks,
+  wireLivingSwitch,
+  currentBass,
+} from "./theme-eclipse.js";
+import { createEclipseLiving } from "./theme-eclipse-living.js";
+import { wireEclipseCycle, wireEclipseRims } from "./theme-eclipse-cycle.js";
 import { wireCustomTheme } from "./custom-theme.js";
 import { downloadAuthView } from "./account-status.js";
 import { wireGalleryDownloads } from "./gallery-download.js";
@@ -413,6 +422,22 @@ $("notice-clear").addEventListener("click", () => {
 });
 wireAppearance();
 wireCustomTheme({ invoke, convertFileSrc, applyTheme });
+// The Eclipse theme's moon and corona, and the 2.20 intro, once, when its video ships with the app.
+wireEclipseSky();
+{
+  // The eclipse cycle moves while "Living background" is on (the default; slow enough for reduced motion too).
+  let living = null;
+  const motion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+  const cycle = wireEclipseCycle({ moving: () => living?.living ?? true });
+  living = createEclipseLiving({ bass: currentBass, phase: () => cycle?.phase() ?? 0.45 });
+  wireLivingSwitch({ living, onChange: () => cycle?.sync() });
+  motion?.addEventListener?.("change", () => cycle?.sync());
+  document.addEventListener("visibilitychange", () => !document.hidden && cycle?.sync());
+  wireEclipseRims({ cycle, selectors: [".sidebar", ".music-dock", "#devil-music .music-toolbar"] });
+}
+// The new mark in the sidebar, the Devil Music hero and About (its loops play only when seen).
+wireBrandMarks();
+playEclipseIntro().catch(() => {});
 function syncSwitch(id, on) {
   $(id).setAttribute("aria-checked", String(on));
 }
@@ -560,8 +585,14 @@ try {
 } catch {
   setSidebarCollapsed(false);
 }
+// While it folds or unfolds, the page's columns change at once and the panel's own frame and labels ease into place
+// (app-glass.css, .sidebar-folding): animating the columns would lay out the whole page on every frame.
+let sidebarFolding = 0;
 $("sidebar-collapse").addEventListener("click", () => {
   const collapsed = !document.body.classList.contains("sidebar-collapsed");
+  document.body.classList.add("sidebar-folding");
+  clearTimeout(sidebarFolding);
+  sidebarFolding = setTimeout(() => document.body.classList.remove("sidebar-folding"), 480);
   setSidebarCollapsed(collapsed);
   try {
     localStorage.setItem(SIDEBAR_KEY, collapsed ? "1" : "0");

@@ -1,0 +1,203 @@
+/* The 2.20 mark (an eclipse with a beamed note) wherever the app shows itself, in every theme: beside the name in
+   the sidebar, beside "Devil Music" in the full player, as a looping mark in the Devil Music hero and as the
+   animated icon beside the anniversary line in About. A mark whose picture is missing steps aside (is-missing,
+   set by theme-eclipse.js). The theme rules that hid the old symbol or swapped its picture do not apply to it. */
+:root[data-theme] body .sidebar .brand-word .brand-symbol.brand-mark-ui {
+  display: block;
+  content: normal;
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 32px;
+  height: 32px;
+  margin-top: -16px;
+  opacity: 1;
+  filter: none;
+  mix-blend-mode: normal;
+  --mark-size: 32px;
+}
+:root[data-theme] body .sidebar .brand-scene .brand-word {
+  position: relative;
+  padding-left: 40px;
+}
+:root[data-theme] body .sidebar .brand-scene .brand-word.brand-mark-missing {
+  padding-left: 0;
+}
+:root[data-theme] body .brand-mark-ui.is-missing {
+  display: none !important;
+}
+/* A narrow window keeps the mark, a little smaller. */
+@media (max-width: 1120px) {
+  :root[data-theme] body .sidebar .brand-word .brand-symbol.brand-mark-ui {
+    width: 28px;
+    height: 28px;
+    margin-top: -14px;
+    --mark-size: 28px;
+  }
+  :root[data-theme] body .sidebar .brand-scene .brand-word {
+    padding-left: 35px;
+  }
+}
+
+/* Beside "Devil Music" at the top of the full player. */
+:root[data-theme] body #music-now-playing .music-stage-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+
+.music-character .music-character-halo {
+  background: radial-gradient(circle, #e0204a33, #6e0e2414 45%, transparent 68%);
+}
+
+/* About: the animated icon on the left of the thank-you line. */
+:root[data-theme] .about-anniversary {
+  justify-content: flex-start;
+  gap: 16px;
+}
+:root[data-theme] .about-anniversary .about-icon {
+  flex: none;
+  width: 72px;
+  height: 72px;
+  border-radius: 18px;
+  object-fit: cover;
+  background: #000;
+}
+:root[data-theme] .about-anniversary strong {
+  font-weight: 600;
+}
+
+/* On light themes the mark's red halo would read as a pink haze: only the disc and its rim show. */
+:root:is([data-theme="glass-light"], [data-variant="paper"]) body .brand-mark-ui :is(.brand-mark-halo, .brand-mark-core) {
+  -webkit-mask: radial-gradient(circle, #000 60%, transparent 74%);
+  mask: radial-gradient(circle, #000 60%, transparent 74%);
+}
+
+/* Beside the Devil Music greeting on the home: the mark at 64 pixels. */
+:root[data-theme] body #devil-music[data-view="home"] .music-welcome {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+:root[data-theme] body #devil-music .music-welcome-copy {
+  min-width: 0;
+}
+
+/* The folded sidebar keeps the mark at the top of its rail, without the name. */
+:root[data-theme] body.sidebar-collapsed:not(.music-page) .sidebar #brand-scene {
+  display: flex;
+  justify-content: center;
+  margin: 4px 0 14px;
+}
+:root[data-theme] body.sidebar-collapsed:not(.music-page) .sidebar #brand-scene .brand-word {
+  padding-left: 0;
+  width: 32px;
+  height: 32px;
+}
+:root[data-theme] body.sidebar-collapsed:not(.music-page) .sidebar #brand-scene :is(.brand-name, small) {
+  display: none;
+}
+:root[data-theme] body.sidebar-collapsed:not(.music-page) .sidebar #brand-scene .brand-symbol.brand-mark-ui {
+  display: block;
+  top: 0;
+  margin-top: 0;
+}
+@media (max-width: 1120px) {
+  :root[data-theme] body.sidebar-collapsed:not(.music-page) .sidebar #brand-scene .brand-symbol.brand-mark-ui {
+    display: block;
+  }
+}
+
+/* The version line in About carries the mark too. */
+:root[data-theme] .about-version {
+  justify-content: flex-start;
+  gap: 14px;
+}
+:root[data-theme] .about-version > div {
+  flex: 1;
+  min-width: 0;
+}
+
+/* The mark component (brand-mark.js): the core (disc and note) never moves; the halo behind it turns very slowly
+   and swells with the bass, eased so the bass steps blend into one breath. */
+.brand-mark-ui {
+  --mark-size: 32px;
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: var(--mark-size);
+  height: var(--mark-size);
+  vertical-align: middle;
+}
+.brand-mark-ui > .brand-mark-core {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.brand-mark-ui > .brand-mark-halo {
+  position: absolute;
+  /* The halo's canvas is 13/8 of the core's, centred on it. */
+  left: -31.25%;
+  top: -31.25%;
+  width: 162.5%;
+  height: 162.5%;
+  max-width: none;
+  object-fit: contain;
+  pointer-events: none;
+  opacity: calc(0.75 + var(--mark-bass, 0) * 0.25);
+  scale: calc(1 + var(--mark-bass, 0) * 0.12);
+  transition:
+    opacity 0.6s cubic-bezier(0.22, 1, 0.36, 1),
+    scale 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+}
+/* Without its halo picture, a soft red glow behind plays the halo's part. */
+.brand-mark-ui.no-halo > .brand-mark-halo {
+  display: none;
+}
+.brand-mark-ui::before {
+  content: "";
+  display: none;
+  position: absolute;
+  inset: -30%;
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(circle, #ff3b5c4d, #e0204a1f 45%, transparent 70%);
+  opacity: calc(0.35 + var(--mark-bass, 0) * 0.55);
+  transition: opacity 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.brand-mark-ui.no-halo::before {
+  display: block;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .brand-mark-ui > .brand-mark-halo {
+    animation: brand-halo-turn 120s linear infinite;
+  }
+  .brand-mark-ui::before {
+    animation: brand-halo-breathe 7s ease-in-out infinite alternate;
+  }
+  :root[data-atmosphere-paused="true"] .brand-mark-ui > .brand-mark-halo,
+  :root[data-atmosphere-paused="true"] .brand-mark-ui::before {
+    animation-play-state: paused;
+  }
+  @keyframes brand-halo-turn {
+    to {
+      rotate: 360deg;
+    }
+  }
+  @keyframes brand-halo-breathe {
+    from {
+      scale: 0.96;
+    }
+    to {
+      scale: 1.06;
+    }
+  }
+}
+
+/* The greeting's mark keeps clear of the header panel's edge, so its halo is never cut. */
+:root[data-theme] body #devil-music .music-welcome-mark {
+  margin-inline: 14px 4px;
+}

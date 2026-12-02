@@ -658,6 +658,10 @@ mod tests {
         assert!(!a.contains(&"--cookies".into()));
         let selected = Options { playlist_items: "1-10,15".into(), ..o.clone() };
         assert!(selected.args("https://example.com", std::path::Path::new("/tmp")).contains(&"1-10,15".into()));
+        // A single place written as a range stays that one place (a watched playlist's new video), not "the first N".
+        let one = Options { playlist_items: "37-37".into(), ..o.clone() };
+        one.validate().unwrap();
+        assert!(one.args("https://example.com", std::path::Path::new("/tmp")).windows(2).any(|v| v == ["--playlist-items", "37-37"]));
     }
     #[test] fn invalid_playlist_and_mixed_cookie_sources_are_rejected() {
         let o = Options { playlist: true, playlist_items: "1-2;--exec".into(), ..Default::default() };
