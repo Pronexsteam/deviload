@@ -11,14 +11,14 @@ Discover and listen with Devil Music. Save with yt-dlp. Create with Devil Cut an
 Built with Rust and Tauri 2 · English, Russian and Spanish
 
 <p>
-<a href="https://github.com/Pronexsteam/deviload/releases/download/v2.19.0/Deviload-2.19.0-setup.exe"><img src="docs/downloads/windows.svg" width="264" alt="Windows download"></a>
-<a href="https://github.com/Pronexsteam/deviload/releases/download/v2.19.0/Deviload-2.19.0-macos-test.zip"><img src="docs/downloads/macos.svg" width="264" alt="macOS download"></a>
+<a href="https://github.com/Pronexsteam/deviload/releases/download/v2.20.0/Deviload-2.20.0-setup.exe"><img src="docs/downloads/windows.svg" width="264" alt="Windows download"></a>
+<a href="https://github.com/Pronexsteam/deviload/releases/download/v2.20.0/Deviload-2.20.0-macos-test.zip"><img src="docs/downloads/macos.svg" width="264" alt="macOS download"></a>
 <br>
 <a href="#install-on-linux"><img src="docs/downloads/linux.svg" width="264" alt="Linux download"></a>
 <a href="https://github.com/Pronexsteam/DevilMusic/releases/download/v0.0.18/Devil-Music-0.0.18-android.apk"><img src="docs/downloads/android.svg" width="264" alt="Devil Music for Android"></a>
 </p>
 
-Desktop downloads: **2.19.0** · Android: **0.0.18 preview**
+Desktop downloads: **2.20.0** · Android: **0.0.18 preview**
 
 <p>
 <a href="https://github.com/Pronexsteam/deviload/releases/latest"><img src="https://img.shields.io/github/v/release/Pronexsteam/deviload?style=for-the-badge&amp;label=Release&amp;logo=github&amp;logoColor=white&amp;color=e8284c&amp;labelColor=161b22" height="48" alt="Latest release"></a>
@@ -105,9 +105,9 @@ Add a live link to record from that moment, then stop when you have what you nee
 
 ## Latest update
 
-**Deviload 2.19.0 brings real glass and a smarter shuffle.** The player bar, menus and dialogs bend what passes beneath them, smart shuffle brings songs in the spirit of your playlist into it, and the music home has many more shelves: listen again, forgotten favourites, mixes of your artists, top hits, a genre of the day and new releases from the artists you play, as a row or a grid. Clips open where the song is and load much faster, and songs that used to stop at "Buffering audio" play to the end.
+**Deviload 2.20.0 is the anniversary release: a voice DJ, a playlist for every part of the day and a new look.** Devil Music can talk between songs with a short line for the time of day, your song of the week or a new release, and makes a daylist that names itself and changes four times a day. Deviload gets a new icon and the Eclipse theme, a slow solar eclipse behind the app, and everything moves more smoothly. Your music also moves between the computer and Devil Music on the iPhone over Wi-Fi, and new videos of a watched playlist now land in that playlist's folder.
 
-Read the [2.19.0 release notes](.github/release-notes/v2.19.0.md).
+Read the [2.20.0 release notes](.github/release-notes/v2.20.0.md).
 
 ## Installation
 
