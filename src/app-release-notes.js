@@ -82,6 +82,9 @@ export function wireReleaseNotes(workspace) {
         version: "2.20.0",
         changes: [
           t(
+            "Deviload is now code-signed through the SignPath Foundation: Windows shows a verified publisher instead of an unknown app. Thank you for being with us!",
+          ),
+          t(
             "Voice DJ: now and then a short line between songs, for the time of day, your song of the week or a new release. Turn it on with the new button on the player.",
           ),
           t(

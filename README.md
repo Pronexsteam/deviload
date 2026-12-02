@@ -105,7 +105,7 @@ Add a live link to record from that moment, then stop when you have what you nee
 
 ## Latest update
 
-**Deviload 2.20.0 is the anniversary release: a voice DJ, a playlist for every part of the day and a new look.** Devil Music can talk between songs with a short line for the time of day, your song of the week or a new release, and makes a daylist that names itself and changes four times a day. Deviload gets a new icon and the Eclipse theme, a slow solar eclipse behind the app, and everything moves more smoothly. Your music also moves between the computer and Devil Music on the iPhone over Wi-Fi, and new videos of a watched playlist now land in that playlist's folder.
+**Deviload 2.20.0 is the anniversary release: a voice DJ, a playlist for every part of the day and a new look.** Devil Music can talk between songs with a short line for the time of day, your song of the week or a new release, and makes a daylist that names itself and changes four times a day. Deviload gets a new icon and the Eclipse theme, a slow solar eclipse behind the app, and everything moves more smoothly. Your music also moves between the computer and Devil Music on the iPhone over Wi-Fi, and new videos of a watched playlist now land in that playlist's folder. And Deviload is now code-signed through the SignPath Foundation, so Windows shows a verified publisher.
 
 Read the [2.20.0 release notes](.github/release-notes/v2.20.0.md).
 

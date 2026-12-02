@@ -2750,6 +2750,7 @@ export default {
 "New videos of a watched playlist go into the playlist's folder with its numbering instead of \"Single videos\".": "Los vídeos nuevos de una lista vigilada van a la carpeta de esa lista con su numeración, no a «Single videos».",
 "Eclipse": "Eclipse",
 "Deviload 2.20 — thank you for listening with us": "Deviload 2.20 — gracias por escuchar con nosotros",
+"Deviload is now code-signed through the SignPath Foundation: Windows shows a verified publisher instead of an unknown app. Thank you for being with us!": "Deviload ahora tiene firma digital a través de SignPath Foundation: Windows muestra un editor verificado en lugar de una aplicación desconocida. ¡Gracias por estar con nosotros!",
 "Eclipse: an anniversary theme to go with the new icon, a slow solar eclipse behind the app, with stars, sparks and a player that moves with the music.": "Eclipse: un tema de aniversario a juego con el nuevo icono, un eclipse solar lento detrás de la app, con estrellas, chispas y un reproductor que se mueve con la música.",
 "An anniversary theme to go with the new icon: a slow solar eclipse, with stars and sparks that move with the music.": "Un tema de aniversario a juego con el nuevo icono: un eclipse solar lento, con estrellas y chispas que se mueven con la música.",
 "Living background": "Fondo vivo",

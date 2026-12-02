@@ -2800,6 +2800,7 @@ export default {
 "New videos of a watched playlist go into the playlist's folder with its numbering instead of \"Single videos\".": "Новые видео отслеживаемого плейлиста попадают в папку этого плейлиста с его нумерацией, а не в «Single videos».",
 "Eclipse": "Затмение",
 "Deviload 2.20 — thank you for listening with us": "Deviload 2.20 — спасибо, что слушаете вместе с нами",
+"Deviload is now code-signed through the SignPath Foundation: Windows shows a verified publisher instead of an unknown app. Thank you for being with us!": "Deviload теперь подписан цифровой подписью через SignPath Foundation: Windows показывает проверенного издателя вместо неизвестного приложения. Спасибо, что вы с нами!",
 "Eclipse: an anniversary theme to go with the new icon, a slow solar eclipse behind the app, with stars, sparks and a player that moves with the music.": "Затмение: юбилейная тема к новой иконке — медленное солнечное затмение за окном программы, звёзды, искры и плеер, который живёт в такт музыке.",
 "An anniversary theme to go with the new icon: a slow solar eclipse, with stars and sparks that move with the music.": "Юбилейная тема к новой иконке: медленное солнечное затмение, звёзды и искры, которые живут в такт музыке.",
 "Living background": "Живой фон",
