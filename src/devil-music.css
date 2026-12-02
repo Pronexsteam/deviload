@@ -3655,3 +3655,38 @@ body.music-focus .music-library-sidebar {
 .music-phone-sync-choice[hidden] {
   display: none;
 }
+/* The sync window: a title, two phone tiles, then the code and its note. */
+.music-sync-dialog {
+  display: none;
+}
+.music-sync-dialog[open] {
+  display: grid;
+  gap: 16px;
+  justify-items: center;
+  text-align: center;
+}
+.music-sync-dialog h2 {
+  margin: 0;
+  font-size: 20px;
+}
+.music-sync-dialog .music-phone-sync-choice {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  width: 100%;
+}
+.music-sync-dialog .music-sync-phone {
+  min-height: 72px;
+  border-radius: 16px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.music-sync-dialog .music-sync-phone:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.music-sync-dialog .music-sync-code {
+  padding: 12px;
+  border-radius: 14px;
+  background: #fff;
+}

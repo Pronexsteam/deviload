@@ -6833,17 +6833,10 @@ export function createMusic({ invoke, onDownload, storage }) {
   onLanguageChange(() => {
     desktopItem.title = desktopItem.ariaLabel = t("Lyrics on the desktop");
   });
-  // Sync with a phone from More, beside the phone remote: it opens music settings at the sync section (beside the
-  // music profile, music-profile-ui.js) and offers the choice of phone at once.
-  const iphoneSync = button(t("Sync with phone"), "phone-transfer", () => {
-    $("music-settings-open")?.click();
-    requestAnimationFrame(() => {
-      const start = document.querySelector(".music-phone-sync button");
-      if (!start) return;
-      start.scrollIntoView({ block: "center", behavior: "smooth" });
-      if (start.getAttribute("aria-pressed") !== "true") start.click();
-    });
-  });
+  // Sync with a phone from More, beside the phone remote: it opens the small sync window (music-profile-ui.js).
+  const iphoneSync = button(t("Sync with phone"), "phone-transfer", () =>
+    dispatchEvent(new Event("deviload-phone-sync")),
+  );
   onLanguageChange(() => {
     iphoneSync.title = iphoneSync.ariaLabel = t("Sync with phone");
   });
