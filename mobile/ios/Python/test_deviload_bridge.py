@@ -91,6 +91,10 @@ class AudioChoice(unittest.TestCase):
         plan = bridge.choose(SOUNDCLOUD, "audio")
         self.assertEqual((plan["kind"], plan["format"], plan["ext"]), ("single", "http_mp3_128", "mp3"))
 
+    def test_soundcloud_without_mp3_takes_hls_aac(self):
+        plan = bridge.choose(SOUNDCLOUD[:2], "audio")
+        self.assertEqual((plan["format"], plan["compatible"]), ("hls_aac_160", True))
+
     def test_aac_sound_comes_first(self):
         self.assertEqual(bridge.choose(INSTAGRAM, "audio")["format"], "dash-a")
         self.assertEqual(bridge.choose(VK, "audio")["format"], "dash_sep-audio")

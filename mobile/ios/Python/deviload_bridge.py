@@ -151,6 +151,10 @@ def choose(formats, mode, height=None):
         unknown = [f for f in direct if is_audio_only(f) and _apple_sound(f)]
         if unknown:
             return plan("single", format=_best(unknown, lambda f: (f.get("abr") or f.get("tbr") or 0))["format_id"])
+        # AAC over HLS in MP4 pieces (SoundCloud): yt-dlp joins the pieces into a plain .m4a.
+        hls_aac = [f for f in formats if is_hls(f) and is_audio_only(f) and f.get("ext") == "m4a" and audio_rank(f) == 0]
+        if hls_aac:
+            return plan("single", format=_best(hls_aac, lambda f: (f.get("abr") or f.get("tbr") or 0))["format_id"])
         # An MP4 with sound: the app keeps only its sound (the smallest picture is enough).
         muxed = [f for f in direct if has_both(f) and _apple_video(f) and audio_rank(f) in (0, 2)]
         if muxed:

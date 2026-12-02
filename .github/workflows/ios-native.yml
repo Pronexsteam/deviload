@@ -334,6 +334,7 @@ jobs:
           shoot downloads downloads-ru light -AppleLanguages "(ru)" -AppleLocale ru_RU
           shoot share share light
           WAIT=190 shoot engine engine light
+          WAIT=100 shoot card card light
           xcrun simctl terminate "$SIM" "$BUNDLE_ID" >/dev/null 2>&1 || true
           # What the app noted (a start failure, if any) and its log, for debugging. No cookies are written there.
           cp "$data/Documents/devil-music-error.txt" "$shots/" 2>/dev/null || true

@@ -113,6 +113,11 @@ struct LinkDownloadsView: View {
                                     .textCase(nil)
                             }
                         }
+                    } footer: {
+                        // Which yt-dlp does the work, once the app's Python has answered.
+                        if let versions = store.versions {
+                            Text(verbatim: "yt-dlp \(versions.version) \u{00B7} Python \(versions.python)")
+                        }
                     }
                 }
             }
@@ -149,7 +154,10 @@ struct LinkDownloadsView: View {
                     .presentationDragIndicator(.hidden)
             }
         }
-        .onAppear { store.checkClipboard() }
+        .onAppear {
+            store.checkClipboard()
+            store.loadVersions()
+        }
     }
 
     private var linkField: some View {
