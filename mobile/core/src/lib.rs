@@ -62,6 +62,7 @@ mod dj;
 mod home;
 mod library;
 mod lrc;
+mod media;
 mod mp4;
 mod shims;
 mod sound;
@@ -1042,6 +1043,102 @@ pub fn offline_folder() -> Result<String, CoreError> {
     let _ = std::fs::create_dir_all(&folder);
     Ok(folder.to_string_lossy().into_owned())
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Downloads by link (media.rs): the Downloads tab. YouTube videos here, every other site with yt-dlp in the app.
+
+/// Who downloads a shared or pasted link.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum LinkRoute {
+    /// One YouTube or YouTube Music video: `media_info` and `media_download`.
+    YouTube { video_id: String, url: String },
+    /// A YouTube playlist, channel or other page: not downloadable yet.
+    YouTubeOther { url: String },
+    /// Any other site: yt-dlp.
+    Site { url: String, host: String },
+    /// No web address in the text.
+    Invalid,
+}
+
+/// The first web address in a text and where it goes.
+#[uniffi::export]
+pub fn link_route(text: String) -> LinkRoute {
+    match media::route(&text) {
+        media::Route::YouTube { video_id, url } => LinkRoute::YouTube { video_id, url },
+        media::Route::YouTubeOther { url } => LinkRoute::YouTubeOther { url },
+        media::Route::Site { url, host } => LinkRoute::Site { url, host },
+        media::Route::Invalid => LinkRoute::Invalid,
+    }
+}
+
+/// A YouTube video for the card shown before downloading.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct MediaInfo {
+    pub video_id: String,
+    pub title: String,
+    pub uploader: String,
+    pub duration_seconds: Option<u32>,
+    pub thumbnail_url: String,
+    /// The picture heights an iPhone can save (H.264), tallest first.
+    pub heights: Vec<u32>,
+    pub has_sound: bool,
+}
+
+/// What a YouTube video offers (one player request, under playback's cooldown and pace; the download reuses it).
+#[uniffi::export]
+pub async fn media_info(video_id: String) -> Result<MediaInfo, CoreError> {
+    let dir = engine_dir()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let response = media::answer(&video_id, &dir, &|| false)?;
+        let about = media::about(&response);
+        Ok(MediaInfo { video_id, title: about.title, uploader: about.uploader, duration_seconds: about.duration_seconds, thumbnail_url: about.thumbnail, heights: about.heights, has_sound: about.has_sound })
+    }).await.map_err(|_| CoreError::Failed { message: "Could not open the video".into() })?.map_err(CoreError::from_message)
+}
+
+/// The files a YouTube download left: picture and sound apart (the app joins them), the progressive MP4 with its
+/// sound (`muxed`), or the sound alone.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct MediaFiles {
+    pub video_path: Option<String>,
+    pub audio_path: Option<String>,
+    pub muxed: bool,
+    pub width: u32,
+    pub height: u32,
+    /// The video's real length, from the player answer.
+    pub duration_ms: Option<u64>,
+}
+
+/// Told how far each download by link is. Called on the download's own thread.
+#[uniffi::export(callback_interface)]
+pub trait MediaObserver: Send + Sync {
+    fn progress(&self, job: String, received: u64, total: u64);
+}
+
+static MEDIA_OBSERVER: std::sync::RwLock<Option<Box<dyn MediaObserver>>> = std::sync::RwLock::new(None);
+
+#[uniffi::export]
+pub fn set_media_observer(observer: Box<dyn MediaObserver>) {
+    *MEDIA_OBSERVER.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(observer);
+}
+
+/// Downloads a YouTube video (H.264 at most `max_height` lines, 0 for the sharpest, with its AAC sound) or only its
+/// sound into `folder`, named after `job`. A `.part` left by a stopped attempt is continued.
+#[uniffi::export]
+pub async fn media_download(job: String, video_id: String, audio_only: bool, max_height: u32, folder: String) -> Result<MediaFiles, CoreError> {
+    let dir = engine_dir()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let report = |received: u64, total: u64| {
+            if let Some(observer) = MEDIA_OBSERVER.read().unwrap_or_else(|poisoned| poisoned.into_inner()).as_ref() { observer.progress(job.clone(), received, total); }
+        };
+        let saved = media::download(&job, &video_id, audio_only, max_height, std::path::Path::new(&folder), &dir, &report)?;
+        let text = |path: Option<PathBuf>| path.map(|path| path.to_string_lossy().into_owned());
+        Ok(MediaFiles { video_path: text(saved.video), audio_path: text(saved.audio), muxed: saved.muxed, width: saved.width, height: saved.height, duration_ms: saved.duration_ms })
+    }).await.map_err(|_| CoreError::Failed { message: "Could not download this video".into() })?.map_err(CoreError::from_message)
+}
+
+/// Stops a download by link; its `.part` files stay for the next attempt.
+#[uniffi::export]
+pub fn media_cancel(job: String) { media::cancel(&job); }
 
 #[cfg(test)]
 mod tests {

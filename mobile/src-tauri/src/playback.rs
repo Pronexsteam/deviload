@@ -359,6 +359,15 @@ fn clip_sources(response: &Value, height: u64) -> Option<ClipSources> {
 /// resolution at a time, a deliberate tap waits at most a second for the pace.
 #[allow(dead_code)]
 pub(crate) fn resolve_clip(id: &str, dir: &Path, height: u64, cancelled: &dyn Fn() -> bool) -> Result<ClipSources, String> {
+    let response = resolve_media(id, dir, cancelled)?;
+    clip_sources(&response, height).ok_or_else(|| NO_CLIP.to_owned())
+}
+
+/// A video's player answer under the same rules, for a music video or for the native app's downloads by link
+/// (`mobile/core/src/media.rs`): nothing during YouTube's cooldown, one resolution at a time, a deliberate tap waits
+/// at most a second for the pace, and a refused video is not held against automatic song recovery.
+#[allow(dead_code)]
+pub(crate) fn resolve_media(id: &str, dir: &Path, cancelled: &dyn Fn() -> bool) -> Result<Value, String> {
     if !video_id(id) { return Err(INVALID.into()); }
     let limit = playback_limit();
     if limit.active() { return Err(LIMITED.into()); }
@@ -375,8 +384,7 @@ pub(crate) fn resolve_clip(id: &str, dir: &Path, height: u64, cancelled: &dyn Fn
         }
     }
     streams().lock().unwrap().next_request = Some(Instant::now() + Duration::from_secs(5));
-    let response = player_response(id, dir, &limit, Duration::from_secs(20), cancelled, false).map_err(|failure| failure.message.to_owned())?;
-    clip_sources(&response, height).ok_or_else(|| NO_CLIP.to_owned())
+    player_response(id, dir, &limit, Duration::from_secs(20), cancelled, false).map_err(|failure| failure.message.to_owned())
 }
 
 /// A song's plain AAC link for saving it on the phone (`offline`), under playback's own rules: nothing while the
