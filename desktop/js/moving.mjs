@@ -8,7 +8,7 @@ export function moved(state) {
     const saved = parse(state?.["deviload-music-v1"]), taste = parse(state?.["deviload-music-taste-v1"]), played = parse(state?.["deviload-music-session-v1"])
     const out = { profile: null, history: [], last: null, shifts: {}, theme: "", language: "", volume: null, dj: null }
     if (saved && typeof saved === "object") {
-        out.profile = { saved: { favorites: songs(saved.favorites), playlists: (Array.isArray(saved.playlists) ? saved.playlists : []).filter(one => one && one.id && one.name) }, taste: { hiddenSongs: taste?.hiddenSongs ?? [], blockedArtists: taste?.blockedArtists ?? [] } }
+        out.profile = { saved: { favorites: songs(saved.favorites), playlists: (Array.isArray(saved.playlists) ? saved.playlists : []).filter(one => one && one.id && one.name), collections: (Array.isArray(saved.collections) ? saved.collections : []).filter(one => one && one.kind === "artist" && one.id && one.title) }, taste: { hiddenSongs: taste?.hiddenSongs ?? [], blockedArtists: taste?.blockedArtists ?? [] } }
         if (typeof saved.volume === "number" && saved.volume >= 0 && saved.volume <= 1) out.volume = saved.volume
         // The taste knows when a song was last played; the short list of the last ones only their order.
         const when = {}, all = []

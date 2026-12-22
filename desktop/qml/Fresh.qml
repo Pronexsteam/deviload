@@ -41,7 +41,7 @@ Item {
             if (!Music.playing && !Cut.saving && !Morph.busy && !Loads.running) put()
         })
     }
-    function put() { if (System.install(file)) Qt.quit(); else { trouble = qsTr("Установщик не запустился"); file = "" } }
+    function put() { if (System.install(file)) Ui.quit(); else { trouble = qsTr("Установщик не запустился"); file = "" } }
     Connections { target: Core; function onEvent(name, data) { if (name === "update") root.part = data } }
     Timer { interval: 12000; running: !root.calm && startArgs.indexOf("--data") < 0; onTriggered: root.ask(false) }
     Timer { interval: 6 * 3600 * 1000; repeat: true; running: !root.calm && startArgs.indexOf("--data") < 0; onTriggered: root.ask(false) }

@@ -27,7 +27,7 @@ fn library() -> Result<std::path::PathBuf, String> {
     Ok(dir)
 }
 // Deviload's own folder, when it is installed for this person.
-fn deviload() -> Option<std::path::PathBuf> { std::env::var_os("DEVILMUSIC_DEVILOAD").map(std::path::PathBuf::from).or_else(|| dirs::data_dir().map(|dir| dir.join("com.deviload.desktop"))).filter(|dir| dir.is_dir()) }
+pub(crate) fn deviload() -> Option<std::path::PathBuf> { std::env::var_os("DEVILMUSIC_DEVILOAD").map(std::path::PathBuf::from).or_else(|| dirs::data_dir().map(|dir| dir.join("com.deviload.desktop"))).filter(|dir| dir.is_dir()) }
 // The room helper Deviload has already downloaded serves here too; its checksum is verified either way.
 fn room_folder() -> Result<std::path::PathBuf, String> { Ok(deviload().filter(|dir| dir.join("engines").join(crate::music_room::HELPER).is_file()).unwrap_or(library()?)) }
 
@@ -91,13 +91,15 @@ pub fn serve() {
         let (service, dir) = (line.next().unwrap_or_default(), line.next().unwrap_or_default());
         std::process::exit(crate::account_window::window(&service.to_string_lossy(), std::path::Path::new(&dir)));
     }
-    let proxy = std::env::var("DEVILMUSIC_PROXY").ok().and_then(|text| crate::model::parse_proxy(&text).ok()).unwrap_or_default();
+    // The listener's proxy; the first start in Deviload's place brings Deviload's own (see "deviloadTake").
+    let proxy = std::env::var("DEVILMUSIC_PROXY").ok().and_then(|text| crate::model::parse_proxy(&text).ok())
+        .or_else(|| library().ok().map(|dir| crate::stored_proxy(&dir.with_file_name("downloads")))).unwrap_or_default();
     if let Ok(mut own) = crate::PROXY.lock() { own.clone_from(&proxy); }
     for line in std::io::stdin().lock().lines().map_while(Result::ok) {
         let Ok(request) = serde_json::from_str::<Value>(&line) else { continue };
         let (id, args) = (request["id"].clone(), request["args"].clone());
         let command = request["command"].as_str().unwrap_or("").to_owned();
-        let proxy = proxy.clone();
+        let proxy = crate::PROXY.lock().map(|proxy| proxy.clone()).unwrap_or_default();
         // The order of songs is the order of the clicks, so a song takes its turn here and not on its thread.
         let turn = match command.as_str() {
             "cancel" => { crate::music::music_cancel_stream(args["preserve"].as_bool()); answer(&id, Ok(Value::Null)); continue }
@@ -153,7 +155,14 @@ pub fn serve() {
                 "beats" => { let (url, from, length) = (text("url"), number("from"), number("length")); wait(Box::pin(async move { value(crate::music_beats::music_beat_grid(url, from, length).await) })) }
                 "pinyin" => Ok(json!(crate::music_pinyin::music_pinyin(text("text")))),
                 name if name.starts_with("update") => crate::app_update::call(name, &args, &proxy, tell),
-                "engineUpdate" => value(crate::update_engine()),
+                "engineUpdate" => crate::section_downloads::renew(),
+                "proxy" => library().and_then(|dir| match args["proxy"].as_str() {
+                    Some(proxy) => crate::keep_proxy(proxy, &dir.with_file_name("downloads")).map(|proxy| json!(proxy)),
+                    None => Ok(json!(proxy)),
+                }),
+                name if name.starts_with("watch") => library().and_then(|dir| crate::section_downloads::watched(name, &args, &dir.with_file_name("downloads"), tell)),
+                "syncStart" => crate::music_sync::begin(args["profile"].to_string(), |text| { tell("synced", serde_json::from_str(&text).unwrap_or_default()); Ok(()) }).and_then(|status| value(Ok(status))),
+                "syncStop" => { crate::music_sync::end(); Ok(Value::Null) }
                 name if name.starts_with("account") => library().and_then(|dir| crate::account_window::call(name, &args, &dir.with_file_name("accounts"), deviload().as_deref(), &proxy)),
                 "liked" => library().and_then(|dir| crate::account_window::youtube_session(&dir.with_file_name("accounts"), deviload().as_deref()).ok_or_else(|| "Sign in first.".to_owned()))
                     .and_then(|session| crate::account_window::with_copy(&session, |copy| crate::music_account_import::liked_from(copy, args["limit"].as_u64().unwrap_or(200) as usize))),
@@ -175,7 +184,14 @@ pub fn serve() {
                 // Deviload's own likes, playlists and files: read, never written.
                 "deviloadLibrary" => Ok(deviload().and_then(|dir| crate::music_backup::newest(&dir)).map_or(Value::Null, |(profile, at)| json!({"profile": profile, "at": at}))),
                 "deviloadState" => Ok(crate::old_storage::read()),
-                "deviloadTake" => library().and_then(|dir| deviload().map_or(Ok(false), |old| crate::old_storage::take(&old, &dir.with_file_name("downloads")))).map(|done| json!(done)),
+                "deviloadTake" => library().and_then(|dir| {
+                    let Some(old) = deviload() else { return Ok(json!(false)) };
+                    let own = dir.with_file_name("downloads");
+                    let done = crate::old_storage::take(&old, &own)?;
+                    crate::old_storage::take_beside(&old, &own, &dir);
+                    if let Ok(mut now) = crate::PROXY.lock() { if now.is_empty() { *now = crate::stored_proxy(&own); } }
+                    Ok(json!(done))
+                }),
                 "deviloadFiles" => Ok(json!(deviload().map(|dir| crate::music_offline::downloaded_in(&dir)).unwrap_or_default())),
                 "aiArtists" => value(crate::music_ai_artists::download(&proxy)),
                 "save" => save(&text("id"), &text("name"), &text("folder"), &text("kind"), &proxy),
@@ -186,6 +202,7 @@ pub fn serve() {
         });
     }
     crate::account_window::close();
+    crate::music_sync::end();
     crate::share::core::stop();
     crate::section_cut::close();
     crate::section_convert::close();

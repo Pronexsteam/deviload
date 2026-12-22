@@ -35,7 +35,11 @@ pub(crate) fn engine(dir: &Path, say: fn(&str, Value)) -> Result<Engine, String>
     if let Some(engine) = &*open { return Ok(engine.clone()); }
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let engine = open_engine(dir.to_path_buf()).map_err(|e| e.to_string())?;
-    let (saver, runner, teller) = (engine.clone(), engine.clone(), engine.clone());
+    let (saver, runner, teller, follower) = (engine.clone(), engine.clone(), engine.clone(), engine.clone());
+    // Lists followed for new things are looked at every six hours, as in Deviload.
+    std::thread::spawn(move || crate::watch::follow(&follower, |found, _| {
+        if let Some((title, count)) = found.filter(|(_, count)| *count > 0) { say("found", json!({"title": title, "count": count})); }
+    }));
     std::thread::spawn(move || saver.save_cut_recordings());
     std::thread::spawn(move || run_queue(&runner, |_| ()));
     std::thread::spawn(move || {
@@ -65,6 +69,31 @@ fn options(engine: &Engine, asked: &Value) -> Result<Options, String> {
     let options: Options = serde_json::from_value(all).map_err(|_| "Unknown download settings".to_owned())?;
     options.validate()?;
     Ok(options)
+}
+
+/// yt-dlp is renewed only while nothing uses it: Windows does not replace a running program.
+pub fn renew() -> Result<Value, String> {
+    let busy = OPEN.lock().ok().and_then(|open| open.as_ref().map(|engine| engine.data.lock().unwrap().jobs.iter().any(|job| job.status == "running"))).unwrap_or(false);
+    if busy { return Err("Downloads are running".into()); }
+    crate::update_engine().and_then(|done| serde_json::to_value(done).map_err(|e| e.to_string()))
+}
+
+/// Channels, playlists and artists whose new things come by themselves.
+pub fn watched(command: &str, args: &Value, dir: &Path, say: fn(&str, Value)) -> Result<Value, String> {
+    let engine = engine(dir, say)?;
+    let id = args["id"].as_u64().unwrap_or(0);
+    let list = || serde_json::to_value(crate::watch::views(&engine.dir)).map_err(|e| e.to_string());
+    match command {
+        "watchList" => list(),
+        "watchAdd" => {
+            let options = options(&engine, &args["options"])?;
+            crate::watch::begin(&engine, args["url"].as_str().unwrap_or(""), options, args["artist"] == true, args["backfill"] == true)?;
+            list()
+        }
+        "watchDrop" => { crate::watch::forget(&engine.dir, id)?; list() }
+        "watchCheck" => crate::watch::check(&engine, id).map(|(_, count)| json!(count)),
+        _ => Err("Unknown command".into()),
+    }
 }
 
 pub fn call(command: &str, args: &Value, dir: &Path, say: fn(&str, Value)) -> Result<Value, String> {

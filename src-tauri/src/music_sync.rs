@@ -34,6 +34,11 @@ fn link(session: &Session) -> String { format!("devilmusic://sync?host={}&token=
 #[tauri::command]
 pub fn music_sync_start(app: tauri::AppHandle, window: tauri::WebviewWindow, profile: String) -> Result<SyncStatus, String> {
     if window.label() != "main" { return Err("Unavailable window".into()); }
+    begin(profile, move |text| app.emit_to("main", RECEIVED, text).map_err(|e| e.to_string()))
+}
+
+/// The session itself; `received` takes what the iPhone sends back.
+pub(crate) fn begin(profile: String, received: impl Fn(String) -> Result<(), String> + Send + 'static) -> Result<SyncStatus, String> {
     if profile.len() > BODY_LIMIT || serde_json::from_str::<serde_json::Value>(&profile).ok().and_then(|v| v["format"].as_str().map(str::to_owned)).as_deref() != Some("devil-music-profile") {
         return Err("Invalid music profile.".into());
     }
@@ -52,7 +57,7 @@ pub fn music_sync_start(app: tauri::AppHandle, window: tauri::WebviewWindow, pro
         // One request at a time; the session is short and has one client.
         while active(&worker) {
             match listener.accept() {
-                Ok((stream, _)) => { let _ = serve(stream, &worker, &|text: String| app.emit_to("main", RECEIVED, text).map_err(|e| e.to_string())); }
+                Ok((stream, _)) => { let _ = serve(stream, &worker, &received); }
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => thread::sleep(Duration::from_millis(40)),
                 Err(_) => break,
             }
@@ -67,9 +72,10 @@ pub fn music_sync_start(app: tauri::AppHandle, window: tauri::WebviewWindow, pro
 #[tauri::command]
 pub fn music_sync_stop(window: tauri::WebviewWindow) -> Result<(), String> {
     if window.label() != "main" { return Err("Unavailable window".into()); }
-    if let Some(hub) = slot().lock().unwrap().take() { hub.stopped.store(true, Ordering::Relaxed); }
+    end();
     Ok(())
 }
+pub(crate) fn end() { if let Some(hub) = slot().lock().unwrap().take() { hub.stopped.store(true, Ordering::Relaxed); } }
 
 struct Request { method: String, path: String, headers: HashMap<String, String>, body: Vec<u8> }
 

@@ -22,6 +22,15 @@ public:
   /// Closes the player and starts it anew.
   Q_INVOKABLE void restart();
   bool again = false;
+  /// Starting with the computer, quietly, under the name Deviload has always had there.
+  Q_INVOKABLE bool early() const;
+  Q_INVOKABLE void setEarly(bool on) const;
+  /// How large everything is drawn: the listener's choice, 1 for usual. It is read before the window exists.
+  Q_INVOKABLE double size() const;
+  Q_INVOKABLE void setSize(double size) const;
+  /// The road of the pictures: the same proxy the music and the downloads take, empty for none.
+  Q_INVOKABLE static void way(const QString &proxy);
+  QString sizes;                   // the file it is kept in
   Q_INVOKABLE bool install(const QString &setup) const;
   void attach(quintptr window);
   Q_INVOKABLE void show(const QString &title, const QString &artist, const QString &image, bool playing);

@@ -134,6 +134,14 @@ QtObject {
     }
     signal menu(var item, var about, point where)
     signal search()
+    property bool leaving: false  // the program is ending, not only its window
+    signal gone()
+    function quit() { if (leaving) return; ending(); Qt.quit() }
+    /// The computer shuts down, or the system's own menu ends the program: nothing may hold it.
+    function ending() { if (leaving) return; leaving = true; gone() }
+    property bool tray: Store.get("tray") !== false          // the cross hides the window, the music plays on
+    onTrayChanged: Store.set("tray", tray)
+    signal remark(string text)      // something worth knowing while the window is not seen
     signal small()                 // the player becomes a small one in the corner
     signal ear()
     signal card()
@@ -183,7 +191,8 @@ QtObject {
         })
     }
     readonly property string language: uiLanguage
-    function speak(name) { if (name === language) return; Store.set("language", name); System.restart() }
+    function speak(name) { if (name === language) return; Store.set("language", name); again() }
+    function again() { leaving = true; gone(); System.restart() }
     function plural(n, one, few, many) {
         if (language !== "ru") return n + " " + (n === 1 ? one : many)
         const a = n % 100, b = n % 10

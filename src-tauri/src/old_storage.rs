@@ -153,6 +153,15 @@ pub fn take(from: &Path, own: &Path) -> Result<bool, String> {
     std::fs::write(own.join(TAKEN), b"").map_err(|e| e.to_string())?;
     Ok(true)
 }
+/// What stands beside the tasks and has nothing to do with whether they were taken: followed channels and the listening diary.
+/// Each is copied only where the player has none; one that cannot be copied does not hold up the others.
+pub fn take_beside(from: &Path, own: &Path, music: &Path) {
+    let _ = std::fs::create_dir_all(own);
+    for (name, to) in [("watches.json", own), ("scrobbling.json", music)] {
+        let (old, new) = (from.join(name), to.join(name));
+        if old.is_file() && !new.exists() { if let Err(error) = std::fs::copy(&old, &new) { eprintln!("Could not copy {name}: {error}"); } }
+    }
+}
 const TAKEN: &str = "taken-from-deviload";
 pub fn taken(own: &Path) -> bool { own.join(TAKEN).exists() }
 
@@ -181,6 +190,14 @@ mod tests {
         log.extend(put(9, &[("_http://tauri.localhost\0\u{1}deviload-theme", None), ("_http://tauri.localhost\0\u{1}something-else", Some("x"))]));
         std::fs::write(dir.path().join("000003.log"), log).unwrap();
         assert_eq!(chromium(dir.path()), HashMap::from([("deviload-lang".to_owned(), "es".to_owned())]));
+    }
+    #[test]
+    fn followed_channels_come_along_and_never_replace_the_players_own() {
+        let root = tempfile::tempdir().unwrap(); let (old, own) = (root.path().join("old"), root.path().join("own"));
+        std::fs::create_dir_all(&old).unwrap(); std::fs::write(old.join("watches.json"), "old").unwrap();
+        take_beside(&old, &own, root.path()); assert_eq!(std::fs::read_to_string(own.join("watches.json")).unwrap(), "old");
+        std::fs::write(own.join("watches.json"), "mine").unwrap(); take_beside(&old, &own, root.path());
+        assert_eq!(std::fs::read_to_string(own.join("watches.json")).unwrap(), "mine"); assert!(old.join("watches.json").is_file());
     }
     #[test]
     fn taking_over_copies_once_and_leaves_the_old_files() {

@@ -48,6 +48,7 @@ Item {
         anchors.right: parent.right; anchors.rightMargin: 14; anchors.verticalCenter: parent.verticalCenter; spacing: 6
         Pill { visible: root.done && !!root.model.file; implicitHeight: 38; name: root.model.list ? "folder" : "play"; label: root.model.list ? qsTr("Папка") : root.model.audio ? qsTr("Слушать") : qsTr("Смотреть"); onClicked: root.model.list ? System.reveal(root.model.file) : Loads.play(root.model) }
         Press { visible: root.done && !!root.model.file && !root.model.list; anchors.verticalCenter: parent.verticalCenter; name: "folder"; tip: qsTr("Показать в папке"); onClicked: System.reveal(root.model.file) }
+        Pill { visible: root.bad && root.model.sign && !!Loads.siteOf(root.model.url); implicitHeight: 38; main: true; name: "person"; label: qsTr("Войти"); onClicked: Loads.enter(root.model.task, root.model.url) }
         Pill { visible: root.bad; implicitHeight: 38; name: "loop"; label: root.model.status === "interrupted" ? qsTr("Продолжить") : qsTr("Ещё раз"); onClicked: Loads.act(root.model.task, "retry") }
         Press { visible: root.running && !root.model.live || root.model.status === "queued"; anchors.verticalCenter: parent.verticalCenter; name: "pause"; tip: qsTr("Пауза"); onClicked: Loads.act(root.model.task, "pause") }
         Press { visible: root.model.status === "paused"; anchors.verticalCenter: parent.verticalCenter; name: "play"; tip: qsTr("Продолжить"); onClicked: Loads.act(root.model.task, "resume") }

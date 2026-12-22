@@ -12,6 +12,7 @@
 #include <QNetworkInformation>
 #include <QUrl>
 #include <QProcess>
+#include <QSettings>
 #include <QUrl>
 using namespace winrt::Windows::Media;
 
@@ -101,6 +102,12 @@ void System::show(const QString &title, const QString &artist, const QString &im
   } catch (const winrt::hresult_error &error) { qWarning("Media card: %s", winrt::to_string(error.message()).c_str()); }
 }
 void System::silent() { if (media->controls) try { media->controls.IsEnabled(false); } catch (...) {} }
+static QSettings starts() { return QSettings("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Run", QSettings::NativeFormat); }
+bool System::early() const { return starts().contains(base.isEmpty() ? "Deviload" : "Deviload Trial"); }
+void System::setEarly(bool on) const {
+  auto all = starts(); const QString name = base.isEmpty() ? "Deviload" : "Deviload Trial";
+  if (on) all.setValue(name, "\"" + QDir::toNativeSeparators(QCoreApplication::applicationFilePath()) + "\" --minimized"); else all.remove(name);
+}
 bool System::installed() const { return QFile::exists(QCoreApplication::applicationDirPath() + "/uninstall.exe"); }
 /// The switches of Deviload's own updater: only a bar of progress, and the program starts again after it.
 bool System::install(const QString &setup) const {

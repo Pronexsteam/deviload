@@ -10,6 +10,7 @@ ListView {
     Behavior on flow { NumberAnimation { duration: 1400; easing.type: Easing.InOutQuad } }
     property string offer: ""          // a link waiting in the clipboard
     property bool more: false
+    property bool list_: false         // the followed channels are open
     // The clock of the falling light: it gathers speed instead of jumping.
     property real fallen: 0
     property real seen: stage.time
@@ -88,7 +89,7 @@ ListView {
                     x: 198; width: parent.width - x - 20; y: 59 - height / 2; spacing: 6
                     Text { width: parent.width; elide: Text.ElideRight; wrapMode: Text.Wrap; maximumLineCount: 2; textFormat: Text.PlainText; font.pixelSize: 18; font.weight: Font.DemiBold; color: Loads.trouble ? Ui.high : Ui.ink; text: Loads.info ? Loads.info.title || qsTr("Без названия") : Loads.trouble || qsTr("Смотрю, что там…") }
                     Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; font.pixelSize: 14; color: Ui.soft
-                        text: Loads.info ? [Loads.info.channel, Loads.info.isList ? Ui.plural(Loads.info.itemCount ?? 0, qsTr("видео"), qsTr("видео"), qsTr("видео")) : "", Loads.info.chapterCount ? Ui.plural(Loads.info.chapterCount, qsTr("глава"), qsTr("главы"), qsTr("глав")) : ""].filter(one => one).join(" · ") : Loads.trouble ? qsTr("Всё равно можно попробовать скачать") : Sums.site(Loads.links[0] ?? "") }
+                        text: Loads.info ? [Loads.info.channel, Loads.info.isList && !/youtube\.com\/(@|channel\/|c\/|user\/)[^/?#]+\/?$/.test(Loads.links[0] ?? "") ? Ui.plural(Loads.info.itemCount ?? 0, qsTr("видео"), qsTr("видео"), qsTr("видео")) : "", Loads.info.chapterCount ? Ui.plural(Loads.info.chapterCount, qsTr("глава"), qsTr("главы"), qsTr("глав")) : ""].filter(one => one).join(" · ") : Loads.trouble ? qsTr("Всё равно можно попробовать скачать") : Sums.site(Loads.links[0] ?? "") }
                     Row { visible: !!Loads.info?.isList || /[?&]list=/.test(Loads.links[0] ?? ""); spacing: 10
                         Chips { labels: [qsTr("Одно видео"), qsTr("Весь список")]; at: Loads.whole ? 1 : 0; onPicked: index => Loads.whole = index === 1 }
                         Entry { visible: Loads.whole; width: 210; height: 34; hint: qsTr("Все или 1-10,15"); limit: 80; text: Loads.only; onAccepted: Loads.add(); Component.onCompleted: typed.connect(value => Loads.only = value) } }
@@ -108,7 +109,19 @@ ListView {
                     labels: all.map(one => { const size = Loads.sizes[one[0]]; return (one[0] === "best" && size?.height ? size.height + "p" : one[1]) + (size?.bytes ? " · " + Sums.bytes(size.bytes) : "") })
                     at: near < 0 ? 0 : near; onPicked: index => Loads.choose(Loads.sound ? "song" : "film", all[index][0])
                 }
+                Pill { visible: Loads.lasting; implicitHeight: 40; name: "bell"; label: Loads.watching ? qsTr("Смотрю список…") : qsTr("Следить за новым"); onClicked: Loads.watch() }
+                Pill { visible: Loads.watched.length > 0; implicitHeight: 40; name: "bell"; label: qsTr("Слежу: ") + Loads.watched.length; main: root.list_; onClicked: root.list_ = !root.list_ }
                 Pill { implicitHeight: 40; name: "tone"; label: root.more ? qsTr("Меньше") : qsTr("Ещё"); main: root.more; onClicked: root.more = !root.more }
+            }
+            Item {
+                width: parent.width; height: root.list_ && Loads.watched.length ? follows.height : 0; clip: true; visible: height > 0; opacity: root.list_ ? 1 : 0
+                Behavior on height { NumberAnimation { duration: 340; easing.type: Easing.OutCubic } } Behavior on opacity { NumberAnimation { duration: 240 } }
+                Column { id: follows; width: parent.width; spacing: 8
+                    Repeater { model: Loads.watched
+                        SettingRow { required property var modelData; icon: modelData.kind === "artist" ? "person" : "bell"; label: modelData.title; plain: true
+                            note: modelData.error ? qsTr("В прошлый раз не открылось") : qsTr("Проверено ") + Qt.formatDateTime(new Date(modelData.checkedAt * 1000), "d MMMM, HH:mm") + (modelData.queued ? qsTr(" · скачано ") + modelData.queued : "")
+                            Pill { implicitHeight: 34; label: Loads.checking === modelData.id ? qsTr("Проверяю…") : qsTr("Проверить"); onClicked: Loads.check(modelData.id) }
+                            Press { anchors.verticalCenter: parent.verticalCenter; name: "close"; tip: qsTr("Не следить"); onClicked: Loads.unwatch(modelData.id) } } } }
             }
             Item {
                 width: parent.width; height: root.more ? extra.height : 0; clip: true; visible: height > 0; opacity: root.more ? 1 : 0
@@ -126,9 +139,14 @@ ListView {
                     SettingRow { visible: !Loads.sound; icon: "words"; label: qsTr("Субтитры"); note: qsTr("Русские и английские, если они есть"); on: Loads.subtitles; onFlipped: Loads.choose("subtitles", !Loads.subtitles) }
                     SettingRow { icon: "skip"; label: qsTr("Без рекламных вставок"); note: qsTr("Вырезает спонсоров по отметкам зрителей SponsorBlock"); on: Loads.clean; onFlipped: Loads.choose("clean", !Loads.clean) }
                     SettingRow { visible: (Loads.info?.chapterCount ?? 0) > 1; icon: "list"; label: qsTr("Разделить по главам"); note: Ui.plural(Loads.info?.chapterCount ?? 0, qsTr("отдельный файл"), qsTr("отдельных файла"), qsTr("отдельных файлов")); on: Loads.chapters; onFlipped: Loads.chapters = !Loads.chapters }
+                    SettingRow { visible: Loads.whole; icon: "loop"; label: qsTr("Скачать и то, что уже есть"); note: qsTr("Обычно из списка берётся только новое"); on: Loads.again; onFlipped: Loads.again = !Loads.again }
+                    SettingRow { visible: Loads.info?.live === true; icon: "film"; label: qsTr("Сколько записывать"); note: Loads.limit ? Loads.daily ? qsTr("И завтра в это же время") : qsTr("Запись остановится сама") : qsTr("Пока не остановите"); plain: true
+                        Chips { readonly property var all: [0, 30, 60, 180]; labels: [qsTr("Сам остановлю"), qsTr("30 мин"), qsTr("Час"), qsTr("3 часа")]; at: all.indexOf(Loads.limit); onPicked: index => { Loads.limit = all[index]; if (!index) Loads.daily = false } }
+                        Pill { visible: Loads.limit > 0; implicitHeight: 34; anchors.verticalCenter: parent.verticalCenter; label: qsTr("Каждый день"); main: Loads.daily; onClicked: Loads.daily = !Loads.daily } }
                     SettingRow { icon: "clock"; label: qsTr("Когда начать"); note: Loads.later ? Qt.formatDateTime(new Date(Loads.later * 1000), "d MMMM, HH:mm") + qsTr(". Плеер должен быть открыт") : qsTr("Сразу"); plain: true
                         Chips { labels: [qsTr("Сейчас"), qsTr("Через час"), qsTr("Ночью")]; at: !Loads.later ? 0 : new Date(Loads.later * 1000).getHours() === 3 && new Date(Loads.later * 1000).getMinutes() === 0 ? 2 : 1
-                            onPicked: index => { const night = new Date(); night.setHours(3, 0, 0, 0); if (night.getTime() < Date.now()) night.setDate(night.getDate() + 1); Loads.later = index === 0 ? 0 : index === 1 ? Math.floor(Date.now() / 1000) + 3600 : Math.floor(night.getTime() / 1000) } } }
+                            onPicked: index => { const night = new Date(); night.setHours(3, 0, 0, 0); if (night.getTime() < Date.now()) night.setDate(night.getDate() + 1); Loads.later = index === 0 ? 0 : index === 1 ? Math.floor(Date.now() / 1000) + 3600 : Math.floor(night.getTime() / 1000) } }
+                        Entry { width: 76; height: 36; hint: "21:30"; limit: 5; Component.onCompleted: typed.connect(value => { const clock = /^([01]?\d|2[0-3])[:.]([0-5]\d)$/.exec(value); if (!clock) return; const day = new Date(); day.setHours(Number(clock[1]), Number(clock[2]), 0, 0); if (day.getTime() <= Date.now()) day.setDate(day.getDate() + 1); Loads.later = Math.floor(day.getTime() / 1000) }) } }
                     SettingRow { icon: "speed"; label: qsTr("Скорость"); note: Loads.rate ? qsTr("Не быстрее ") + Loads.rate + qsTr(" МБ/с на файл") : qsTr("Без ограничений"); plain: true
                         Chips { readonly property var all: [0, 1, 3, 10]; labels: [qsTr("Вся"), "1", "3", qsTr("10 МБ/с")]; at: all.indexOf(Loads.rate); onPicked: index => Loads.choose("rate", all[index]) } }
                     SettingRow { icon: "list"; label: qsTr("Одновременно"); note: qsTr("Сколько файлов качать сразу"); plain: true

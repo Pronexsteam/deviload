@@ -31,6 +31,7 @@ Popup {
             ["plus", qsTr("В плейлист…"), () => { lists = true; return true }],
             Files.has(item) ? ["folder", qsTr("Показать файл"), () => System.reveal(Files.twin(item).file)] : ["load", qsTr("Скачать MP3"), () => Perks.save(item)],
         ].concat(Files.own(item) ? [] : [["wave", qsTr("Похожие песни"), () => Music.playAlone(item)], ["hide", qsTr("Не предлагать"), () => { hides = true; return true }]], about.list ? [["trash", qsTr("Убрать из плейлиста"), () => Music.takeFrom(about.list, item)]] : [],
+            Files.own(item) ? [] : [["link", qsTr("Скопировать ссылку"), () => { System.copyText("https://music.youtube.com/watch?v=" + item.id); Music.said(qsTr("Ссылка скопирована")) }]],
             item.artists?.length ? [["person", item.artists[0], () => Ui.open("search", { text: item.artists[0], filter: "artists" })]] : [])
     contentItem: ListView {
         id: list

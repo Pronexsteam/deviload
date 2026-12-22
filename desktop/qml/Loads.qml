@@ -31,10 +31,13 @@ Item {
     property string to: ""
     property bool gif: false
     property bool chapters: false
+    property bool again: false         // a list brings also what is here already
+    property int limit: 0              // a broadcast: how many minutes of it, 0 until it is stopped
+    property bool daily: false         // and the same tomorrow
     property real later: 0             // when to start, in seconds since 1970
     readonly property var sizes: info ? Sums.sizes(info.formats, info.duration ?? 0, container) : ({})
     property int turn: 0
-    onLinksChanged: { turn++; info = null; trouble = ""; whole = false; only = from = to = ""; gif = chapters = false; later = 0; looking = links.length === 1; if (looking) soon.restart(); else soon.stop() }
+    onLinksChanged: { turn++; info = null; trouble = ""; whole = false; only = from = to = ""; gif = chapters = again = daily = false; later = limit = 0; looking = links.length === 1; if (looking) soon.restart(); else soon.stop() }
     Timer { id: soon; interval: 220; onTriggered: root.look() }
     function look() {
         const mine = ++turn, url = links[0]
@@ -62,10 +65,10 @@ Item {
     function add() {
         if (!links.length) return
         if (piece?.error) return Music.said(piece.error)
-        const options = { folder: place, quality: quality, container: container, subtitles: subtitles && !sound, sponsorblock: clean, rateMbps: rate, archive: false, playlist: whole && links.length === 1, playlistItems: whole ? only.replace(/\s/g, "") : "", splitChapters: chapters, nameRule: "title", folderRule: whole ? "playlist" : "manual" }
+        const options = { folder: place, quality: quality, container: container, subtitles: subtitles && !sound, sponsorblock: clean, rateMbps: rate, archive: whole && !again, playlist: whole && links.length === 1, playlistItems: whole ? only.replace(/\s/g, "") : "", splitChapters: chapters, nameRule: "title", folderRule: whole ? "playlist" : "manual" }
         if (piece) { options.clipStart = piece.start; options.clipEnd = piece.end; options.clipFormat = gif ? "gif" : "source"; options.quality = gif ? "480" : options.quality }
         const count = links.length, at = later
-        Core.call("loadsAdd", { text: links.join("\n"), options: options, parallel: together, at: at || null }, (added, error) => {
+        Core.call("loadsAdd", { text: links.join("\n"), options: options, parallel: together, at: at || null, limit: limit ? limit * 60 : null, daily: daily && limit > 0 }, (added, error) => {
             if (added === null) return Music.said(/Playlist items/.test(error) ? qsTr("Номера пишутся так: 1-10,15") : /folder/i.test(error) ? qsTr("Не получилось открыть папку") : qsTr("Не получилось добавить: ") + error)
             Music.said(!added ? qsTr("Это уже в очереди") : at ? qsTr("Начну в ") + Qt.formatTime(new Date(at * 1000), "HH:mm") : count > 1 ? qsTr("Добавлено: ") + added : qsTr("Скачиваю"))
             if (added) text = ""
@@ -113,15 +116,67 @@ Item {
         const before = new Map(jobs.map(one => [one.id, one.status]))
         jobs = Array.from(list); sync()
         const fresh = jobs.filter(one => one.status === "done" && before.has(one.id) && before.get(one.id) !== "done")
+        const failed = jobs.filter(one => one.status === "error" && before.has(one.id) && before.get(one.id) !== "error")
+        if (fresh.length === 1) Ui.remark(qsTr("Скачано: ") + flat(fresh[0]).title); else if (failed.length) Ui.remark(qsTr("Не скачалось: ") + flat(failed[0]).title)
         if (fresh.length === 1) Music.said(qsTr("Скачано: ") + flat(fresh[0]).title); else if (fresh.length) Music.said(qsTr("Скачано: ") + Ui.plural(fresh.length, qsTr("файл"), qsTr("файла"), qsTr("файлов")))
     }
     function idOf(url) { return Sums.videoId(url) }
     property bool opened: false
-    function open() { if (opened) return; opened = true; Core.call("loadsOpen", {}, data => { if (!data) return opened = false; usual = data.options.folder; jobs = Array.from(data.jobs); sync() }) }
-    Connections { target: Core; function onEvent(name, data) { if (name === "downloads") root.take(data) } }
-    // Something was planned for later: the queue has to be awake for it.
-    Component.onCompleted: if (Store.get("loadsUsed")) Qt.callLater(open)
-    onWaitingChanged: Store.set("loadsUsed", waiting > 0)
+    function open() { if (opened) return; opened = true; Core.call("loadsOpen", {}, data => { if (!data) return opened = false; usual = data.options.folder; first(data); jobs = Array.from(data.jobs); sync(); Core.call("watchList", {}, list => { if (list) watched = Array.from(list) }) }) }
+    Connections { target: Core; function onEvent(name, data) { if (name === "downloads") root.take(data); else if (name === "found") { const text = data.title + qsTr(": новых ") + data.count + qsTr(". Скачиваю"); Music.said(text); Ui.remark(text) } } }
+    // Something may be planned for later, or a channel followed: the queue wakes by itself, after the window has settled.
+    Timer { interval: 5000; running: !Files.moving && !root.opened; onTriggered: root.open() }
+    /// The choices made in Deviload stand until the listener makes some here.
+    function first(data) {
+        if (Store.get("loadsFilm") !== null || Store.get("loadsBox") !== null || Store.get("loadsSound") !== null) return
+        const old = data.options, sound = ["mp3", "opus", "flac", "wav"].includes(old.quality)
+        if (sound) song = old.quality; else if (["best", "1080", "720", "480"].includes(old.quality)) film = old.quality
+        root.sound = sound; if (["mp4", "mkv", "webm"].includes(old.container)) container = old.container
+        subtitles = old.subtitles === true; clean = old.sponsorblock === true; rate = old.rateMbps ?? 0; together = Math.max(1, Math.min(8, data.parallel ?? 2))
+    }
+
+    // ---- Channels, playlists and artists whose new things come by themselves
+    property var watched: []           // { id, url, title, quality, checkedAt, queued, error, kind }
+    property bool watching: false
+    /// A list, a channel's page or an artist's: something that can have new things.
+    readonly property bool lasting: links.length === 1 && (info?.isList === true || /youtube\.com\/(@|channel\/|c\/|user\/)|[?&]list=/.test(links[0]))
+    function watch() {
+        if (watching || !links.length) return
+        watching = true
+        const artist = sound && /youtube\.com\/(@|channel\/|c\/|user\/)/.test(links[0])
+        Core.call("watchAdd", { url: links[0], artist: artist, options: { folder: place, quality: quality, container: container, subtitles: subtitles && !sound, sponsorblock: clean, rateMbps: rate, archive: true, playlist: false, nameRule: "title", folderRule: "playlist" } }, (list, error) => {
+            watching = false
+            if (!list) return Music.said(/already/.test(error) ? qsTr("За этим вы уже следите") : /no list|no releases/.test(error) ? qsTr("По этой ссылке нет списка, за которым можно следить") : qsTr("Не получилось: ") + error)
+            watched = Array.from(list); text = ""; Music.said(qsTr("Слежу. Новое скачается само"))
+        })
+    }
+    function unwatch(id) { Core.call("watchDrop", { id: id }, list => { if (list) watched = Array.from(list) }) }
+    property int checking: 0
+    function check(id) { if (checking) return; checking = id ?? -1; Core.call("watchCheck", { id: id }, (count, error) => { checking = 0; Core.call("watchList", {}, list => { if (list) watched = Array.from(list) }); Music.said(error ? qsTr("Не получилось проверить. Попробуйте позже") : count ? qsTr("Новых: ") + count + qsTr(". Скачиваю") : qsTr("Ничего нового")) }) }
+
+    // ---- yt-dlp ages quickly: sites change, and it is renewed once a day while nothing is coming down
+    property bool renewing: false
+    property string engine: ""         // its version, once it is known
+    property bool fresh: Store.get("loadsFresh") !== false
+    onFreshChanged: Store.set("loadsFresh", fresh)
+    function renew(loud) {
+        if (renewing) return
+        renewing = true
+        Core.call("engineUpdate", {}, (done, error) => {
+            renewing = false
+            if (done) { engine = done.after; Store.set("loadsRenewed", Date.now()) }
+            if (loud) Music.said(done ? done.before === done.after ? qsTr("Загрузчик и так свежий") : qsTr("Загрузчик обновлён: ") + done.after : /running/.test(error) ? qsTr("Сначала дождитесь загрузок") : qsTr("Не получилось обновить. Попробуйте позже"))
+        })
+    }
+    Timer { interval: 90000; repeat: true; running: root.fresh && startArgs.indexOf("--data") < 0; onTriggered: { interval = 3600000; if (!root.running && Date.now() - (Store.get("loadsRenewed") ?? 0) > 86400000) root.renew(false) } }
+
+    // ---- Signing in where a site asks for it
+    function siteOf(url) { const host = Sums.site(url); return /(^|\.)(youtube\.com|youtu\.be)$/.test(host) ? "youtube" : /(^|\.)instagram\.com$/.test(host) ? "instagram" : /(^|\.)tiktok\.com$/.test(host) ? "tiktok" : /(^|\.)(x|twitter)\.com$/.test(host) ? "x" : "" }
+    function enter(id, url) {
+        const site = siteOf(url)
+        const go = data => { if (data?.[site]) Core.call("loadsDo", { id: id, action: "use-account" }, () => act(id, "retry")) }
+        Core.call("accountStatus", {}, data => { if (data?.[site] === "own") return go(data); Core.call("accountOpen", { service: site }, (after, error) => { if (after) go(after); else Music.said(qsTr("Не удалось открыть окно входа. Попробуйте ещё раз")) }) })
+    }
     function act(id, action) { Core.call("loadsDo", { id: id, action: action }, (data, error) => { if (error) Music.said(qsTr("Сейчас это не получится")) }) }
     function move(id, to) { Core.call("loadsMove", { id: id, to: to }) }
     function drop(id, file) { Core.call("loadsDrop", { id: id, file: file }, (data, error) => { if (error) Music.said(qsTr("Не получилось убрать")); else if (file) Music.said(qsTr("Файл в корзине Windows")) }) }

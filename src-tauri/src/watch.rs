@@ -311,6 +311,42 @@ pub fn sync(engine: &Engine, id: u64) -> Result<bool, String> {
 #[serde(rename_all = "camelCase")]
 struct Found { title: String, count: usize, artist: bool }
 
+/// Checks the lists that are due, one at a time, until the engine stops. `found` hears the list's name, how many are new, and whether it is an artist.
+pub(crate) fn follow(engine: &Engine, found: impl Fn(Option<(String, usize)>, bool)) {
+    let resting = |seconds: u64| { for _ in 0..seconds { if engine.shutdown.load(std::sync::atomic::Ordering::Relaxed) { return; } thread::sleep(Duration::from_secs(1)); } };
+    resting(60);
+    while !engine.shutdown.load(std::sync::atomic::Ordering::Relaxed) {
+        let due: Vec<(u64, bool)> = {
+            let _guard = WATCH_LOCK.lock().unwrap();
+            load(&engine.dir).iter().filter(|w| now_seconds().saturating_sub(w.checked_at) >= CHECK_EVERY).map(|w| (w.id, w.kind == "artist")).collect()
+        };
+        for (id, artist) in due {
+            if engine.shutdown.load(std::sync::atomic::Ordering::Relaxed) { return; }
+            found(check(engine, id).ok(), artist);
+        }
+        resting(300);
+    }
+}
+
+pub(crate) fn begin(engine: &Engine, url: &str, options: Options, artist: bool, backfill: bool) -> Result<WatchView, String> {
+    let options = crate::resolve_auth(options, url, &engine.dir);
+    let (watch, now) = add(&engine.dir, url, options, artist, backfill)?;
+    if !now.is_empty() {
+        let mut d = engine.data.lock().unwrap();
+        let old = d.clone();
+        queue_urls(&mut d, now, &watch.options, None, true);
+        if let Err(e) = save(&engine.dir, &d) { *d = old; return Err(e); }
+    }
+    Ok(WatchView::from(&watch))
+}
+pub(crate) fn forget(dir: &Path, id: u64) -> Result<(), String> {
+    let _guard = WATCH_LOCK.lock().unwrap();
+    let mut watches = load(dir);
+    watches.retain(|w| w.id != id);
+    store(dir, &watches)
+}
+pub(crate) fn views(dir: &Path) -> Vec<WatchView> { let _guard = WATCH_LOCK.lock().unwrap(); load(dir).iter().map(WatchView::from).collect() }
+
 fn announce(app: &tauri::AppHandle, found: Option<(String, usize)>, artist: bool) {
     let _ = app.emit("watches-changed", ());
     if let Some((title, count)) = found.filter(|(_, count)| *count > 0) {
@@ -321,44 +357,23 @@ fn announce(app: &tauri::AppHandle, found: Option<(String, usize)>, artist: bool
 // Checks the lists that are due, one at a time, while the app runs.
 pub fn start(app: tauri::AppHandle) {
     thread::spawn(move || {
-        thread::sleep(Duration::from_secs(60));
-        loop {
-            let engine = app.state::<Engine>().inner().clone();
-            if engine.shutdown.load(std::sync::atomic::Ordering::Relaxed) { break; }
-            let due: Vec<(u64, bool)> = {
-                let _guard = WATCH_LOCK.lock().unwrap();
-                load(&engine.dir).iter().filter(|w| now_seconds().saturating_sub(w.checked_at) >= CHECK_EVERY).map(|w| (w.id, w.kind == "artist")).collect()
-            };
-            for (id, artist) in due {
-                if engine.shutdown.load(std::sync::atomic::Ordering::Relaxed) { return; }
-                let found = check(&engine, id).ok();
-                announce(&app, found, artist);
-            }
-            thread::sleep(Duration::from_secs(300));
-        }
+        let engine = app.state::<Engine>().inner().clone();
+        follow(&engine, |found, artist| announce(&app, found, artist));
     });
 }
 
 #[tauri::command]
 pub fn watch_list(engine: tauri::State<Engine>) -> Vec<WatchView> {
-    let _guard = WATCH_LOCK.lock().unwrap();
-    load(&engine.dir).iter().map(WatchView::from).collect()
+    views(&engine.dir)
 }
 
 #[tauri::command]
 pub async fn watch_add(url: String, options: Options, artist: Option<bool>, backfill: Option<bool>, engine: tauri::State<'_, Engine>, app: tauri::AppHandle) -> Result<WatchView, String> {
-    let options = crate::resolve_auth(options, &url, &engine.dir);
-    let dir = engine.dir.clone();
-    let (artist, backfill) = (artist.unwrap_or(false), backfill.unwrap_or(false));
-    let (watch, now) = tauri::async_runtime::spawn_blocking(move || add(&dir, &url, options, artist, backfill)).await.map_err(|e| e.to_string())??;
-    if !now.is_empty() {
-        let mut d = engine.data.lock().unwrap();
-        let old = d.clone();
-        queue_urls(&mut d, now, &watch.options, None, true);
-        if let Err(e) = save(&engine.dir, &d) { *d = old; return Err(e); }
-    }
+    let engine = engine.inner().clone();
+    let artist = artist.unwrap_or(false);
+    let view = tauri::async_runtime::spawn_blocking(move || begin(&engine, &url, options, artist, backfill.unwrap_or(false))).await.map_err(|e| e.to_string())??;
     announce(&app, None, artist);
-    Ok(WatchView::from(&watch))
+    Ok(view)
 }
 
 /// Fetches what is missing from a watched playlist; false when that is already in the queue.
@@ -370,12 +385,7 @@ pub async fn watch_sync(id: u64, engine: tauri::State<'_, Engine>) -> Result<boo
 
 #[tauri::command]
 pub fn watch_remove(id: u64, engine: tauri::State<Engine>, app: tauri::AppHandle) -> Result<(), String> {
-    {
-        let _guard = WATCH_LOCK.lock().unwrap();
-        let mut watches = load(&engine.dir);
-        watches.retain(|w| w.id != id);
-        store(&engine.dir, &watches)?;
-    }
+    forget(&engine.dir, id)?;
     announce(&app, None, false);
     Ok(())
 }

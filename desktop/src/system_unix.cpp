@@ -7,6 +7,7 @@
 #include <QFileInfo>
 #include <QNetworkInformation>
 #include <QProcess>
+#include <QStandardPaths>
 #include <QUrl>
 #ifdef Q_OS_LINUX
 #include <QDBusConnection>
@@ -41,6 +42,31 @@ static QString whole() {
   return dir.cdUp() && dir.cdUp() && dir.dirName().endsWith(".app") ? dir.absolutePath() : QString();
 #else
   return qEnvironmentVariable("APPIMAGE");
+#endif
+}
+// A small file the desktop reads at the sign-in; the names are the ones the earlier Deviload used.
+static QString starter(bool trial) {
+  const QString name = trial ? "Deviload Trial" : "Deviload";
+#ifdef Q_OS_MACOS
+  return QDir::homePath() + "/Library/LaunchAgents/" + name + ".plist";
+#else
+  return QStandardPaths::writableLocation(QStandardPaths::ConfigLocation) + "/autostart/" + name + ".desktop";
+#endif
+}
+bool System::early() const { return QFile::exists(starter(!base.isEmpty())); }
+void System::setEarly(bool on) const {
+  const QString path = starter(!base.isEmpty());
+  if (!on) { QFile::remove(path); return; }
+  QDir().mkpath(QFileInfo(path).absolutePath());
+  QFile file(path);
+  if (!file.open(QIODevice::WriteOnly)) return qWarning("Could not write %s", qPrintable(path));
+#ifdef Q_OS_MACOS
+  file.write(QString("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
+    "<plist version=\"1.0\"><dict><key>Label</key><string>Deviload</string><key>ProgramArguments</key><array><string>%1</string><string>--minimized</string></array><key>RunAtLoad</key><true/></dict></plist>\n")
+    .arg(QCoreApplication::applicationFilePath().toHtmlEscaped()).toUtf8());
+#else
+  const QString program = whole().isEmpty() ? QCoreApplication::applicationFilePath() : whole();
+  file.write(QString("[Desktop Entry]\nType=Application\nName=Deviload\nExec=\"%1\" --minimized\nX-GNOME-Autostart-enabled=true\n").arg(program).toUtf8());
 #endif
 }
 bool System::installed() const {

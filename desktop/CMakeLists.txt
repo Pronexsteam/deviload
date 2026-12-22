@@ -7,7 +7,7 @@ file(GLOB SHADERS RELATIVE ${CMAKE_SOURCE_DIR} CONFIGURE_DEPENDS shaders/*.frag)
 file(GLOB QML_PARTS RELATIVE ${CMAKE_SOURCE_DIR} CONFIGURE_DEPENDS qml/*.qml js/*.mjs)
 set_source_files_properties(qml/Music.qml qml/Ui.qml qml/Verse.qml qml/Perks.qml qml/Dj.qml qml/Cast.qml qml/Tone.qml qml/Phone.qml qml/Room.qml qml/Diary.qml qml/Files.qml qml/Follow.qml qml/Loads.qml qml/Vault.qml qml/Cut.qml qml/Morph.qml qml/Kino.qml qml/Bring.qml qml/Fresh.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 # The pictures of the themes: made by the scripts in scenes/.
-set(ART art/corona.jpg art/hole.png art/record.jpg art/sun.png art/stars.jpg art/wall.jpg art/city.jpg art/water.jpg art/jelly.jpg art/aurora.jpg art/range.jpg art/leaves.jpg art/oil.jpg art/drops.png art/forest.jpg art/wreath.png art/lamps.jpg art/star-blades.png art/star-petals.png art/star-ring.png art/towers.png art/tunnel.jpg art/hall.jpg)
+set(ART art/corona.jpg art/hole.png art/record.jpg art/sun.png art/stars.jpg art/wall.jpg art/city.jpg art/water.jpg art/jelly.jpg art/aurora.jpg art/range.jpg art/leaves.jpg art/oil.jpg art/drops.png art/forest.jpg art/wreath.png art/lamps.jpg art/star-blades.png art/star-petals.png art/star-ring.png art/towers.png art/tunnel.jpg art/hall.jpg art/tray.png)
 foreach(part ${QML_PARTS} ${ICONS} ${ART})
   get_filename_component(name ${part} NAME)
   string(REGEX MATCH "^icons/" icon ${part})

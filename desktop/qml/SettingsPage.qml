@@ -49,6 +49,16 @@ Flickable {
         SettingRow { icon: "load"; label: qsTr("Формат песен"); note: Perks.kind === "m4a" ? qsTr("Звук остаётся таким, каким пришёл, без повторного сжатия") : qsTr("Открывается везде, но звук сжимается ещё раз"); plain: true
             Chips { readonly property var all: ["m4a", "mp3"]; labels: ["M4A", "MP3"]; at: all.indexOf(Perks.kind); onPicked: index => Perks.kind = all[index] } }
         SettingRow { icon: "load"; label: qsTr("Скачанные песни"); note: System.folder(); plain: true; Pick { visible: !!Perks.saved; label: qsTr("Показать последнюю"); onClicked: System.reveal(Perks.saved) } }
+        Text { text: qsTr("Программа"); color: Ui.ink; font.pixelSize: 24; font.weight: Font.Light; topPadding: 18; bottomPadding: 6 }
+        SettingRow { icon: "mini"; label: qsTr("Прятаться к часам"); note: qsTr("Крестик убирает окно, музыка и загрузки идут дальше. Закрыть совсем: Ctrl+Q"); on: Ui.tray; onFlipped: Ui.tray = !Ui.tray }
+        SettingRow { id: early; property bool now: System.early(); icon: "bolt"; label: qsTr("Запускаться вместе с компьютером"); note: qsTr("Тихо, без окна. Планы и новое с каналов скачаются сами"); on: now; onFlipped: { System.setEarly(!now); now = System.early() } }
+        SettingRow { icon: "grow"; label: qsTr("Размер интерфейса"); note: qsTr("Программа перезапустится, музыка останется на том же месте"); plain: true
+            Chips { readonly property var all: [0.9, 1, 1.1, 1.25]; labels: ["90 %", "100 %", "110 %", "125 %"]; at: all.findIndex(one => Math.abs(one - System.size()) < 0.01); onPicked: index => { if (index === at) return; System.setSize(all[index]); Ui.again() } } }
+        SettingRow { id: way; property string now: ""; icon: "globe"; label: qsTr("Прокси"); note: now ? qsTr("Музыка и загрузки идут через него") : qsTr("Например socks5://127.0.0.1:1080. Пусто: напрямую"); plain: true
+            Component.onCompleted: Core.call("proxy", {}, data => { way.now = proxy.text = data ?? "" })
+            Entry { id: proxy; width: 250; hint: qsTr("Адрес прокси"); limit: 200; onAccepted: set.clicked() }
+            Pick { id: set; anchors.verticalCenter: parent.verticalCenter; label: qsTr("Сохранить"); onClicked: Core.call("proxy", { proxy: proxy.text.trim() }, (data, error) => { if (error) return Music.said(qsTr("Такой адрес прокси не подходит")); way.now = proxy.text = data; System.way(data); Music.said(data ? qsTr("Прокси включён") : qsTr("Прокси выключен")) }) } }
+        SettingRow { icon: "load"; label: qsTr("Загрузчик"); note: Loads.engine ? "yt-dlp " + Loads.engine : qsTr("yt-dlp обновляется сам раз в день: сайты часто меняются"); plain: true; Pick { label: Loads.renewing ? qsTr("Обновляю…") : qsTr("Обновить сейчас"); onClicked: Loads.renew(true) } }
         SettingRow { icon: "bolt"; label: qsTr("Обновления"); note: Fresh.line; plain: true; Pick { visible: !Fresh.bringing && !Fresh.asking; label: Fresh.file ? qsTr("Перезапустить") : Fresh.version ? (Fresh.can ? qsTr("Обновить") : qsTr("Открыть страницу")) : qsTr("Проверить"); onClicked: Fresh.go() } }
         SettingRow { icon: "theme"; label: qsTr("Тема"); note: Ui.theme.name + ": " + Ui.theme.note; plain: true; Pick { label: qsTr("Выбрать"); onClicked: Ui.open("themes") } }
     }

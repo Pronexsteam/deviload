@@ -14,6 +14,8 @@
 #include <QKeyEvent>
 #include <QKeySequence>
 #include <QNetworkInformation>
+#include <QNetworkProxy>
+#include <QHostAddress>
 #include <QElapsedTimer>
 #include <QMouseEvent>
 #include <QRegularExpression>
@@ -99,4 +101,30 @@ QString System::read(const QString &address) const {
   QFile file(QUrl(address).toLocalFile());
   return file.size() < 64 * 1024 * 1024 && file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString();
 }
+// "<choice> <what fits the screen>"
+double System::size() const { QFile file(sizes); return file.open(QIODevice::ReadOnly) ? qBound(0.8, file.readAll().split(' ').value(0).toDouble(), 1.5) : 1; }
+void System::setSize(double size) const {
+  QFile file(sizes); QByteArray fits = "1";
+  if (file.open(QIODevice::ReadOnly)) { fits = file.readAll().split(' ').value(1, "1"); file.close(); }
+  if (file.open(QIODevice::WriteOnly)) file.write(QByteArray::number(size, 'f', 2) + ' ' + fits);
+}
 void System::restart() { again = true; QCoreApplication::quit(); }
+
+namespace {
+/// Everything goes by the proxy except this computer itself: the helper gives the music at 127.0.0.1.
+class Way : public QNetworkProxyFactory {
+  QNetworkProxy proxy;
+public:
+  explicit Way(const QNetworkProxy &one) : proxy(one) {}
+  QList<QNetworkProxy> queryProxy(const QNetworkProxyQuery &query) override {
+    const QString host = query.peerHostName();
+    return {host == "localhost" || QHostAddress(host).isLoopback() ? QNetworkProxy(QNetworkProxy::NoProxy) : proxy};
+  }
+};
+}
+void System::way(const QString &proxy) {
+  const QUrl url(proxy);
+  if (proxy.isEmpty() || url.host().isEmpty()) return QNetworkProxyFactory::setApplicationProxyFactory(nullptr);
+  const bool socks = url.scheme().startsWith("socks");
+  QNetworkProxyFactory::setApplicationProxyFactory(new Way(QNetworkProxy(socks ? QNetworkProxy::Socks5Proxy : QNetworkProxy::HttpProxy, url.host(), quint16(url.port(socks ? 1080 : 8080)), url.userName(QUrl::FullyDecoded), url.password(QUrl::FullyDecoded))));
+}

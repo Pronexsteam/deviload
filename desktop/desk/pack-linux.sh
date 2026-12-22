@@ -22,7 +22,8 @@ Priority: optional
 Architecture: amd64
 Maintainer: Pronexsteam
 Installed-Size: $(du -sk "$deb/opt" | cut -f1)
-Depends: libc6 (>= 2.34), libgl1, libegl1, libfontconfig1, libdbus-1-3, libxcb-cursor0, libpulse0
+Depends: libc6 (>= 2.35), libgl1, libegl1, libfontconfig1, libdbus-1-3, libxcb-cursor0, libpulse0
+Recommends: libwebkit2gtk-4.1-0
 Description: Music, cinema, downloads and editing in one place
 C
 dpkg-deb --root-owner-group --build "$deb" "$out/Deviload-$version-amd64.deb"

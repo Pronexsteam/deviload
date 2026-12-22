@@ -394,6 +394,8 @@ impl Engine {
                     Err(e) => {
                         j.consume(&e);
                         let cookies = session_file(&self.dir);
+                        #[cfg(feature = "music-core")]
+                        account_window::for_download(&SITES[0], &self.dir);
                         recover_download(j, rate_limits, &cookies, now_seconds(), download_recovery::clock());
                     }
                 }
@@ -775,6 +777,12 @@ fn resolve_auth(mut options: Options, url: &str, dir: &Path) -> Options {
         options.cookies = account_cookies(url, dir).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
         options.cookies_browser.clear();
     }
+    // The player has no choice of account in its downloads: a site the listener has signed in to simply gets its sign-in.
+    // YouTube gets it only when it asks (heal.rs), so ordinary downloads stay nameless.
+    #[cfg(feature = "music-core")]
+    if options.cookies.is_empty() && options.cookies_browser.is_empty() && url::Url::parse(url).ok().and_then(|url| url.host_str().map(str::to_ascii_lowercase)).is_some_and(|host| !SITES[0].matches(&host)) {
+        options.cookies = account_cookies(url, dir).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+    }
     options
 }
 
@@ -787,6 +795,9 @@ fn apply_auth(cmd: &mut Command, options: Options, url: &str, dir: &Path) {
 fn account_cookies(url: &str, dir: &Path) -> Option<PathBuf> {
     let host = url::Url::parse(url).ok()?.host_str()?.to_ascii_lowercase();
     let site = SITES.iter().find(|site| site.matches(&host))?;
+    #[cfg(feature = "music-core")]
+    return account_window::for_download(site, dir);
+    #[cfg(not(feature = "music-core"))]
     Some(site_cookie_file(dir, site)).filter(|file| file.is_file())
 }
 
@@ -1132,13 +1143,15 @@ fn stored_proxy(dir: &Path) -> String {
 }
 
 #[tauri::command]
-fn set_proxy(proxy: String, engine: tauri::State<Engine>) -> Result<String, String> {
-    let proxy = model::parse_proxy(&proxy)?;
+fn set_proxy(proxy: String, engine: tauri::State<Engine>) -> Result<String, String> { keep_proxy(&proxy, &engine.dir) }
+
+fn keep_proxy(proxy: &str, dir: &Path) -> Result<String, String> {
+    let proxy = model::parse_proxy(proxy)?;
     {
         let _guard = STORE_LOCK.lock().unwrap();
-        let mut store = read_store(&engine.dir);
+        let mut store = read_store(dir);
         store.insert("network".into(), serde_json::json!({"proxy": proxy}));
-        write_store(&engine.dir, &store)?;
+        write_store(dir, &store)?;
     }
     *PROXY.lock().unwrap() = proxy.clone();
     Ok(proxy)
@@ -2951,7 +2964,7 @@ fn search_page(data: &serde_json::Value, offset: usize) -> SearchPage {
 #[serde(rename_all = "camelCase")]
 struct InspectInfo {
     title: String, channel: String, duration: Option<f64>, thumbnail: String,
-    item_count: Option<u64>, chapter_count: usize, is_list: bool,
+    item_count: Option<u64>, chapter_count: usize, is_list: bool, live: bool,
     formats: Vec<download_details::FormatChoice>,
     subtitle_languages: Vec<download_details::SubtitleLanguage>,
     selected_format_ids: Vec<String>, source_size: Option<download_details::SourceSize>,
@@ -2993,7 +3006,7 @@ fn inspect_now(urls: &[String], auth: Options, dir: &Path) -> Result<InspectInfo
         duration: info["duration"].as_f64(), thumbnail,
         item_count: info["playlist_count"].as_u64().or_else(|| info["n_entries"].as_u64()),
         chapter_count: info["chapters"].as_array().map_or(0, Vec::len),
-        is_list: info["_type"].as_str() == Some("playlist"), formats,
+        is_list: info["_type"].as_str() == Some("playlist"), live: info["is_live"] == true, formats,
         subtitle_languages: download_details::subtitles(&info), selected_format_ids, source_size,
     })
 }
@@ -3690,7 +3703,15 @@ mod engine_tests {
         assert_eq!(args, ["--cookies", instagram.to_str().unwrap()]);
         let manual = Options { cookies_browser: "firefox".into(), ..Options::default() };
         assert_eq!(resolve_auth(manual, url, dir.path()).cookies_browser, "firefox");
+        // The old window asks which account to use; the player gives a site the sign-in the listener made for it, YouTube excepted.
+        #[cfg(not(feature = "music-core"))]
         assert!(resolve_auth(Options::default(), url, dir.path()).cookies.is_empty());
+        #[cfg(feature = "music-core")]
+        {
+            assert_eq!(Path::new(&resolve_auth(Options::default(), url, dir.path()).cookies), instagram);
+            fs::write(session_file(dir.path()), "# Netscape HTTP Cookie File").unwrap();
+            assert!(resolve_auth(Options::default(), "https://www.youtube.com/watch?v=test", dir.path()).cookies.is_empty());
+        }
     }
 
     #[test]

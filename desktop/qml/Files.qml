@@ -60,13 +60,19 @@ Item {
             theirs = Array.from(data ?? []).map(one => { const song = known.get(one.id); return song ? Object.assign(Music.plain(song), { file: one.file }) : Object.assign(row(one), { image: "https://i.ytimg.com/vi/" + one.id + "/hqdefault.jpg" }) })
         })
     }
-    Component.onCompleted: Qt.callLater(() => { if (moving) move(); else { look(); shared() } })
+    Component.onCompleted: Qt.callLater(() => {
+        if (moving) return move()
+        look(); shared()
+        // A player with music of its own still takes the tasks and the followed channels, once.
+        if (!Store.get("moved") && System.installed) Core.call("deviloadTake", {}, (done, error) => { if (!error) Store.set("moved", Date.now()) })
+    })
 
     // ---- The first start in Deviload's place: everything it knew comes along, once, and only into an empty player.
     readonly property bool moving: !Store.get("moved") && (System.installed || startArgs.indexOf("--move") >= 0) && !Music.liked.length && !Music.lists.length && !Music.history.length
     function move() {
-        const end = () => { Store.set("moved", Date.now()); look(); shared() }
-        Core.call("deviloadTake", {}, () => Core.call("deviloadState", {}, state => {
+        let failed = false
+        const end = () => { if (!failed) Store.set("moved", Date.now()); look(); shared() }
+        Core.call("deviloadTake", {}, (done, error) => { failed = !!error; if (failed) console.warn("Deviload's tasks were not taken:", error); Core.call("deviloadState", {}, state => {
             const found = Moving.moved(state)
             // Its window's own memory is the newest; the weekly copy serves when that cannot be read.
             if (!found.profile) return Core.call("deviloadLibrary", {}, data => { const got = data?.profile ? adopt(data.profile) : null; if (got?.songs) Music.said(qsTr("Ваша музыка на месте: ") + Ui.plural(got.songs, qsTr("песня"), qsTr("песни"), qsTr("песен"))); end() })
@@ -80,7 +86,7 @@ Item {
             if (found.language && !Store.get("language") && found.language !== Ui.language) { end(); return Ui.speak(found.language) }
             if (got.songs) Music.said(qsTr("Ваша музыка на месте: ") + Ui.plural(got.songs, qsTr("песня"), qsTr("песни"), qsTr("песен")))
             end()
-        }))
+        }) })
     }
 
     // ---- The library as one file. It is Deviload's own format, so either program and the phones can read it.
@@ -88,7 +94,7 @@ Item {
     function profile() {
         const seen = new Set()
         return { format: "devil-music-profile", version: 3,
-            saved: { favorites: Music.liked.map(clean), recent: Music.history.filter(item => !seen.has(item.id) && seen.add(item.id)).slice(0, 80).map(clean), playlists: Music.lists.map(list => ({ id: list.id, name: list.title, items: list.songs.map(clean) })), collections: [], showRegional: false, publicDiscovery: true, volume: Music.volume, interestMixes: [], sourceBindings: [] },
+            saved: { favorites: Music.liked.map(clean), recent: Music.history.filter(item => !seen.has(item.id) && seen.add(item.id)).slice(0, 80).map(clean), playlists: Music.lists.map(list => ({ id: list.id, name: list.title, items: list.songs.map(clean) })), collections: Follow.artists.map(one => ({ id: one.id, kind: "artist", title: one.title, subtitle: "", image: /^https:/.test(one.image ?? "") ? one.image : "" })).slice(0, 200), showRegional: false, publicDiscovery: true, volume: Music.volume, interestMixes: [], sourceBindings: [] },
             taste: { version: 1, entries: {}, hiddenSongs: Array.from(Music.hidden).slice(0, 2000), blockedArtists: Array.from(Music.blocked).slice(0, 1000), mode: "balanced" } }
     }
     /// What a profile would add to what is here.
@@ -110,6 +116,8 @@ Item {
             for (const list of fresh.lists) { const songs = list.songs.map(Music.plain); if (list.mine) lists = lists.map(one => one.id === list.mine.id ? Object.assign({}, one, { songs: one.songs.concat(songs) }) : one); else lists.push({ id: list.id, title: list.title, songs: songs }) }
             Music.lists = lists; Store.set("lists", lists)
         }
+        const artists = Array.from(found?.saved?.collections ?? []).filter(one => one?.kind === "artist" && one.id && one.title && !Follow.follows(one.id))
+        if (artists.length) { Follow.artists = Follow.artists.concat(artists.map(one => ({ id: one.id, kind: "artist", title: one.title, image: one.image ?? "", subtitle: qsTr("Исполнитель") }))); Store.set("follows", Follow.artists) }
         Music.shun(found?.taste?.hiddenSongs, found?.taste?.blockedArtists)
         return fresh
     }

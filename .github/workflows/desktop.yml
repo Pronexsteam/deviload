@@ -1,12 +1,15 @@
 name: Desktop (Qt)
 
 # Deviload on Qt for Windows, macOS and Linux: the window from desktop/, the helper from src-tauri. Every push builds the
-# three systems, starts each one, photographs its sections and keeps the packages as files of the run. Nothing is published.
+# three systems, starts each one, photographs its sections and keeps the packages as files of the run. Nothing is published
+# here: release.yml calls this workflow and publishes what it built.
 on:
   push:
     branches: ["desktop/**"]
     paths: ["desktop/**", "src-tauri/**", "scripts/fetch-tools*", ".github/workflows/desktop.yml"]
   workflow_dispatch:
+  # The release takes its packages from here.
+  workflow_call:
 
 permissions:
   contents: read
@@ -55,6 +58,9 @@ jobs:
           cache: true
       - uses: ilammy/msvc-dev-cmd@v1
         if: matrix.name == 'windows'
+      # Git's own "link" stands before the linker in this shell.
+      - if: matrix.name == 'windows'
+        run: rm -f /usr/bin/link.exe
       - name: yt-dlp, FFmpeg and Deno
         env:
           GH_TOKEN: ${{ github.token }}
@@ -102,6 +108,7 @@ jobs:
           (cd desktop/installer && npx --yes @tauri-apps/cli@2 bundle --bundles nsis)
           cp desktop/installer/src-tauri/target/release/bundle/nsis/*-setup.exe out/
           cp desktop/installer/src-tauri/target/release/deviload.exe out/Deviload/deviload.exe
+          cp LICENSE out/Deviload/LICENSE.txt
       - name: Start it and photograph the sections
         run: |
           mkdir -p shots; here="$(pwd)"; [ "${{ matrix.name }}" = windows ] && here="$(pwd -W)"
@@ -117,6 +124,25 @@ jobs:
           cat try/core.log 2>/dev/null | tail -20 || true
           test -s shots/home.png
           if grep -E "TypeError|ReferenceError|failed to load" shots/log.txt; then exit 1; fi
+      # The runner has every library there is; somebody's computer has only what the package asks for.
+      - name: Both Linux packages on a clean system
+        if: matrix.name == 'linux'
+        run: |
+          cat > out/clean.sh <<'CLEAN'
+          set -eu; export DEBIAN_FRONTEND=noninteractive; apt-get update -qq
+          apt-get install -y -qq --no-install-recommends /out/*.deb xvfb xauth dbus-x11 libgl1-mesa-dri > /dev/null 2>&1
+          (cd /tmp && /out/*.AppImage --appimage-extract > /dev/null)
+          missing="$(ldd /opt/deviload/bin/deviload /opt/deviload/lib/deviload/core/music-core /tmp/squashfs-root/usr/bin/deviload /tmp/squashfs-root/usr/lib/deviload/core/music-core | grep 'not found' || true)"
+          if [ -n "$missing" ]; then echo "$missing"; exit 1; fi
+          export LIBGL_ALWAYS_SOFTWARE=1 QT_QPA_PLATFORM=xcb QT_FORCE_STDERR_LOGGING=1
+          for one in /usr/bin/deviload /tmp/squashfs-root/AppRun; do
+            timeout 60 dbus-run-session xvfb-run -a -s "-screen 0 1440x900x24" "$one" --mute --data /tmp/try --do "wait:5;page:library;wait:1;quit" 2>&1 | tail -20 | tee /tmp/log
+            if grep -E "TypeError|ReferenceError|failed to load|could not connect|cannot open shared" /tmp/log; then exit 1; fi
+            echo "$one started on $(. /etc/os-release; echo "$PRETTY_NAME")"
+          done
+          CLEAN
+          for system in ubuntu:24.04 debian:12; do docker run --rm -v "$PWD/out:/out" "$system" bash -o pipefail /out/clean.sh; done
+          rm out/clean.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:

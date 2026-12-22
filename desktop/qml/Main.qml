@@ -4,11 +4,12 @@ import "export.mjs" as Papers
 import QtQuick.Window
 import QtQuick.Effects
 import QtQuick.Controls.Basic
+import Qt.labs.platform as Native
 
 Window {
     id: home
-    width: 1424; height: 891; minimumWidth: 1120; minimumHeight: 720
-    visible: true; color: "#050305"; title: Music.song && Music.wanted ? Music.song.title + " · " + Music.byline(Music.song) : "Deviload"
+    width: Math.min(1424, Screen.desktopAvailableWidth); height: Math.min(891, Screen.desktopAvailableHeight - 32); minimumWidth: 1120; minimumHeight: 720
+    visible: !(tray.on && startArgs.indexOf("--minimized") >= 0); color: "#050305"; title: Music.song && Music.wanted ? Music.song.title + " · " + Music.byline(Music.song) : "Deviload"
     // The system's own window buttons, over our picture.
     // On Linux the desktop draws the frame in its own way: there the window is an ordinary one.
     flags: Ui.os === "linux" ? Qt.Window : Qt.Window | Qt.CustomizeWindowHint | Qt.WindowMinMaxButtonsHint | Qt.WindowCloseButtonHint | Qt.ExpandedClientAreaHint | Qt.NoTitleBarBackgroundHint
@@ -47,7 +48,7 @@ Window {
     readonly property bool leaning: Math.abs(want.x - lean.x) + Math.abs(want.y - lean.y) > 0.0004 || Math.abs(pull.x) + Math.abs(pull.y) > 0.002
     readonly property bool lively: awake && Ui.eager > 0 || awake && pouring || awake && !clip && Ui.view !== "film" && (leaning && (scenic || Ui.view || !musical || Ui.page.name === "map") || scenic && (Music.playing || front.scene.flying || whirling) || Ui.view === "words" && (Music.playing || whirling) || Ui.view === "story" || Ui.view === "game" || Ui.view === "dive" || !musical && !Ui.view && Loads.running > 0)
     // The cover's light listens to the whole song, not only to its bass. Whoever else hears the bands moves them itself.
-    readonly property bool pouring: (canvas || Ui.theme.id === "magnet" || Ui.theme.own && Ui.ownHalo === "magnet") && Music.playing && (mini.visible || awake && !clip && Ui.view !== "film")
+    readonly property bool pouring: (canvas || Ui.theme.id === "magnet" || !!Ui.theme.own && Ui.ownHalo === "magnet") && Music.playing && (mini.visible || awake && !clip && Ui.view !== "film")
     property vector3d bands: Qt.vector3d(0, 0, 0)
     Binding { target: Ui; property: "whole"; value: home.visibility === Window.FullScreen }
     Binding { target: Beat; property: "wide"; value: home.pouring || Ui.hears > 0 }
@@ -264,11 +265,12 @@ Window {
             HoverHandler { id: leaving; cursorShape: Qt.PointingHandCursor }
             TapHandler { id: left_; onTapped: Ui.view = "" }
         }
-        Loader { id: aside; readonly property bool on: !!Ui.side && !home.clip && !home.taken && Ui.view !== "dive" && Ui.view !== "film"; property string which: Ui.side || which; active: on || x < home.width; x: home.width - (on ? 369 : -20); Behavior on x { enabled: home.settled; NumberAnimation { duration: 400; easing.type: Easing.OutCubic } } y: 99; width: 340; height: home.height - 212; sourceComponent: ({ queue: rows, sound: tones, room: rooms, phone: remote })[which] ?? rows
+        Loader { id: aside; readonly property bool on: !!Ui.side && !home.clip && !home.taken && Ui.view !== "dive" && Ui.view !== "film"; property string which: Ui.side || which; active: on || x < home.width; x: home.width - (on ? 369 : -20); Behavior on x { enabled: home.settled; NumberAnimation { duration: 400; easing.type: Easing.OutCubic } } y: 99; width: 340; height: home.height - 212; sourceComponent: ({ queue: rows, sound: tones, room: rooms, phone: remote, sync: pairing })[which] ?? rows
             Component { id: rows; QueuePanel { behind: blurred } }
             Component { id: tones; SoundPanel { behind: blurred; stage: home } }
             Component { id: rooms; RoomPanel { behind: blurred } }
-            Component { id: remote; PhonePanel { behind: blurred } } }
+            Component { id: remote; PhonePanel { behind: blurred } }
+            Component { id: pairing; SyncPanel { behind: blurred } } }
         Dock { readonly property bool on: !home.clip && !home.taken && Ui.view !== "story" && Ui.view !== "game" && Ui.view !== "dive" && Ui.view !== "film"; visible: y < parent.height; x: 29; width: parent.width - 58; y: parent.height - (on ? 99 : -24); Behavior on y { enabled: home.settled; NumberAnimation { duration: 420; easing.type: Easing.OutCubic } } height: 86; behind: blurred; stage: home }
         Glass {
             id: tips
@@ -380,7 +382,7 @@ Window {
         function onPick(what) { papers.active = true; papers.item[what].open() }
         function onKeep(name, text) { papers.active = true; papers.item.text = text; const paper = papers.item.paper, kind = name.split(".").pop(); paper.defaultSuffix = kind; paper.nameFilters = [kind.toUpperCase() + " (*." + kind + ")"]; paper.selectedFile = paper.currentFolder + "/" + encodeURIComponent(name.replace(/[<>:"\/\\|?*]/g, " ")); paper.open() }
     }
-    Mini { id: mini; stage: home; onBack: { hide(); home.show(); home.raise(); home.requestActivate() } }
+    Mini { id: mini; stage: home; onBack: home.appear() }
     Rectangle {
         id: toast
         anchors.horizontalCenter: parent.horizontalCenter; y: parent.height - (shown ? 154 : 134) - (home.cutting && !Cut.full ? Cut.desk - 76 : 0); width: (undo.visible ? undo.x + undo.width + 6 : note.implicitWidth + 40); height: 42; radius: 21; color: Ui.sheet; border.color: Ui.line
@@ -508,8 +510,37 @@ Window {
     TapHandler { acceptedButtons: Qt.BackButton; onTapped: home.goBack() }
     function goBack() { if (Ui.section !== "cinema" || Ui.view) Ui.back(); else if (watching) seats.item.leave(); else Kino.back() }
     // The small player is a window too: closing it closes the player.
-    Connections { target: mini; function onClosing() { Music.leave() } }
-    onClosing: { Cut.leave(); if (Room.mode) Room.leave(); Music.leave(); Cast.stop(true) }
+    Connections { target: mini; function onClosing(close) { if (tray.on && !Ui.leaving) { close.accepted = false; mini.hide() } else Ui.quit() } }
+    onClosing: close => {
+        if (!tray.on || Ui.leaving) return Ui.quit()
+        close.accepted = false; hide()
+        if (!Store.get("trayTold")) { Store.set("trayTold", true); tray.showMessage("Deviload", qsTr("Я здесь, рядом с часами. Музыка и загрузки идут дальше. Поменять это можно в настройках")) }
+    }
+    Connections { target: Ui; function onGone() { Cut.leave(); if (Room.mode) Room.leave(); Music.leave(); Cast.stop(true) }
+        function onRemark(text) { if (tray.on && (!home.visible || home.visibility === Window.Minimized) && !mini.visible) tray.showMessage("Deviload", text) } }
+    function ending() { Ui.ending() }
+    // On a Mac the hidden window comes back when its icon in the Dock is pressed.
+    Connections { target: Qt.application; enabled: Qt.platform.os === "osx"; function onStateChanged() { if (Qt.application.state === Qt.ApplicationActive && !home.visible && !mini.visible && !Ui.leaving) home.appear() } }
+    /// From the tray, from the small player, or when the program is started once more.
+    function appear() { mini.hide(); if (visibility === Window.Minimized) showNormal(); else show(); raise(); requestActivate() }
+    Native.SystemTrayIcon {
+        id: tray
+        readonly property bool on: Ui.tray && available && (startArgs.indexOf("--do") < 0 || startArgs.indexOf("--tray") >= 0)
+        visible: on; icon.source: "qrc:/qt/qml/DevilMusic/tray.png"; tooltip: Music.song && Music.wanted ? home.title : "Deviload"
+        onActivated: reason => { if (reason !== Native.SystemTrayIcon.Context) home.appear() }
+        onMessageClicked: home.appear()
+        menu: Native.Menu {
+            Native.MenuItem { text: qsTr("Открыть Deviload"); onTriggered: home.appear() }
+            Native.MenuSeparator {}
+            Native.MenuItem { text: Music.wanted ? qsTr("Пауза") : qsTr("Слушать"); enabled: !!Music.song; onTriggered: Music.toggle() }
+            Native.MenuItem { text: qsTr("Следующая песня"); enabled: !!Music.song; onTriggered: Music.next() }
+            Native.MenuItem { text: qsTr("Предыдущая песня"); enabled: !!Music.song; onTriggered: Music.back() }
+            Native.MenuItem { text: qsTr("Мини-плеер"); onTriggered: Ui.small() }
+            Native.MenuSeparator {}
+            Native.MenuItem { text: qsTr("Закрыть совсем"); onTriggered: Ui.quit() }
+        }
+    }
+    Shortcut { context: Qt.ApplicationShortcut; sequence: "Ctrl+Q"; onActivated: Ui.quit() }
 
     // ---- For checks: "--do" and steps such as find:text, play:0, view:words, page:liked, seek:60
     readonly property bool helpers: Perks.skipping || Dj.on || Tone.active || Diary.on || Room.busy || Phone.on   // wakes the parts that only listen
@@ -678,7 +709,12 @@ Window {
             else if (name === "floatsnap") home.floater.contentItem.grabToImage(picture => picture.saveToFile(value))
             else if (name === "world") deep.item.pick = value
             else if (name === "off") { const all = front.contentItem.children[0].children; if (value === "rays") front.scene.children[front.scene.children.length - 2].visible = false; else if (value === "glass") controls.visible = false; else all[Number(value)].opacity = 0 }
-            else if (name === "quit") Qt.quit()
+            else if (name === "quit") Ui.quit()
+            else if (name === "shut") home.close()
+            else if (name === "sysquit") Qt.quit()
+            else if (name === "watching") { if (value === "say") console.warn("WATCHING", JSON.stringify(Loads.watched), Loads.lasting, Loads.checking); else if (value === "check") Loads.check(); else if (value === "drop") Loads.watched.forEach(one => Loads.unwatch(one.id)); else Loads.watch() }
+            else if (name === "appear") home.appear()
+            else if (name === "traysay") console.warn("TRAY", tray.on, tray.visible, tray.available, home.visible, mini.visible, home.width, home.height, Screen.desktopAvailableWidth, Screen.desktopAvailableHeight, Screen.devicePixelRatio)
             else if (name === "adopt") { Files.ask(); console.warn("ADOPT", JSON.stringify(Files.there ? Files.adopt(Files.there.profile).songs : null)) }
             else if (name === "gamesay") console.warn("GAME", JSON.stringify({ state: quiz.item?.state_, round: quiz.item?.round, score: quiz.item?.score, row: quiz.item?.row, left: quiz.item?.rest, names: quiz.item?.now?.names.length }))
             else if (name === "guess") quiz.item.answer(value === "right" ? quiz.item.now.right : (quiz.item.now.right + 1) % 4)

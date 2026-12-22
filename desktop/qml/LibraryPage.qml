@@ -11,7 +11,9 @@ Flickable {
         id: body
         y: 104; width: root.width - 24; spacing: 24
         Text { text: qsTr("Библиотека"); color: Ui.ink; font.pixelSize: 40; font.weight: Font.Light }
+        Row { spacing: 10
         Pill { name: "link"; label: Bring.running ? qsTr("Переношу ") + Bring.done + qsTr(" из ") + Bring.total : qsTr("Перенос музыки"); onClicked: Ui.open("bring") }
+            Pill { name: "phone"; label: qsTr("Синхронизация с iPhone"); onClicked: Ui.aside("sync") } }
         Item {
             visible: !!Files.waiting && (Files.waiting.songs > 0 || Files.waiting.lists.length > 0) && !root.later
             width: Math.min(parent.width, 860); height: 92

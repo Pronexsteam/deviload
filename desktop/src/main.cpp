@@ -10,6 +10,7 @@
 #include <QElapsedTimer>
 #include <QGuiApplication>
 #include <QIcon>
+#include <QJsonDocument>
 #include <QLocalServer>
 #include <QLocalSocket>
 #include <QNetworkAccessManager>
@@ -19,9 +20,11 @@
 #include <QQmlContext>
 #include <QQmlNetworkAccessManagerFactory>
 #include <QQuickWindow>
+#include <QScreen>
 #include <QStandardPaths>
 #include <QStyleHints>
 #include <atomic>
+#include <cmath>
 
 // Covers are kept on disk, so a page seen before opens with its pictures at once.
 class Covers : public QQmlNetworkAccessManagerFactory {
@@ -38,7 +41,52 @@ public:
   }
 };
 
+/// Everything is made for a window of 1120 by 720. A screen that is smaller, or strongly enlarged by the system, gets the whole
+/// picture a little smaller. Qt takes the size once, before the first window, so the last known one is used and, if the screen
+/// has changed since, the program starts once more.
+struct Size {
+  QString file;
+  double choice = 1, fits = 1, now = 1;
+  bool ours = true;
+  explicit Size(const QString &path) : file(path) {
+    // A size given from outside is somebody's wish; one given by us to our own next start is not.
+    if (qEnvironmentVariableIsSet("DEVILOAD_SIZED")) qunsetenv("QT_SCALE_FACTOR");
+    ours = !qEnvironmentVariableIsSet("QT_SCALE_FACTOR");
+    QFile kept(file);
+    if (kept.open(QIODevice::ReadOnly)) { const auto all = kept.readAll().split(' '); choice = qBound(0.8, all.value(0).toDouble(), 1.5); fits = qBound(0.5, all.value(1, "1").toDouble(), 2.0); }
+    now = qMin(choice, fits);
+    if (ours && qAbs(now - 1) > 0.005) { qputenv("QT_SCALE_FACTOR", QByteArray::number(now, 'f', 2)); qputenv("DEVILOAD_SIZED", "1"); }
+  }
+  bool wrong() {
+    const QScreen *screen = QGuiApplication::primaryScreen();
+    if (!ours || !screen || qEnvironmentVariableIsSet("DEVILOAD_FITTED")) return false;
+    const QSizeF room = QSizeF(screen->availableSize()) * now;
+    const double fit = qBound(0.5, std::floor(qMin(room.width() / 1136, room.height() / 752) * 100) / 100, 2.0);
+    if (qAbs(fit - fits) < 0.015) return false;
+    QFile kept(file);
+    if (kept.open(QIODevice::WriteOnly)) kept.write(QByteArray::number(choice, 'f', 2) + ' ' + QByteArray::number(fit, 'f', 2));
+    if (qAbs(qMin(choice, fit) - now) < 0.015) return false;
+    qputenv("DEVILOAD_FITTED", "1");
+    return true;
+  }
+};
+
+/// The window hides into the tray when it is closed. When the whole program is asked to end, by the menu of a Mac or because the
+/// computer shuts down, the window is told first, so it does not refuse.
+struct Ending : QObject {
+  QObject *window;
+  explicit Ending(QObject *one) : window(one) {}
+  bool eventFilter(QObject *, QEvent *event) override {
+    if (event->type() == QEvent::Quit) QMetaObject::invokeMethod(window, "ending");
+    return false;
+  }
+};
+
 int main(int argc, char **argv) {
+  QStringList early; for (int n = 1; n < argc; n++) early << QString::fromLocal8Bit(argv[n]);
+  const qsizetype place = early.indexOf("--data");
+  const QString root = place >= 0 && place + 1 < early.size() ? QDir(early[place + 1]).absolutePath() : QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/DevilMusic";
+  Size size(root + "/size");
   QGuiApplication app(argc, argv);
   app.setApplicationName("DevilMusic");
   app.setApplicationVersion(APP_VERSION);
@@ -49,6 +97,10 @@ int main(int argc, char **argv) {
   const bool separate = own > 0 && own + 1 < words.size();
   const QString data = separate ? QDir(words[own + 1]).absolutePath() : QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/DevilMusic";
   QDir().mkpath(data);
+  // The window may close into the tray, so the program ends only when it is told to.
+  app.setQuitOnLastWindowClosed(false);
+  if (size.wrong()) { QProcess::startDetached(QCoreApplication::applicationFilePath(), words.mid(1)); return 0; }
+  qunsetenv("DEVILOAD_FITTED");
 
   // Two players would write one library: a second start brings the first forward.
   const QString name = "DevilMusic-" + QString::number(qHash(data), 16);
@@ -59,6 +111,9 @@ int main(int argc, char **argv) {
   QLocalServer::removeServer(name);
   door.listen(name);
 
+  // The proxy lives with the downloads, where the helper keeps it.
+  QFile network(data + "/downloads/library.json");
+  if (network.open(QIODevice::ReadOnly)) System::way(QJsonDocument::fromJson(network.readAll())["network"]["proxy"].toString());
   Covers covers(data + "/covers");
   QQmlApplicationEngine engine;
   engine.setNetworkAccessManagerFactory(&covers);
@@ -78,6 +133,7 @@ int main(int argc, char **argv) {
   context->setContextProperty("Words", new Lyrics(&engine));
   auto *system = new System(&engine);
   if (separate) system->base = data + "/saved";
+  system->sizes = root + "/size";
   context->setContextProperty("System", system);
   context->setContextProperty("appDir", QUrl::fromLocalFile(belongings()).toString());
   context->setContextProperty("startArgs", words);
@@ -87,10 +143,10 @@ int main(int argc, char **argv) {
   system->attach(window->winId());
   QObject::connect(&door, &QLocalServer::newConnection, window, [&] {
     delete door.nextPendingConnection();
-    if (window->windowStates() & Qt::WindowMinimized) window->showNormal();
-    window->raise();
-    window->requestActivate();
+    QMetaObject::invokeMethod(window, "appear");
   });
+  Ending ending(window);
+  app.installEventFilter(&ending);
   QObject::connect(&app, &QCoreApplication::aboutToQuit, store, &Store::save);
 
   // Frames really shown, in the title for the measurements.
@@ -105,7 +161,9 @@ int main(int argc, char **argv) {
   if (system->again) {
     // A new start with the same words, after this one has let go of the name.
     door.close();
-    QProcess::startDetached(QCoreApplication::applicationFilePath(), words.mid(1));
+    QStringList next = words.mid(1);
+    next.removeAll("--minimized");
+    QProcess::startDetached(QCoreApplication::applicationFilePath(), next);
   }
   return end;
 }

@@ -9,6 +9,8 @@ Item {
     Row {
         anchors.right: parent.right; anchors.rightMargin: 12; y: 12
         Press { name: "wave"; on: Music.endless; tip: Music.endless ? qsTr("Дальше сами пойдут похожие песни") : qsTr("Остановиться в конце очереди"); onClicked: Music.endless = !Music.endless }
+        Press { visible: Music.queue.length > 1; name: "plus"; tip: qsTr("Сохранить как плейлист"); onClicked: { Music.newList(qsTr("Очередь ") + new Date().toLocaleDateString(Qt.locale(), "d MMMM"), Array.from(Music.queue).map(Music.plain)); Music.said(qsTr("Очередь сохранена в плейлисты")) } }
+        Press { visible: Music.queue.length > Music.index + 1; name: "trash"; tip: qsTr("Убрать всё, что дальше"); onClicked: { const all = Music.queue; Music.queue = all.slice(0, Music.index + 1); Music.undo(qsTr("Очередь очищена"), () => Music.queue = all) } }
         Press { name: "close"; tip: qsTr("Закрыть"); onClicked: Ui.side = "" }
     }
     Text { anchors.centerIn: parent; visible: !Music.queue.length; text: qsTr("Очередь пуста"); color: Ui.soft; font.pixelSize: 14 }
