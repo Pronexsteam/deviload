@@ -16,7 +16,7 @@ Page {
     function day(when) {
         const then = new Date(when), now = new Date(); then.setHours(0, 0, 0, 0); now.setHours(0, 0, 0, 0)
         const days = Math.round((now - then) / 86400000)
-        return days <= 0 ? qsTr("Сегодня") : days === 1 ? qsTr("Вчера") : days < 7 ? qsTr("На этой неделе") : Qt.locale("ru_RU").standaloneMonthName(then.getMonth())
+        return days <= 0 ? qsTr("Сегодня") : days === 1 ? qsTr("Вчера") : days < 7 ? qsTr("На этой неделе") : Qt.locale().standaloneMonthName(then.getMonth())
     }
     function build() {
         const at = contentY, out = []

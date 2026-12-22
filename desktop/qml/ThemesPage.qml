@@ -33,7 +33,7 @@ Flickable {
                         Sky { anchors.fill: parent; small: true; theme: card.modelData; stage: root.stage; time: card.time; beat: hover.hovered ? 0.35 + 0.35 * Math.sin(card.time * 5) : 0.15 }
                         Item {
                             width: parent.height * 0.42; height: width; anchors.centerIn: parent
-                            Cover { anchors.fill: parent; radius: card.modelData.plain ? card.modelData.plain / 2 : width / 2; ball: card.modelData.plain ? 0 : 1; lit: card.modelData.plain ? 1 : 0; disc: !!card.modelData.disc; spin: card.time * 0.63; accent: card.modelData.accent; picture: Music.picture((Music.song ?? root.sample)?.image, 240) }
+                            Cover { anchors.fill: parent; radius: card.modelData.plain ? card.modelData.plain / 2 : width / 2; ball: card.modelData.plain ? 0 : 1; lit: card.modelData.plain ? 1 : 0; disc: !!card.modelData.disc; spin: card.time * 0.63; accent: card.modelData.ring ?? card.modelData.accent; picture: Music.picture((Music.song ?? root.sample)?.image, 240) }
                             Halo { z: card.modelData.plain ? -1 : 0; anchors.centerIn: parent; width: parent.width * 2.3; height: width; small: true; square: true; theme: card.modelData; stage: root.stage; time: card.time; beat: hover.hovered ? 0.35 + 0.35 * Math.sin(card.time * 5) : 0.15 }
                         }
                     }

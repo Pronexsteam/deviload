@@ -31,7 +31,7 @@ Item {
     function at(from, length) { return Story.ease(t, from, length) }
     function leap(from, length) { return Story.pop(t, from, length) }
     function big(n) { return String(n).replace(/\B(?=(\d{3})+$)/g, " ") }
-    function span() { const l = Qt.locale("ru_RU"), a = new Date(slide.from), b = new Date(slide.to), same = a.getMonth() === b.getMonth(); return a.toLocaleDateString(l, same ? "d" : "d MMMM") + " – " + b.toLocaleDateString(l, "d MMMM") }
+    function span() { const l = Qt.locale(), a = new Date(slide.from), b = new Date(slide.to), same = a.getMonth() === b.getMonth(); return a.toLocaleDateString(l, same ? "d" : "d MMMM") + " – " + b.toLocaleDateString(l, "d MMMM") }
 
     ShaderEffect {
         anchors.fill: parent

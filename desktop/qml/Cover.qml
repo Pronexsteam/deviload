@@ -14,7 +14,7 @@ Item {
     property bool mirror: false
     property bool shallow: false   // the reflection is short
     property point lean: Qt.point(0, 0)
-    property color accent: Ui.red
+    property color accent: Ui.theme.ring ?? Ui.red
     property var film: null         // a moving picture over the still one, and how much of it is seen
     property real alive: 0
     property bool disc: false       // a record's label: flat, with a hole, turned by "spin"
