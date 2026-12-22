@@ -115,13 +115,13 @@ enum PythonEngine {
 
     private static func raw(_ name: String, _ argument: [String: Any]) throws -> Data {
         let json = String(data: try JSONSerialization.data(withJSONObject: argument), encoding: .utf8) ?? "{}"
-        guard let answer = dm_python_call(name, json) else { throw Failure(message: "yt-dlp stopped unexpectedly") }
+        guard let answer = dm_python_call(name, json) else { throw Failure(message: String(localized: "yt-dlp stopped unexpectedly")) }
         defer { free(answer) }
         let data = Data(String(cString: answer).utf8)
         let envelope = try JSONDecoder().decode(Envelope.self, from: data)
         if envelope.ok { return data }
         if envelope.cancelled == true { throw Cancelled() }
-        throw Failure(message: envelope.error ?? "yt-dlp failed")
+        throw Failure(message: envelope.error.map(ErrorText.site) ?? String(localized: "yt-dlp could not read this link."))
     }
 }
 

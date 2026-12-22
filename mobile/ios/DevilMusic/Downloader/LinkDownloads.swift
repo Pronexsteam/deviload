@@ -357,7 +357,8 @@ final class LinkDownloads: ObservableObject {
                 $0.step = nil
                 $0.speed = 0
                 $0.eta = nil
-                if current == .paused || current == .cancelled { return }
+                // Paused or cancelled meanwhile, or already waiting again ("Try Again" right after "Cancel").
+                guard current == .running else { return }
                 if error is PythonEngine.Cancelled || (error as? CoreError) == .Cancelled {
                     $0.state = .cancelled
                 } else {
@@ -390,7 +391,7 @@ final class LinkDownloads: ObservableObject {
                                             maxHeight: UInt32(start.quality.rawValue), folder: work.path)
         update(start.id) { $0.height = Int(files.height) }
         if start.mode == .audio, let audio = files.audioPath { return URL(fileURLWithPath: audio) }
-        guard let video = files.videoPath else { throw PythonEngine.Failure(message: "Could not download this video") }
+        guard let video = files.videoPath else { throw PythonEngine.Failure(message: String(localized: "Could not download this video")) }
         if files.muxed { return URL(fileURLWithPath: video) }
         guard let audio = files.audioPath else { return URL(fileURLWithPath: video) }
         update(start.id) { $0.step = String(localized: "Joining picture and sound") }
@@ -588,7 +589,8 @@ final class LinkDownloads: ObservableObject {
         collectShared()
         checkClipboard()
         var resumed = false
-        for index in jobs.indices where jobs[index].state == .paused && jobs[index].resumeOnReturn && jobs[index].id != runningID {
+        // One that is still stopping waits in the queue until it has stopped.
+        for index in jobs.indices where jobs[index].state == .paused && jobs[index].resumeOnReturn {
             jobs[index].state = .queued
             jobs[index].resumeOnReturn = false
             resumed = true

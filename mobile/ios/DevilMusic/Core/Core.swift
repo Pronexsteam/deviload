@@ -71,7 +71,7 @@ enum Core {
 
     static func stopWaiting() { cancelStream() }
 
-    /// Gets the next song ready ahead (crossfade, DJ mix), at the core's background pace.
+    /// Gets the next song ready ahead, at the core's background pace.
     static func preload(_ id: String) async throws { try await preloadStream(id: id) }
 
     /// The song's music video id (paired by YouTube Music, else found once by a video search), nil when none.
@@ -115,11 +115,11 @@ enum Core {
         return artworkCandidates(url: url, size: size).compactMap(URL.init(string:))
     }
 
-    /// Words for an error, from the core's own message when it has one.
+    /// Words for an error in the listener's language, from the core's own message when it has one.
     static func message(for error: Error) -> String {
         if let core = error as? CoreError {
             switch core {
-            case .Limited(let message), .Failed(let message): return message
+            case .Limited(let message), .Failed(let message): return ErrorText.localized(message)
             case .NotStarted: return String(localized: "Devil Music is still starting")
             case .Cancelled: return String(localized: "Cancelled")
             }

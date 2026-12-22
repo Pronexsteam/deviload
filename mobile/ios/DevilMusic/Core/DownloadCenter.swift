@@ -103,7 +103,7 @@ final class DownloadCenter: ObservableObject {
 
     fileprivate func finished(id: String, error: String?) {
         active[id] = nil
-        if let error, error != "Cancelled" { message = error }
+        if let error, error != "Cancelled" { message = ErrorText.localized(error) }
         Task {
             await reload()
             keepOutOfBackup()
