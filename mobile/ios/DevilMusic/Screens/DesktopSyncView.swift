@@ -2,7 +2,7 @@ import AVFoundation
 import SwiftUI
 
 /// Syncing with Devil Music on the computer over the home Wi-Fi: scan the QR code the computer shows (Settings,
-/// Music profile, "Sync with phone"), or open it with the iPhone's own Camera app. The computer's library joins
+/// Library, "Sync with iPhone"), or open it with the iPhone's own Camera app. The computer's library joins
 /// this one and this one's liked songs and playlists are added there; nothing is replaced on either side.
 struct DesktopSyncView: View {
     /// A code opened from outside the app (the Camera app): synced at once, without scanning.
@@ -28,7 +28,7 @@ struct DesktopSyncView: View {
                         .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(.white.opacity(0.4), lineWidth: 1))
                         .aspectRatio(1, contentMode: .fit)
                         .padding(.horizontal, 24)
-                    Text("On the computer, open Devil Music, Settings, Music profile, choose Sync with phone and then iPhone. Then point the camera at the code. Both must be on the same Wi-Fi.")
+                    Text("On the computer, open Deviload, Library, and press Sync with iPhone. Then point the camera at the code. Both must be on the same Wi-Fi.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)

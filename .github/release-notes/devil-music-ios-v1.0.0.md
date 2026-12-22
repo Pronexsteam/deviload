@@ -34,7 +34,7 @@ A free Apple ID allows 3 apps installed this way on one iPhone.
 
 You need Deviload 2.20 or newer on the computer. Both devices must be on the same Wi-Fi.
 
-1. On the computer open Devil Music, Settings, Music profile. Choose Sync with phone, then iPhone.
+1. On the computer open Library in Deviload and press Sync with iPhone.
 2. On the iPhone open Settings in Devil Music, tap Sync with Computer and scan the code.
 
 The code works once and for ten minutes.
