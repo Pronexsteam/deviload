@@ -96,9 +96,9 @@ jobs:
           case "${{ matrix.name }}" in
             macos) bash desktop/desk/pack-mac.sh build/Deviload.app "$helper" bin LICENSES src-tauri/icons/icon.icns out ;;
             linux)
-              for tool in linuxdeploy/linuxdeploy linuxdeploy/linuxdeploy-plugin-qt; do curl -fsSL --retry 4 -o "$RUNNER_TEMP/$(basename $tool)-x86_64.AppImage" "https://github.com/$tool/releases/download/continuous/$(basename $tool)-x86_64.AppImage"; done
+              for tool in linuxdeploy linuxdeploy-plugin-qt linuxdeploy-plugin-appimage; do curl -fsSL --retry 4 -o "$RUNNER_TEMP/$tool-x86_64.AppImage" "https://github.com/linuxdeploy/$tool/releases/download/continuous/$tool-x86_64.AppImage"; done
               chmod +x "$RUNNER_TEMP"/*.AppImage
-              PATH="$RUNNER_TEMP:$PATH" LINUXDEPLOY="$RUNNER_TEMP/linuxdeploy-x86_64.AppImage" bash desktop/desk/pack-linux.sh build/deviload "$helper" bin LICENSES src-tauri/icons/128x128@2x.png "$version" out ;;
+              PATH="$RUNNER_TEMP:$PATH" LINUXDEPLOY="$RUNNER_TEMP/linuxdeploy-x86_64.AppImage" APPIMAGE_PLUGIN="$RUNNER_TEMP/linuxdeploy-plugin-appimage-x86_64.AppImage" bash desktop/desk/pack-linux.sh build/deviload "$helper" bin LICENSES src-tauri/icons/128x128@2x.png "$version" out ;;
             windows) bash desktop/desk/pack-win.sh build/DevilMusic.exe "$helper.exe" bin LICENSES out/Deviload ;;
           esac
           ls -la out
@@ -131,20 +131,32 @@ jobs:
         if: matrix.name == 'linux'
         run: |
           cat > out/clean.sh <<'CLEAN'
-          set -eu; export DEBIAN_FRONTEND=noninteractive; apt-get update -qq
-          apt-get install -y -qq --no-install-recommends /out/*.deb xvfb xauth dbus-x11 libgl1-mesa-dri > /dev/null 2>&1
-          (cd /tmp && /out/*.AppImage --appimage-extract > /dev/null)
-          missing="$(ldd /opt/deviload/bin/deviload /opt/deviload/lib/deviload/core/music-core /tmp/squashfs-root/usr/bin/deviload /tmp/squashfs-root/usr/lib/deviload/core/music-core | grep 'not found' || true)"
-          if [ -n "$missing" ]; then echo "$missing"; exit 1; fi
+          # clean.sh deb|AppImage: everything is tried, and only then it fails.
+          export DEBIAN_FRONTEND=noninteractive; name="$(. /etc/os-release; echo "$PRETTY_NAME")"; bad=0
+          fail() { echo "::error::$name, $1"; bad=1; }
+          apt-get update -qq
+          if [ "$1" = deb ]; then
+            apt-get install -y -qq --no-install-recommends /out/*.deb xvfb xauth dbus-x11 libgl1-mesa-dri > /tmp/apt 2>&1 || { tail -20 /tmp/apt; fail "the package does not install"; }
+            start=/usr/bin/deviload; mine=/opt/deviload/lib/deviload
+          else
+            # What any desktop has; WebKitGTK and libOpenGL are left out on purpose.
+            apt-get install -y -qq --no-install-recommends xvfb xauth dbus-x11 libgl1 libegl1 libgl1-mesa-dri libgbm1 libfontconfig1 libharfbuzz0b libfribidi0 libwayland-client0 libx11-xcb1 > /tmp/apt 2>&1 || { tail -20 /tmp/apt; fail "the libraries of a desktop do not install"; }
+            apt-get install -y -qq --no-install-recommends libasound2t64 > /dev/null 2>&1 || apt-get install -y -qq --no-install-recommends libasound2 > /dev/null 2>&1
+            (cd /tmp && /out/*.AppImage --appimage-extract > /dev/null); start=/tmp/squashfs-root/AppRun; mine=/tmp/squashfs-root/usr/lib/deviload
+            LD_LIBRARY_PATH="$mine/spare/web" ldd "$mine/core/music-core-linux" | grep "not found"
+          fi
+          answer="$( (echo '{"id":1,"command":"watchList","args":{}}'; sleep 4) | DEVILMUSIC_CACHE=/tmp/helper/music timeout 30 "$mine/core/music-core" 2>/tmp/helper.log | head -c 400)"
+          case "$answer" in *'"id":1'*) echo "the helper answers: $answer" ;; *) tail -20 /tmp/helper.log; fail "the helper does not answer" ;; esac
+          "$mine/bin/yt-dlp" --version || fail "yt-dlp does not start"
+          "$mine/bin/ffmpeg" -version | head -1 | grep ffmpeg || fail "FFmpeg does not start"
+          "$mine/bin/deno" --version | head -1 | grep deno || fail "Deno does not start"
           export LIBGL_ALWAYS_SOFTWARE=1 QT_QPA_PLATFORM=xcb QT_FORCE_STDERR_LOGGING=1
-          for one in /usr/bin/deviload /tmp/squashfs-root/AppRun; do
-            timeout 60 dbus-run-session xvfb-run -a -s "-screen 0 1440x900x24" "$one" --mute --data /tmp/try --do "wait:5;page:library;wait:1;quit" 2>&1 | tail -20 | tee /tmp/log
-            if grep -E "TypeError|ReferenceError|failed to load|could not connect|cannot open shared" /tmp/log; then exit 1; fi
-            echo "$one started on $(. /etc/os-release; echo "$PRETTY_NAME")"
-          done
+          timeout 60 dbus-run-session xvfb-run -a -s "-screen 0 1440x900x24" "$start" --mute --data /tmp/try --do "wait:5;page:library;wait:1;shot:/tmp/try/window.png;wait:1;quit" > /tmp/log 2>&1; tail -20 /tmp/log
+          if [ ! -s /tmp/try/window.png ] || grep -E "TypeError|ReferenceError|failed to load|could not connect|cannot open shared" /tmp/log; then fail "the window does not open"; fi
+          [ $bad = 0 ] && echo "$1 works on $name"; exit $bad
           CLEAN
-          for system in ubuntu:24.04 debian:12; do docker run --rm -v "$PWD/out:/out" "$system" bash -o pipefail /out/clean.sh; done
-          rm out/clean.sh
+          bad=0; for system in ubuntu:24.04 debian:12; do for kind in deb AppImage; do echo "== $kind on $system"; docker run --rm -v "$PWD/out:/out" "$system" bash /out/clean.sh "$kind" || bad=1; done; done
+          rm out/clean.sh; exit $bad
       - uses: actions/upload-artifact@v4
         if: always()
         with:

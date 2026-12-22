@@ -146,7 +146,7 @@ On Ubuntu 22.04, Debian 12 and newer you can install the package instead. To upd
 sudo apt install ./Deviload-<version>-amd64.deb
 ```
 
-The sign-in windows need WebKitGTK (`libwebkit2gtk-4.1-0`). Everything else works without it.
+The sign-in windows need WebKitGTK. The package installs it by itself. For the AppImage install `libwebkit2gtk-4.1-0` if you want to sign in. Everything else works without it.
 
 ## Install on iPhone
 
