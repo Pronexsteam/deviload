@@ -16,12 +16,21 @@ pub fn other_audio_watch(app: tauri::AppHandle, window: tauri::WebviewWindow, en
     if window.label() != "main" { return Err("Unavailable window".into()); }
     WATCHING.store(enabled, Ordering::Release);
     if enabled && !RUNNING.swap(true, Ordering::AcqRel) {
-        std::thread::Builder::new().name("other-audio".into()).spawn(move || { watch(app); RUNNING.store(false, Ordering::Release); }).map_err(|e| e.to_string())?;
+        std::thread::Builder::new().name("other-audio".into()).spawn(move || { watch(std::process::id(), |playing| { let _ = app.emit_to("main", "other-audio", playing); }); RUNNING.store(false, Ordering::Release); }).map_err(|e| e.to_string())?;
     }
     Ok(())
 }
 
-fn watch(app: tauri::AppHandle) {
+/// The same without a window: the player that started this process belongs to the family too.
+#[cfg(feature = "music-core")]
+pub(crate) fn follow(enabled: bool, say: impl Fn(bool) + Send + 'static) {
+    WATCHING.store(enabled, Ordering::Release);
+    if enabled && !RUNNING.swap(true, Ordering::AcqRel) {
+        std::thread::spawn(move || { let me = std::process::id(); watch(processes().iter().find(|one| one.0 == me).map_or(me, |one| one.1), say); RUNNING.store(false, Ordering::Release); });
+    }
+}
+
+fn watch(root: u32, say: impl Fn(bool)) {
     let mut playing = false;
     let mut quiet = 0u32;
     let mut family = Vec::new();
@@ -31,27 +40,26 @@ fn watch(app: tauri::AppHandle) {
     unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED); }
     while WATCHING.load(Ordering::Acquire) {
         // Deviload's own processes change rarely; their list is refreshed every few seconds.
-        if tick % 8 == 0 { family = own_processes(); }
+        if tick % 8 == 0 { family = descendants(root, &processes()); }
         tick = tick.wrapping_add(1);
         // The session manager is kept between checks and rebuilt only after an error, such as the
         // default output device changing.
         let now = match others_playing(&mut sessions, &family) { Ok(value) => value, Err(_) => { sessions = None; false } };
         if now { quiet = 0; } else { quiet += 1; }
         let next = if now { true } else if quiet >= QUIET_POLLS { false } else { playing };
-        if next != playing { playing = next; let _ = app.emit_to("main", "other-audio", playing); }
+        if next != playing { playing = next; say(playing); }
         std::thread::sleep(POLL);
     }
-    if playing { let _ = app.emit_to("main", "other-audio", false); }
+    if playing { say(false); }
 }
 
-/// Process ids of Deviload and everything it started, such as its web view and engines.
+/// Every process with the one that started it.
 #[cfg(windows)]
-fn own_processes() -> Vec<u32> {
+fn processes() -> Vec<(u32, u32)> {
     use windows::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS};
-    let root = std::process::id();
     let mut pairs = Vec::new();
     unsafe {
-        let Ok(snapshot) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return vec![root] };
+        let Ok(snapshot) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return pairs };
         let mut entry = PROCESSENTRY32W { dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
         if Process32FirstW(snapshot, &mut entry).is_ok() {
             loop {
@@ -61,10 +69,10 @@ fn own_processes() -> Vec<u32> {
         }
         let _ = windows::Win32::Foundation::CloseHandle(snapshot);
     }
-    descendants(root, &pairs)
+    pairs
 }
 #[cfg(not(windows))]
-fn own_processes() -> Vec<u32> { vec![std::process::id()] }
+fn processes() -> Vec<(u32, u32)> { vec![] }
 
 /// [root] and every process below it in (pid, parent) pairs.
 pub(super) fn descendants(root: u32, pairs: &[(u32, u32)]) -> Vec<u32> {

@@ -10,7 +10,7 @@ fn unison_result(value:&Value, video_id:&str, duration:f64)->Option<Value>{
     Some(json!({"ttml":ttml,"source":"Unison","duration":measured}))
 }
 
-fn fetch_unison(video_id:&str,duration:f64,proxy:&str)->Option<Value>{
+pub(crate) fn fetch_unison(video_id:&str,duration:f64,proxy:&str)->Option<Value>{
     if video_id.len()!=11 || !video_id.bytes().all(|c|c.is_ascii_alphanumeric()||c==b'_'||c==b'-') || !duration.is_finite() || !(1.0..=86400.0).contains(&duration){return None;}
     let _=rustls::crypto::ring::default_provider().install_default();
     let mut builder=reqwest::blocking::Client::builder().timeout(Duration::from_secs(5)).connect_timeout(Duration::from_secs(3))

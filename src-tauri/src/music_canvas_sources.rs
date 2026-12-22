@@ -77,8 +77,9 @@ fn ask(query: &Value, cookie: Option<&str>) -> Option<Value> {
     for name in ["SystemRoot", "TEMP", "TMP"] { if let Some(value) = std::env::var_os(name) { command.env(name, value); } }
     let state = STATE.lock().ok()?.clone();
     command.env("DEVILOAD_CANVAS_QUERY", query.to_string()).env("DEVILOAD_CANVAS_STATE", state);
-    let mut allowed = String::from("DEVILOAD_CANVAS_QUERY,DEVILOAD_CANVAS_STATE");
-    if let Some(cookie) = cookie { command.env("DEVILOAD_SPOTIFY_SESSION", cookie); allowed.push_str(",DEVILOAD_SPOTIFY_SESSION"); }
+    // The script asks for the cookie by name even when there is none: without the permission that question alone ends it.
+    let allowed = "DEVILOAD_CANVAS_QUERY,DEVILOAD_CANVAS_STATE,DEVILOAD_SPOTIFY_SESSION";
+    if let Some(cookie) = cookie { command.env("DEVILOAD_SPOTIFY_SESSION", cookie); }
     command.current_dir(&root).args(["run", "--no-config", "--no-npm", "--no-remote", "--no-prompt",
         "--allow-net=open.spotify.com,open.spotifycdn.com,clienttoken.spotify.com,api-partner.spotify.com,code.thetadev.de,music.apple.com,amp-api.music.apple.com,mvod.itunes.apple.com"])
         .arg(format!("--allow-env={allowed}")).arg(root.join("canvas-sources.mjs"));
@@ -118,7 +119,7 @@ fn download(cache: &Path, kind: &str, address: &str, proxy: &str) -> Option<Path
     Some(file)
 }
 
-fn find(dir: &Path, title: &str, artist: &str, duration: f64, cookie: Option<&str>, proxy: &str) -> Option<(String, PathBuf)> {
+pub(crate) fn find(dir: &Path, title: &str, artist: &str, duration: f64, cookie: Option<&str>, proxy: &str) -> Option<(String, PathBuf)> {
     if title.len() > 1000 || artist.len() > 500 || title.trim().is_empty() || artist.trim().is_empty() { return None; }
     let _one = LOOKUP.lock().ok()?;
     let cache = dir.join(FOLDER);

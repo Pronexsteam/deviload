@@ -11,7 +11,7 @@ use std::{
 };
 use tauri::{Emitter, Manager};
 
-const MEDIA: [&str; 24] = ["mp4", "mkv", "webm", "mov", "m4v", "avi", "wmv", "flv", "mpg", "mpeg", "ts", "3gp", "gif",
+pub(crate) const MEDIA: [&str; 24] = ["mp4", "mkv", "webm", "mov", "m4v", "avi", "wmv", "flv", "mpg", "mpeg", "ts", "3gp", "gif",
     "mp3", "m4a", "aac", "wav", "flac", "ogg", "opus", "wma", "aiff", "aif", "mka"];
 const MAX_FILES: usize = 100;
 const MAX_GIF_SECONDS: f64 = 60.0;
@@ -27,11 +27,11 @@ pub struct Converter {
     pending: Mutex<Vec<String>>,
 }
 
-struct Operation<'a>(&'a Converter);
+pub(crate) struct Operation<'a>(&'a Converter);
 impl Drop for Operation<'_> {
     fn drop(&mut self) { *self.0.pid.lock().unwrap() = None; }
 }
-fn begin(state: &Converter) -> Result<Operation<'_>, String> {
+pub(crate) fn begin(state: &Converter) -> Result<Operation<'_>, String> {
     let mut pid = state.pid.lock().unwrap();
     if pid.is_some() { return Err("Another file is being converted".into()); }
     state.stop.store(false, Ordering::Release);
@@ -42,27 +42,29 @@ fn begin(state: &Converter) -> Result<Operation<'_>, String> {
 #[derive(Serialize, Default, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct MediaFile {
-    path: String, name: String, bytes: u64, duration: f64, video: bool, audio: bool,
-    width: u32, height: u32, video_codec: String, audio_codec: String, error: String,
-    video_index: u32, tracks: Vec<MediaTrack>,
+    pub(crate) path: String, pub(crate) name: String, pub(crate) bytes: u64, pub(crate) duration: f64, pub(crate) video: bool, pub(crate) audio: bool,
+    pub(crate) width: u32, pub(crate) height: u32, pub(crate) video_codec: String, pub(crate) audio_codec: String, pub(crate) error: String,
+    pub(crate) video_index: u32, pub(crate) tracks: Vec<MediaTrack>,
+    // Frames a second, a picture brighter than usual screens show (HDR), the depth of the sound, the cover inside a song.
+    pub(crate) fps: f64, pub(crate) hdr: bool, pub(crate) bits: u32, pub(crate) cover: Option<u32>,
 }
 
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct MediaTrack {
-    index: u32, kind: String, codec: String, language: String, title: String,
+    pub(crate) index: u32, pub(crate) kind: String, pub(crate) codec: String, language: String, title: String,
     default: bool, channels: u32, width: u32, height: u32,
 }
 
 #[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Conversion {
-    path: String, preset: String, #[serde(default)] megabytes: u32, #[serde(default)] folder: String,
-    #[serde(default)] resolution: String, #[serde(default)] quality: String,
-    #[serde(default)] container: String, #[serde(default)] video_track: Option<u32>,
+    pub(crate) path: String, pub(crate) preset: String, #[serde(default)] pub(crate) megabytes: u32, #[serde(default)] pub(crate) folder: String,
+    #[serde(default)] pub(crate) resolution: String, #[serde(default)] pub(crate) quality: String,
+    #[serde(default)] pub(crate) container: String, #[serde(default)] pub(crate) video_track: Option<u32>,
     // None preserves the old first-audio/no-subtitle contract. An explicit empty
     // list means omit that track type, never fall back to an unrelated stream.
-    #[serde(default)] audio_tracks: Option<Vec<u32>>, #[serde(default)] subtitle_tracks: Option<Vec<u32>>,
+    #[serde(default)] pub(crate) audio_tracks: Option<Vec<u32>>, #[serde(default)] pub(crate) subtitle_tracks: Option<Vec<u32>>,
 }
 
 #[derive(Debug)]
@@ -136,14 +138,14 @@ fn probe_process(state: Option<&Converter>, mut cmd: Command, timeout: Duration)
 
 fn probe(path: &Path) -> Result<MediaFile, String> { probe_with_state(path, None) }
 
-fn probe_with_state(path: &Path, state: Option<&Converter>) -> Result<MediaFile, String> {
+pub(crate) fn probe_with_state(path: &Path, state: Option<&Converter>) -> Result<MediaFile, String> {
     if state.is_some_and(|state| state.stop.load(Ordering::Acquire)) { return Err("The conversion was stopped".into()); }
     let extension = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
     if !MEDIA.contains(&extension.as_str()) { return Err("This file type is not supported".into()); }
     let meta = fs::metadata(path).map_err(|_| "The file was not found".to_string())?;
     if !meta.is_file() { return Err("The file was not found".into()); }
     let mut cmd = command(&binary("ffprobe")?);
-    cmd.args(["-v", "error", "-show_entries", "stream=index,codec_type,codec_name,width,height,channels:stream_disposition=attached_pic,default:stream_tags=rotate,language,title:stream_side_data=rotation:format=duration", "-of", "json"]).arg(path);
+    cmd.args(["-v", "error", "-show_entries", "stream=index,codec_type,codec_name,width,height,channels,avg_frame_rate,color_transfer,bits_per_raw_sample:stream_disposition=attached_pic,default:stream_tags=rotate,language,title:stream_side_data=rotation:format=duration", "-of", "json"]).arg(path);
     let output = probe_process(state, cmd, PROBE_TIMEOUT)?;
     let info: serde_json::Value = serde_json::from_slice(&output).map_err(|_| "FFprobe could not read the file".to_string())?;
     let streams = info["streams"].as_array().cloned().unwrap_or_default();
@@ -178,7 +180,11 @@ fn probe_with_state(path: &Path, state: Option<&Converter>) -> Result<MediaFile,
     Ok(MediaFile { path: path.to_string_lossy().into(), name: file_name(path), bytes: meta.len(), duration, video, audio,
         width, height, video_codec: video_stream.and_then(|s| s["codec_name"].as_str()).unwrap_or("").into(),
         audio_codec: audio_stream.and_then(|s| s["codec_name"].as_str()).unwrap_or("").into(),
-        video_index: video_stream.and_then(|s| s["index"].as_u64()).unwrap_or(0) as u32, tracks, error: String::new() })
+        video_index: video_stream.and_then(|s| s["index"].as_u64()).unwrap_or(0) as u32, tracks, error: String::new(),
+        fps: video_stream.and_then(|s| s["avg_frame_rate"].as_str()?.split_once('/')).and_then(|(a, b)| Some(a.parse::<f64>().ok()? / b.parse::<f64>().ok()?)).filter(|fps| fps.is_finite()).unwrap_or(0.0),
+        hdr: video_stream.is_some_and(|s| ["smpte2084", "arib-std-b67"].contains(&s["color_transfer"].as_str().unwrap_or(""))),
+        bits: audio_stream.and_then(|s| s["bits_per_raw_sample"].as_str()?.parse().ok()).unwrap_or(0),
+        cover: streams.iter().find(|s| s["disposition"]["attached_pic"].as_i64() == Some(1)).and_then(|s| u32::try_from(s["index"].as_u64()?).ok()) })
 }
 
 fn file_name(path: &Path) -> String { path.file_name().unwrap_or_default().to_string_lossy().into() }
@@ -195,7 +201,7 @@ fn output_path(source: &Path, label: &str, extension: &str) -> Result<PathBuf, S
 
 // Unlike rename() on Unix, persist_noclobber never replaces a file that appeared
 // after output_path checked it. TempPath removes an unfinished result on failure.
-fn publish(part: &Path, output: &Path) -> Result<PathBuf, String> {
+pub(crate) fn publish(part: &Path, output: &Path) -> Result<PathBuf, String> {
     let path = tempfile::TempPath::try_from_path(part).map_err(|e| format!("Could not save the file: {e}"))?;
     path.persist_noclobber(output).map_err(|e| {
         if e.error.kind() == std::io::ErrorKind::AlreadyExists { "The result filename is already used. Retry the conversion.".into() }
@@ -215,22 +221,23 @@ fn quality(value: &str) -> Result<(u8, u32), String> {
 fn resolution(value: &str) -> Result<Option<u32>, String> {
     match value {
         "" | "original" => Ok(None), "1080" => Ok(Some(1080)), "720" => Ok(Some(720)), "480" => Ok(Some(480)),
+        "2160" => Ok(Some(2160)), "1440" => Ok(Some(1440)), "360" => Ok(Some(360)),
         _ => Err("Unknown output resolution".into()),
     }
 }
 
 // This is a ceiling, independent of compression. A portrait source turns the
 // same box upright. FFmpeg keeps SAR to preserve display aspect when rounding.
-fn scale_filter(value: &str, automatic: Option<u32>) -> Result<String, String> {
+pub(crate) fn scale_filter(value: &str, automatic: Option<u32>) -> Result<String, String> {
     let requested = resolution(value)?;
     let limit = match (requested, automatic) { (Some(a), Some(b)) => Some(a.min(b)), (a, b) => a.or(b) };
     let Some(short) = limit else { return Ok("scale=trunc(iw/2)*2:trunc(ih/2)*2".into()) };
-    let long = match short { 1080 => 1920, 720 => 1280, 480 => 854, _ => 640 };
+    let long = match short { 2160 => 3840, 1440 => 2560, 1080 => 1920, 720 => 1280, 480 => 854, _ => 640 };
     let factor = format!("min(1,min(if(gte(iw,ih),{long},{short})/iw,if(gte(iw,ih),{short},{long})/ih))");
     Ok(format!("scale=w='max(2,trunc(iw*{factor}/2)*2)':h='max(2,trunc(ih*{factor}/2)*2)'"))
 }
 
-fn check_space(base: &Path, target_bytes: u64) -> Result<(), String> {
+pub(crate) fn check_space(base: &Path, target_bytes: u64) -> Result<(), String> {
     if let Some(parent) = base.parent() {
         if let Ok(free) = fs2::available_space(parent) {
             // For CRF there is no truthful size estimate. Only require a small
@@ -243,7 +250,7 @@ fn check_space(base: &Path, target_bytes: u64) -> Result<(), String> {
     Ok(())
 }
 
-fn cancel(state: &Converter) {
+pub(crate) fn cancel(state: &Converter) {
     let _control = state.pid.lock().unwrap();
     state.stop.store(true, Ordering::Release);
 }
@@ -256,10 +263,10 @@ fn started(state: &Converter, child: u32) {
 }
 
 // Kilobits per second of a whole file that must stay under `megabytes`, keeping 5% for the container.
-fn budget_kbps(megabytes: u32, seconds: f64) -> f64 { megabytes as f64 * 8000.0 * 0.95 / seconds }
+pub(crate) fn budget_kbps(megabytes: u32, seconds: f64) -> f64 { megabytes as f64 * 8000.0 * 0.95 / seconds }
 
 // Video and audio rates for a size limit, and the height the picture is scaled down to.
-fn squeeze(total_kbps: f64, audio: bool) -> Result<(f64, f64, u32), String> {
+pub(crate) fn squeeze(total_kbps: f64, audio: bool) -> Result<(f64, f64, u32), String> {
     let audio_kbps = if !audio { 0.0 } else if total_kbps < 500.0 { 64.0 } else { 128.0 };
     let video_kbps = (total_kbps - audio_kbps).floor();
     if video_kbps < 80.0 { return Err("The video is too long for this size. Pick a bigger size or trim it in Devil Cut first".into()); }
@@ -267,7 +274,7 @@ fn squeeze(total_kbps: f64, audio: bool) -> Result<(f64, f64, u32), String> {
     Ok((video_kbps, audio_kbps, height))
 }
 
-fn run(state: &Converter, mut cmd: Command, seconds: f64, output: Option<&Path>, progress: &dyn Fn(f64)) -> Result<(), String> {
+pub(crate) fn run(state: &Converter, mut cmd: Command, seconds: f64, output: Option<&Path>, progress: &dyn Fn(f64)) -> Result<(), String> {
     if state.stop.load(Ordering::Relaxed) { return Err("The conversion was stopped".into()); }
     // Its own process group, so stopping takes FFmpeg down with everything it started.
     #[cfg(unix)] { use std::os::unix::process::CommandExt; cmd.process_group(0); }
@@ -323,7 +330,7 @@ fn run(state: &Converter, mut cmd: Command, seconds: f64, output: Option<&Path>,
     result.map_err(|detail| format!("FFmpeg could not convert the file: {detail}"))
 }
 
-fn selected_tracks<'a>(file: &'a MediaFile, choice: &Option<Vec<u32>>, kind: &str) -> Result<Vec<&'a MediaTrack>, String> {
+pub(crate) fn selected_tracks<'a>(file: &'a MediaFile, choice: &Option<Vec<u32>>, kind: &str) -> Result<Vec<&'a MediaTrack>, String> {
     let Some(indices) = choice else {
         return Ok(if kind == "audio" { file.tracks.iter().find(|track| track.kind == kind).into_iter().collect() } else { Vec::new() });
     };
@@ -345,11 +352,11 @@ fn selected_video<'a>(file: &'a MediaFile, job: &Conversion) -> Result<Option<&'
     Ok(file.tracks.iter().find(|track| track.kind == "video"))
 }
 
-fn map_tracks(cmd: &mut Command, tracks: &[&MediaTrack]) {
+pub(crate) fn map_tracks(cmd: &mut Command, tracks: &[&MediaTrack]) {
     for track in tracks { cmd.args(["-map", &format!("0:{}", track.index)]); }
 }
 
-fn copy_compatible(container: &str, track: &MediaTrack) -> bool {
+pub(crate) fn copy_compatible(container: &str, track: &MediaTrack) -> bool {
     match (container, track.kind.as_str()) {
         ("mkv", "subtitle") => ["subrip", "ass", "ssa", "webvtt", "dvd_subtitle", "hdmv_pgs_subtitle"].contains(&track.codec.as_str()),
         ("mkv", _) => true,
@@ -361,16 +368,16 @@ fn copy_compatible(container: &str, track: &MediaTrack) -> bool {
     }
 }
 
-fn text_subtitle(track: &MediaTrack) -> bool {
+pub(crate) fn text_subtitle(track: &MediaTrack) -> bool {
     ["mov_text", "subrip", "ass", "ssa", "webvtt", "text"].contains(&track.codec.as_str())
 }
 
-fn original_audio_extension(codec: &str) -> Result<&'static str, String> {
+pub(crate) fn original_audio_extension(codec: &str) -> Result<&'static str, String> {
     match codec { "aac" => Ok("m4a"), "opus" => Ok("opus"), "flac" => Ok("flac"),
         _ => Err("Original audio extraction supports AAC, Opus and FLAC. Choose MP3 to convert this track.".into()) }
 }
 
-fn convert(state: &Converter, job: &Conversion, progress: &dyn Fn(f64)) -> Result<PathBuf, String> {
+pub(crate) fn convert(state: &Converter, job: &Conversion, progress: &dyn Fn(f64)) -> Result<PathBuf, String> {
     let source = PathBuf::from(&job.path);
     let file = probe_with_state(&source, Some(state))?;
     let base = super::export_base(&source, &job.folder)?;

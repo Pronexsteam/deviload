@@ -251,7 +251,7 @@ pub fn status(dir: &Path) -> Value {
     })
 }
 
-fn connect_listenbrainz(dir: &Path, token: &str, proxy: &str) -> Result<Value, String> {
+pub(crate) fn connect_listenbrainz(dir: &Path, token: &str, proxy: &str) -> Result<Value, String> {
     let token = token.trim();
     if token.is_empty() || token.len() > 128 || !token.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
         return Err("This does not look like a ListenBrainz user token.".into());
@@ -269,14 +269,14 @@ fn connect_listenbrainz(dir: &Path, token: &str, proxy: &str) -> Result<Value, S
     Ok(status(dir))
 }
 
-fn begin_lastfm(dir: &Path, proxy: &str) -> Result<String, String> {
+pub(crate) fn begin_lastfm(dir: &Path, proxy: &str) -> Result<String, String> {
     let (_, value) = lastfm_call(&client(proxy)?, pairs(&[("method", "auth.getToken".to_owned())]))?;
     let token = value["token"].as_str().filter(|t| t.len() <= 64 && t.bytes().all(|b| b.is_ascii_alphanumeric())).ok_or("Last.fm did not start the sign-in.")?.to_owned();
     update(dir, |accounts| accounts.lastfm_token = Some(token.clone()))?;
     Ok(format!("https://www.last.fm/api/auth/?api_key={}&token={token}", lastfm_keys().map(|k| k.0).unwrap_or_default()))
 }
 
-fn finish_lastfm(dir: &Path, proxy: &str) -> Result<Value, String> {
+pub(crate) fn finish_lastfm(dir: &Path, proxy: &str) -> Result<Value, String> {
     let token = read(dir).lastfm_token.ok_or("Start the Last.fm sign-in first.")?;
     let (_, value) = lastfm_call(&client(proxy)?, pairs(&[("method", "auth.getSession".to_owned()), ("token", token)]))?;
     let session = &value["session"];
@@ -291,7 +291,7 @@ fn finish_lastfm(dir: &Path, proxy: &str) -> Result<Value, String> {
     Ok(status(dir))
 }
 
-fn disconnect(dir: &Path, service: &str) -> Result<Value, String> {
+pub(crate) fn disconnect(dir: &Path, service: &str) -> Result<Value, String> {
     update(dir, |accounts| {
         match service {
             "listenbrainz" => accounts.listenbrainz = None,
@@ -310,7 +310,7 @@ fn disconnect(dir: &Path, service: &str) -> Result<Value, String> {
     Ok(status(dir))
 }
 
-fn now_playing(dir: &Path, listen: &Listen, proxy: &str) {
+pub(crate) fn now_playing(dir: &Path, listen: &Listen, proxy: &str) {
     let accounts = read(dir);
     let Ok(client) = client(proxy) else { return };
     if let Some(account) = &accounts.listenbrainz {
@@ -321,7 +321,7 @@ fn now_playing(dir: &Path, listen: &Listen, proxy: &str) {
     }
 }
 
-fn queue(dir: &Path, mut listen: Listen) -> Result<(), String> {
+pub(crate) fn queue(dir: &Path, mut listen: Listen) -> Result<(), String> {
     update(dir, |accounts| {
         listen.services = [("listenbrainz", accounts.listenbrainz.is_some()), ("lastfm", accounts.lastfm.is_some())]
             .into_iter()
@@ -337,7 +337,7 @@ fn queue(dir: &Path, mut listen: Listen) -> Result<(), String> {
 }
 
 // Sends what is waiting, oldest first. Anything the network could not take stays for the next song.
-fn flush(dir: &Path, proxy: &str) {
+pub(crate) fn flush(dir: &Path, proxy: &str) {
     let Ok(_flushing) = FLUSH.try_lock() else { return };
     let accounts = read(dir);
     let Ok(client) = client(proxy) else { return };

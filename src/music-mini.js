@@ -1,4 +1,5 @@
 import { mountPictureDisc, setPictureDiscArtwork } from "./music-picture-disc.js";
+import { turnWithMusic } from "./music-turn.js";
 import { keepPresses } from "./press-capture.js";
 import { t, onLanguageChange } from "./i18n.js";
 import { paintAmbient, ambientArtwork } from "./music-ambient-light.js";
@@ -65,7 +66,7 @@ progress.replaceWith(tube);
 tube.append(progress);
 // The play button is the same glass orb; its glow and the timeline breathe with the bass.
 $("mini-play").classList.add("music-play-button");
-const orb = wireGlassOrb($("mini-play"), { host: document.body });
+const orb = wireGlassOrb($("mini-play"));
 wireGlassButtons();
 const glow = document.createElement("div");
 glow.className = "mini-ambient-glow";
@@ -91,7 +92,7 @@ function render(value) {
   document.documentElement.dataset.theme = ["ambient", "glass-light", "aurora", "prism"].includes(state.theme)
     ? state.theme
     : "ambient";
-  const variants = ["noir", "vinyl", "paper", "eclipse"];
+  const variants = ["noir", "vinyl", "paper", "eclipse", "neon", "ocean", "ember", "forest", "sakura"];
   if (variants.includes(state.variant)) document.documentElement.dataset.variant = state.variant;
   else delete document.documentElement.dataset.variant;
   $("mini-title").textContent = state.title || t("Pick your first track");
@@ -101,6 +102,7 @@ function render(value) {
     resetLight();
   document.querySelector(".mini-art").classList.toggle("is-playing", !!state.playing);
   tube.classList.toggle("is-playing", !!state.playing);
+  if (state.playing) turnWithMusic();
   setPictureDiscArtwork(record, state.image, 144);
   icon("mini-play", state.playing ? "pause" : "play");
   icon("mini-previous", "previous");

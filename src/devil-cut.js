@@ -3,6 +3,7 @@
 // color and captions live, and FFmpeg renders the same settings. Under the
 // video track sit the clips' own sound, sounds detached from clips and music.
 import { setPose } from "./mascot-spot.js";
+import { audioDevices } from "./audio-devices.js";
 import { exportFolder, bindExportFolder } from "./export-folder.js";
 import { exportPresets, trimBounds } from "./cut-editing.js";
 import { losslessSelection, preciseCutTime } from "./quick-cut.js";
@@ -578,7 +579,9 @@ export function createDevilCut(env) {
     if (!project) return;
     project.audio.forEach((sound, index) => {
       const url = sources.get(sound.jobId)?.url;
-      const player = (soundPlayers[index] ||= Object.assign(new Audio(), { preload: "auto" }));
+      const player = (soundPlayers[index] ||= audioDevices().follow(
+        Object.assign(new Audio(), { preload: "auto" }),
+      ));
       if (!url) return;
       let place = jump;
       if (player.dataset.src !== url) {

@@ -148,15 +148,16 @@
   }
 }
 
-/* Only decorative layers move; shared controls keep their hit targets. */
+/* Only decorative layers move; shared controls keep their hit targets. The sky drifts once when the theme appears
+   and then rests: under the glass an endless drift means blurring the whole window again on every frame. */
 @media (prefers-reduced-motion: no-preference) {
   :root[data-theme="aurora"] body::before {
     inset: -4%;
-    animation: aurora-flow 18s ease-in-out infinite alternate !important;
+    animation: aurora-flow 18s ease-in-out both !important;
   }
   :root[data-theme="prism"] body::before {
     inset: -4%;
-    animation: prism-flow 24s ease-in-out infinite alternate !important;
+    animation: prism-flow 24s ease-in-out both !important;
   }
   :root:is([data-theme="aurora"], [data-theme="prism"]) body.music-mini-page::before {
     inset: 0;

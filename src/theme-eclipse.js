@@ -29,23 +29,20 @@ export function currentBass(now = globalThis.performance?.now?.() ?? Date.now())
   return now - heard.at < 400 ? heard.level : 0;
 }
 // The app's marks (sidebar, Devil Music greeting, player header) pulse with the bass in every theme. Each gets the
-// value on itself, in steps of 0.05, so a step that does not change writes nothing.
+// value on itself, in steps of 0.02, so a step that does not change writes nothing.
 let marks = [],
   marksAt = 0,
   markStep = -1;
 export function pulseMarks(level, document = globalThis.document, now = Date.now()) {
-  const step = Math.round(Math.min(1, Math.max(0, Number.isFinite(level) ? level : 0)) * 20) / 20;
+  const step = Math.round(Math.min(1, Math.max(0, Number.isFinite(level) ? level : 0)) * 50) / 50;
   if (step === markStep) return step;
   markStep = step;
   // The list is found again now and then: the player header's mark comes and goes with the full player.
   if (!marks.length || Math.abs(now - marksAt) > 5000 || marks.some(node => !node.isConnected)) {
-    marks = [...(document?.querySelectorAll?.(".brand-mark-ui:not(.is-missing)") || [])];
+    marks = [...(document?.querySelectorAll?.(".brand-mark-ui:not(.is-missing) > .brand-mark-flare") || [])];
     marksAt = now;
   }
-  for (const node of marks) {
-    if (step) node.style.setProperty("--mark-bass", String(step));
-    else node.style.removeProperty("--mark-bass");
-  }
+  for (const node of marks) node.style.opacity = step ? String(step) : "";
   return step;
 }
 export function pulseCorona(node, level, document = globalThis.document) {

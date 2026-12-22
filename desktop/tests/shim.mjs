@@ -1,0 +1,1 @@
+globalThis.qsTr = text => text

@@ -81,6 +81,8 @@ export function createEclipseLiving({
   bass = () => 0,
   // Where the eclipse cycle is (theme-eclipse-cycle.js): stars come out in totality, the diamond ring follows it.
   phase = () => CYCLE.still,
+  // Called with every frame this layer draws (eclipse-clock.js moves the rest of the sky in them).
+  onFrame = () => {},
   random = Math.random,
 } = {}) {
   const sky = document.querySelector(".eclipse-sky"),
@@ -625,6 +627,7 @@ export function createEclipseLiving({
     const resizing = document.documentElement.classList.contains("is-resizing"),
       fps = document.documentElement.classList.contains("liquid-lens") ? LIVING.glassFps : LIVING.fps;
     if (!resizing && (!last || now - last >= 1000 / fps - 2)) {
+      onFrame();
       draw(now, last ? Math.min(0.1, (now - last) / 1000) : 1 / fps, mode);
       last = now;
     }

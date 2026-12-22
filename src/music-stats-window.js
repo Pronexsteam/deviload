@@ -251,8 +251,9 @@ export function createStatsWindow({
       bottom = Math.max(0, box.bottom - r.bottom);
     return `inset(${top}px ${right}px ${bottom}px ${left}px round 18px)`;
   }
-  function show(from) {
+  function show(from, view = "") {
     if (dialog.open) return;
+    if (view) period = view;
     source = from || null;
     closing?.cancel();
     closing = null;

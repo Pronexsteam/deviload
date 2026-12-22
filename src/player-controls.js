@@ -1,3 +1,4 @@
+import { onBeat } from "./beat.js";
 // Paint the same range track in all three players, including values updated by
 // playback rather than user input. Never dispatch an input or change volume.
 const selector =
@@ -51,6 +52,7 @@ for (const event of ["pointerup", "pointercancel", "blur"])
 // playback timestamps and CSS animations do not. Avoid a document-wide selector
 // on every frame; text-only updates must not invalidate the cached controls.
 let frame = 0,
+  beat = null,
   ranges = [],
   dirty = true;
 const observer = new MutationObserver(records => {
@@ -92,7 +94,7 @@ function moved(input, value) {
 }
 function tick() {
   frame = 0;
-  if (document.hidden) return;
+  if (document.hidden) return halt();
   if (dirty) {
     ranges = [...document.querySelectorAll(selector)];
     dirty = false;
@@ -107,16 +109,24 @@ function tick() {
     }
     paint(input);
   });
-  // Only while something plays or a slider is held: a paused player costs no frames.
-  if (
-    dragging.size ||
-    [...active].some(media => !media.paused && !media.ended) ||
-    [...lives].some(live => live())
-  )
+  // Only while something plays or a slider is held: a paused player costs no frames. A held slider follows the
+  // hand on every frame; a playing one moves on the page's beat, because asking for every frame makes the whole
+  // window draw at the display's rate.
+  if (dragging.size) {
+    halt();
     frame = requestAnimationFrame(tick);
+  } else if ([...active].some(media => !media.paused && !media.ended) || [...lives].some(live => live()))
+    beat ||= onBeat(tick);
+  else halt();
+}
+function halt() {
+  beat?.();
+  beat = null;
 }
 function wake() {
-  if (!frame && !document.hidden) frame = requestAnimationFrame(tick);
+  // While the beat runs it is never far away.
+  if (frame || beat || document.hidden) return;
+  frame = requestAnimationFrame(tick);
 }
 // The players that play, kept by their own events (which do not bubble, so they are caught on the way down)
 // instead of searching the page on every frame. Any change of a player wakes the loop for at least one frame.
@@ -142,13 +152,14 @@ for (const name of ["pause", "ended", "emptied"])
 for (const name of ["seeked", "loadedmetadata", "ratechange", "durationchange"])
   document.addEventListener(name, wake, true);
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && !frame) tick();
+  if (!document.hidden && !frame) wake();
 });
 tick();
 window.addEventListener(
   "pagehide",
   () => {
     cancelAnimationFrame(frame);
+    halt();
     frame = 0;
     observer.disconnect();
     ranges = [];

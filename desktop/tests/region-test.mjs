@@ -1,0 +1,18 @@
+import assert from "node:assert"; import { scripts, heard, ofPlace, sieve } from "../js/region.mjs";
+const item = (title, subtitle = "") => ({ title, subtitle });
+assert.deepEqual(scripts("ამ მთაგორებს"), ["ka"]); assert.deepEqual(scripts("Группа крови"), []); assert.deepEqual(scripts("Déjà vu"), []);
+const none = new Set();
+const mixed = [{ title: "a", items: [item("One"), item("Two"), item("Three"), item("Four"), item("Five"), item("სულის გავლით")] }, { title: "b", items: [item("Merila Remix", "მერილა"), item("Gagi mix"), item("საით მიდიხარ")] }, { title: "c", items: [item("სულის"), item("X"), item("Y"), item("Z")] }];
+const left = sieve(mixed, none);
+assert.deepEqual(left.map(one => [one.title, one.items.length]), [["a", 5], ["b", 1]]);
+assert.equal(mixed[0].items.length, 6);
+assert.equal(sieve(mixed, new Set(["ka"])).length, 3);
+assert.ok(!heard([item("სულის"), item("სულის")]).has("ka")); assert.ok(heard([item("სულის"), item("სულის"), item("სულის")]).has("ka"));
+assert.ok(ofPlace("Болливуд") && ofPlace("K-Pop") && !ofPlace("Танцы и электроника"));
+const korean = [{ title: "k", items: [item("사랑해 노래"), item("Love"), item("안녕하세요"), item("სულის"), item("B"), item("C"), item("D"), item("E")] }];
+assert.equal(sieve(korean, none, "K-Pop")[0].items.length, 7); assert.equal(sieve(korean, none, "Рок").length, 0);
+const of = (kind, title) => ({ kind, title, subtitle: "" });
+const rock = [{ title: "Треки", items: [of("song", "Mdevari"), of("song", "Shape Of My Heart")] }, { title: "Плейлисты", items: [of("playlist", "New Rock"), of("playlist", "სულის გავლით"), of("playlist", "A"), of("playlist", "B"), of("playlist", "C"), of("playlist", "D")] }, { title: "Альбомы", items: [of("album", "Skhivi")] }];
+assert.deepEqual(sieve(rock, none, "Рок").map(one => [one.title, one.items.length]), [["Плейлисты", 5]]);
+assert.equal(sieve(rock, none, "K-Pop").length, 3); assert.equal(sieve([rock[0]], none, "Рок").length, 1);
+console.log("region ok");

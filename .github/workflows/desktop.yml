@@ -1,0 +1,130 @@
+name: Desktop (Qt)
+
+# Deviload on Qt for Windows, macOS and Linux: the window from desktop/, the helper from src-tauri. Every push builds the
+# three systems, starts each one, photographs its sections and keeps the packages as files of the run. Nothing is published.
+on:
+  push:
+    branches: ["desktop/**"]
+    paths: ["desktop/**", "src-tauri/**", "scripts/fetch-tools*", ".github/workflows/desktop.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  QT: "6.10.3"
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: windows, os: windows-latest }
+          - { name: macos, os: macos-latest }
+          - { name: linux, os: ubuntu-22.04 }
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            src-tauri/target
+          key: helper-${{ matrix.name }}-${{ hashFiles('src-tauri/Cargo.lock') }}-${{ github.sha }}
+          restore-keys: helper-${{ matrix.name }}-
+      - name: Libraries for Linux
+        if: matrix.name == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev libxdo-dev libssl-dev libfuse2 patchelf ninja-build xvfb libgl1-mesa-dev libegl1-mesa-dev libgl1-mesa-dri libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libpulse-dev dbus-x11 fonts-inter fonts-noto-core
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT }}
+          modules: qtmultimedia qtshadertools
+          cache: true
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: matrix.name == 'windows'
+      - name: yt-dlp, FFmpeg and Deno
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${{ matrix.name }}" = windows ]; then pwsh -File scripts/fetch-tools.ps1; else bash "scripts/fetch-tools-${{ matrix.name }}.sh"; fi
+          ls -la bin
+      - name: The helper
+        env:
+          DEVILOAD_LASTFM_KEY: ${{ secrets.LASTFM_API_KEY }}
+          DEVILOAD_LASTFM_SECRET: ${{ secrets.LASTFM_SHARED_SECRET }}
+        run: |
+          build() { cargo build --manifest-path src-tauri/Cargo.toml --locked --release --features music-core --example music-core "$@"; }
+          if [ "${{ matrix.name }}" = macos ]; then
+            # One helper for both kinds of Mac.
+            rustup target add aarch64-apple-darwin x86_64-apple-darwin
+            build --target aarch64-apple-darwin; build --target x86_64-apple-darwin
+            mkdir -p src-tauri/target/release/examples
+            lipo -create -output src-tauri/target/release/examples/music-core src-tauri/target/{aarch64,x86_64}-apple-darwin/release/examples/music-core
+          else build; fi
+      - name: Checks of the helper
+        run: cargo test --manifest-path src-tauri/Cargo.toml --locked --release --features music-core --lib -- old_storage app_update
+      - name: The player
+        run: |
+          kinds=(); [ "${{ matrix.name }}" = macos ] && kinds=("-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0)
+          cmake -S desktop -B build -G Ninja -DCMAKE_BUILD_TYPE=Release ${kinds[@]+"${kinds[@]}"}
+          cmake --build build --parallel
+      - name: Pack
+        run: |
+          version="$(sed -n 's/^project(DevilMusic VERSION \([0-9.]*\).*/\1/p' desktop/CMakeLists.txt)"
+          helper="src-tauri/target/release/examples/music-core"
+          case "${{ matrix.name }}" in
+            macos) bash desktop/desk/pack-mac.sh build/Deviload.app "$helper" bin LICENSES src-tauri/icons/icon.icns out ;;
+            linux)
+              for tool in linuxdeploy/linuxdeploy linuxdeploy/linuxdeploy-plugin-qt; do curl -fsSL --retry 4 -o "$RUNNER_TEMP/$(basename $tool)-x86_64.AppImage" "https://github.com/$tool/releases/download/continuous/$(basename $tool)-x86_64.AppImage"; done
+              chmod +x "$RUNNER_TEMP"/*.AppImage
+              PATH="$RUNNER_TEMP:$PATH" LINUXDEPLOY="$RUNNER_TEMP/linuxdeploy-x86_64.AppImage" bash desktop/desk/pack-linux.sh build/deviload "$helper" bin LICENSES src-tauri/icons/128x128@2x.png "$version" out ;;
+            windows) bash desktop/desk/pack-win.sh build/DevilMusic.exe "$helper.exe" bin LICENSES out/Deviload ;;
+          esac
+          ls -la out
+      - name: The Windows installer
+        if: matrix.name == 'windows'
+        run: |
+          mkdir -p desktop/installer/src-tauri/target/release
+          mv out/Deviload/deviload.exe desktop/installer/src-tauri/target/release/deviload.exe
+          (cd desktop/installer && npx --yes @tauri-apps/cli@2 bundle --bundles nsis)
+          cp desktop/installer/src-tauri/target/release/bundle/nsis/*-setup.exe out/
+          cp desktop/installer/src-tauri/target/release/deviload.exe out/Deviload/deviload.exe
+      - name: Start it and photograph the sections
+        run: |
+          mkdir -p shots; here="$(pwd)"; [ "${{ matrix.name }}" = windows ] && here="$(pwd -W)"
+          steps="wait:6;shot:$here/shots/home.png;wait:1"; for part in cinema loads files cut convert; do steps="$steps;section:$part;wait:2;shot:$here/shots/$part.png;wait:0.5"; done
+          for page in library themes more settings; do steps="$steps;section:music;page:$page;wait:1.5;audit:$page;shot:$here/shots/$page.png;wait:0.5"; done
+          export QT_FORCE_STDERR_LOGGING=1; try=(--mute --data "$here/try" --do "$steps;quit")
+          case "${{ matrix.name }}" in
+            macos) out/../build/Deviload.app/Contents/MacOS/Deviload "${try[@]}" 2>&1 | tee shots/log.txt & ;;
+            linux) chmod +x out/*.AppImage; LIBGL_ALWAYS_SOFTWARE=1 QSG_RHI_BACKEND=opengl QT_QPA_PLATFORM=xcb dbus-run-session xvfb-run -s "-screen 0 1440x900x24" out/*.AppImage "${try[@]}" 2>&1 | tee shots/log.txt & ;;
+            windows) out/Deviload/deviload.exe "${try[@]}" 2>&1 | tee shots/log.txt & ;;
+          esac
+          seat=$!; for n in $(seq 1 90); do kill -0 $seat 2>/dev/null || break; sleep 1; done; kill $seat 2>/dev/null && echo "did not end by itself" || true
+          cat try/core.log 2>/dev/null | tail -20 || true
+          test -s shots/home.png
+          if grep -E "TypeError|ReferenceError|failed to load" shots/log.txt; then exit 1; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.name }}-pictures
+          path: shots
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}-packages
+          path: out
+          retention-days: 14

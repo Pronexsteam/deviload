@@ -1,0 +1,593 @@
+/* The stage of the Devil Music home (music-scene.js): the song's cover as the moon of an eclipse, its neighbours
+   hanging in depth, and the doors under it. The corona is a picture used as a mask, so every theme gives it its own
+   colour. Everything rests until the song or the pointer changes it. */
+:root {
+  --dm-light: var(--rd-accent);
+  --dm-ink: var(--rd-ink);
+}
+:root[data-variant="eclipse"] {
+  --dm-light: #ff2f58;
+}
+.dm-scene,
+.dm-doors {
+  display: none;
+}
+#devil-music[data-view="home"] .dm-scene {
+  --d: clamp(200px, 22.5vw, 330px);
+  display: grid;
+  position: relative;
+  isolation: isolate;
+  height: calc(var(--d) * 1.42);
+  margin: 0 0 8px;
+  align-items: center;
+  color: var(--dm-ink);
+}
+/* The moon stands right of the words. */
+.dm-space {
+  position: absolute;
+  inset: 0;
+  perspective: 1050px;
+  perspective-origin: 66% 42%;
+  overflow: hidden;
+  mask:
+    linear-gradient(transparent, #000 13%, #000 82%, transparent),
+    linear-gradient(90deg, transparent 30%, #000 36%, #000 94%, transparent);
+  mask-composite: intersect;
+  z-index: -1;
+}
+.dm-ring {
+  position: absolute;
+  left: 67%;
+  top: 51%;
+  width: 0;
+  height: 0;
+  transform-style: preserve-3d;
+}
+:root:not(#_#_) body .dm-sleeve {
+  position: absolute;
+  left: calc(var(--d) / -2);
+  top: calc(var(--d) / -2);
+  width: var(--d);
+  height: var(--d);
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 22px;
+  background: #0b0b0f;
+  box-shadow: none;
+  overflow: visible;
+  cursor: pointer;
+  transform: translate3d(calc(var(--d) * var(--x, 0)), 0, var(--z, 0px)) rotateY(var(--r, 0deg))
+    scale(var(--s, 1));
+  transition:
+    transform 0.85s cubic-bezier(0.2, 0.9, 0.25, 1),
+    border-radius 0.6s ease,
+    opacity 0.5s ease;
+  opacity: var(--o, 1);
+  animation: dm-arrive 0.7s ease backwards;
+}
+@keyframes dm-arrive {
+  from {
+    opacity: 0;
+  }
+}
+.dm-sleeve .music-art {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  overflow: hidden;
+}
+.dm-sleeve .music-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+}
+/* The edge of a sleeve catches the corona. */
+.dm-sleeve::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 0.16),
+    inset 0 1px 0 rgb(255 255 255 / 0.4);
+}
+.dm-sleeve[data-slot="0"] {
+  --z: 70px;
+}
+:root:not(#_#_) body .dm-sleeve[data-slot="0"] {
+  border-radius: 50%;
+}
+.dm-sleeve[data-slot="0"]::after {
+  background:
+    radial-gradient(circle at 32% 22%, rgb(255 255 255 / 0.2), transparent 42%),
+    radial-gradient(circle closest-side, transparent 78%, rgb(0 0 0 / 0.5));
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--dm-light) 45%, #fff);
+}
+.dm-sleeve[data-slot^="-"] {
+  --side: -1;
+}
+.dm-sleeve:is([data-slot="1"], [data-slot="-1"]) {
+  --x: calc(var(--side, 1) * 0.8);
+  --z: -40px;
+  --r: calc(var(--side, 1) * -46deg);
+  --s: 0.66;
+}
+.dm-sleeve:is([data-slot="2"], [data-slot="-2"]) {
+  --x: calc(var(--side, 1) * 1.1);
+  --z: -170px;
+  --r: calc(var(--side, 1) * -52deg);
+  --s: 0.64;
+  --o: 0.8;
+}
+.dm-sleeve:is([data-slot="3"], [data-slot="-3"]) {
+  --x: calc(var(--side, 1) * 1.42);
+  --z: -310px;
+  --r: calc(var(--side, 1) * -56deg);
+  --s: 0.62;
+  --o: 0.5;
+}
+/* On the left the words begin. */
+.dm-sleeve[data-slot="-3"] {
+  --o: 0;
+  visibility: hidden;
+}
+/* Their reflection on a dark floor. */
+.dm-reflection {
+  position: absolute;
+  inset: calc(100% + 5px) 0 auto;
+  height: 40%;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 1;
+  mask: linear-gradient(rgb(0 0 0 / 0.34), transparent 92%);
+  transition: opacity 0.4s;
+}
+.dm-sleeve > .dm-reflection > .music-art {
+  inset: 0 0 auto;
+  height: auto;
+  aspect-ratio: 1;
+  border-radius: 22px;
+  transform: scaleY(-1);
+}
+.dm-sleeve[data-slot="0"] > .dm-reflection {
+  opacity: 0;
+}
+@media (hover: hover) {
+  .dm-sleeve:is([data-slot="1"], [data-slot="-1"], [data-slot="2"], [data-slot="-2"]):hover {
+    --z: 20px;
+    --r: calc(var(--side, 1) * -26deg);
+    --o: 1;
+  }
+}
+:root:not(#_#_) body .dm-sleeve:focus-visible {
+  outline: 3px solid var(--dm-light);
+  outline-offset: 5px;
+}
+
+/* The corona. */
+.dm-corona {
+  position: absolute;
+  left: calc(var(--d) * -1);
+  top: calc(var(--d) * -1);
+  width: calc(var(--d) * 2);
+  height: calc(var(--d) * 2);
+  transform: translateZ(40px);
+  pointer-events: none;
+}
+:root[data-theme] body .dm-corona > i {
+  position: absolute;
+  inset: 0;
+  width: auto;
+  height: auto;
+  margin: 0;
+  border-radius: 50%;
+  background: none;
+  filter: none;
+  transform: none;
+  animation: none;
+}
+:root[data-theme] body .dm-corona > .dm-corona-rim {
+  background: radial-gradient(
+    circle closest-side,
+    transparent 48%,
+    #fff 50%,
+    color-mix(in srgb, var(--dm-light) 70%, #fff) 51.5%,
+    var(--dm-light) 54%,
+    color-mix(in srgb, var(--dm-light) 45%, transparent) 62%,
+    color-mix(in srgb, var(--dm-light) 14%, transparent) 78%,
+    transparent 96%
+  );
+  opacity: 0.85;
+}
+:root[data-theme] body .dm-corona > :is(.dm-corona-rays, .brand-mark-flare) {
+  background: color-mix(in srgb, var(--dm-light) 82%, #fff);
+  -webkit-mask: url("assets/themes/eclipse-corona-1280.webp") center / 100% no-repeat;
+  mask: url("assets/themes/eclipse-corona-1280.webp") center / 100% no-repeat;
+}
+:root[data-theme] body .dm-corona > .dm-corona-rays {
+  opacity: 0.75;
+}
+:root[data-theme] body .dm-corona > .brand-mark-flare {
+  inset: -9%;
+  opacity: 0;
+}
+.dm-scene:not(.has-track) .dm-corona {
+  opacity: 0.5;
+}
+:root[data-theme="glass-light"] .dm-corona > i {
+  mix-blend-mode: multiply;
+}
+
+/* The words. */
+.dm-story {
+  position: relative;
+  max-width: 32%;
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+.dm-eyebrow {
+  font-size: 13px;
+  font-weight: 600;
+  color: color-mix(in srgb, var(--dm-light) 62%, var(--dm-ink));
+}
+:root:not(#_#_) body #devil-music .dm-title {
+  margin: 0;
+  font-size: clamp(32px, 4.3vw, 62px);
+  font-weight: 300;
+  line-height: 1.04;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  padding-bottom: 0.08em;
+  color: var(--dm-ink);
+}
+:root:not(#_#_) body #devil-music .dm-title.is-long {
+  font-size: clamp(27px, 3.2vw, 46px);
+}
+:root:not(#_#_) body #devil-music .dm-title.is-very-long {
+  font-size: clamp(22px, 2.3vw, 33px);
+  font-weight: 400;
+  letter-spacing: -0.02em;
+  line-height: 1.14;
+}
+:root:not(#_#_) body .dm-actions > button > span:not(.icon) {
+  flex: none;
+  width: auto;
+  margin: 0;
+}
+.dm-artist {
+  margin: 0;
+  font-size: 16px;
+  opacity: 0.78;
+}
+.dm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+:root:not(#_#_) body .dm-actions > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  width: auto;
+  min-height: 44px;
+  height: 44px;
+  justify-content: center;
+  padding: 0 14px;
+  border-radius: 999px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+:root:not(#_#_) body .dm-actions > button[hidden] {
+  display: none;
+}
+:root:not(#_#_) body .dm-actions > .dm-play {
+  padding: 0 20px 0 16px;
+}
+:root:not(#_#_) body .dm-actions > .dm-act:not(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--dm-ink) 9%, transparent);
+}
+
+/* The moon of the theme's sky steps aside: on this page the cover is the eclipse. */
+:root[data-variant="eclipse"] body.music-page.music-view-home .eclipse-sky > .eclipse-orb {
+  opacity: 0;
+}
+/* The greeting becomes one line under the scene, the song's tile is the scene itself. */
+:root:not(#_#_) body #devil-music[data-view="home"] .music-toolbar {
+  display: block;
+  min-height: 0;
+  padding: 0;
+  margin: 0 0 12px;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+:root:not(#_#_) body #devil-music[data-view="home"] .music-toolbar::before,
+:root:not(#_#_) body #devil-music[data-view="home"] .music-toolbar::after {
+  content: none;
+}
+:root:not(#_#_) body #devil-music[data-view="home"] .music-welcome {
+  justify-content: space-between;
+  width: auto;
+}
+:root:not(#_#_) body #devil-music[data-view="home"] .music-welcome-copy h2 {
+  font-size: 27px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+:root[data-theme] body #devil-music[data-view="home"] .music-welcome > .music-welcome-mark {
+  display: none;
+}
+:root:not(#_#_) body #devil-music[data-view="home"] .music-quick-grid > #music-home-hero {
+  display: none;
+}
+
+/* ---------- The doors ---------- */
+#devil-music[data-view="home"] .dm-doors {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+  margin: 6px 0 34px;
+  perspective: 1200px;
+}
+:root:not(#_#_) body .dm-door {
+  position: relative;
+  display: grid;
+  grid-template-rows: 1fr auto;
+  height: 176px;
+  min-width: 0;
+  padding: 12px 15px 14px;
+  border: 0;
+  border-radius: 22px;
+  text-align: left;
+  white-space: normal;
+  color: var(--dm-ink);
+  background:
+    radial-gradient(
+      120% 90% at 70% 0%,
+      color-mix(in srgb, var(--dm-light) 34%, transparent),
+      transparent 70%
+    ),
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--dm-ink) 10%, transparent),
+      color-mix(in srgb, var(--dm-ink) 4%, transparent)
+    );
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.3),
+    inset 0 0 0 1px color-mix(in srgb, var(--dm-ink) 10%, transparent),
+    0 18px 30px -22px #000;
+  transform-style: preserve-3d;
+  transform: rotateX(var(--lx, 0deg)) rotateY(var(--ly, 0deg));
+  cursor: pointer;
+}
+:root:not(#_#_) body .dm-door[aria-pressed="true"] {
+  background:
+    radial-gradient(
+      130% 110% at 70% 0%,
+      color-mix(in srgb, var(--dm-light) 78%, transparent),
+      transparent 82%
+    ),
+    color-mix(in srgb, var(--dm-ink) 6%, transparent);
+}
+.dm-door-art {
+  position: relative;
+  justify-self: end;
+  width: 116px;
+  height: 100px;
+  transform-style: preserve-3d;
+}
+.dm-door-layer {
+  position: absolute;
+  inset: 0;
+}
+.dm-door-layer svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  fill: none;
+  stroke: color-mix(in srgb, var(--dm-ink) 55%, transparent);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.dm-door-layer.is-back {
+  transform: translateZ(8px);
+}
+.dm-door-layer.is-front {
+  transform: translateZ(38px);
+}
+.dm-door-layer.is-front svg {
+  stroke: color-mix(in srgb, var(--dm-light) 55%, #fff);
+}
+.dm-door-layer .solid {
+  fill: color-mix(in srgb, var(--dm-light) 70%, #fff);
+  stroke: none;
+  filter: drop-shadow(0 6px 7px rgb(0 0 0 / 0.55)) drop-shadow(0 -1.5px 0 rgb(255 255 255 / 0.75));
+}
+.dm-door-layer .hole {
+  fill: #0c0b10;
+  stroke: none;
+}
+.dm-door-layer .bold {
+  stroke-width: 6;
+}
+/* Covers on a door: a frame of the video, the artists as stars, two records. */
+.dm-door-covers {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+}
+.dm-door-covers > .music-art {
+  position: absolute;
+  overflow: hidden;
+  margin: 0;
+  background: #0b0b0f;
+  box-shadow:
+    0 0 0 1.5px rgb(255 255 255 / 0.5),
+    0 10px 18px -6px #000;
+}
+.dm-door-covers > .music-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.dm-door[data-door="clip"].has-covers .dm-door-layer.is-back {
+  display: none;
+}
+.dm-door[data-door="clip"] .dm-door-covers > .music-art {
+  inset: 6px auto auto -22px;
+  width: 146px;
+  height: 84px;
+  min-height: 0;
+  aspect-ratio: auto;
+  border-radius: 12px;
+  transform: translateZ(20px);
+}
+.dm-door[data-door="clip"].has-covers .dm-door-layer.is-front {
+  inset: -4px -8px 2px -22px;
+  filter: drop-shadow(0 3px 8px #000);
+}
+.dm-door[data-door="clip"].has-covers .solid {
+  fill: #fff;
+}
+.dm-door[data-door="map"].has-covers .dm-door-layer.is-front {
+  display: none;
+}
+.dm-door[data-door="map"] .dm-door-covers > .music-art {
+  left: calc(var(--px) * 1px - var(--w) / 2);
+  top: calc(var(--py) * 1px - var(--w) / 2);
+  width: var(--w);
+  height: var(--w);
+  border-radius: 50%;
+  transform: translateZ(var(--h));
+}
+.dm-door[data-door="map"] .music-art:nth-child(1) {
+  --px: 66;
+  --py: 52;
+  --w: 50px;
+  --h: 46px;
+}
+.dm-door[data-door="map"] .music-art:nth-child(2) {
+  --px: 24;
+  --py: 28;
+  --w: 34px;
+  --h: 26px;
+}
+.dm-door[data-door="map"] .music-art:nth-child(3) {
+  --px: 104;
+  --py: 24;
+  --w: 32px;
+  --h: 30px;
+}
+.dm-door[data-door="map"] .music-art:nth-child(4) {
+  --px: 20;
+  --py: 78;
+  --w: 26px;
+  --h: 16px;
+}
+.dm-door[data-door="map"] .music-art:nth-child(5) {
+  --px: 106;
+  --py: 80;
+  --w: 24px;
+  --h: 20px;
+}
+.dm-door[data-door="room"].has-covers .dm-door-layer {
+  display: none;
+}
+.dm-door[data-door="room"] .dm-door-covers > .music-art {
+  top: 8px;
+  left: -14px;
+  width: 78px;
+  height: 78px;
+  border-radius: 50%;
+  transform: translateZ(10px);
+}
+.dm-door[data-door="room"] .dm-door-covers > .music-art + .music-art {
+  top: 18px;
+  left: 42px;
+  transform: translateZ(40px);
+}
+.dm-door[data-door="room"] .dm-door-covers > .music-art::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle closest-side,
+    #0b0b0f 11%,
+    rgb(255 255 255 / 0.75) 12% 14%,
+    transparent 15%
+  );
+}
+.dm-door-copy {
+  display: grid;
+  gap: 2px;
+  transform: translateZ(18px);
+}
+.dm-door-copy strong {
+  font-size: 15px;
+  line-height: 1.2;
+}
+.dm-door-copy small {
+  font-size: 12.5px;
+  line-height: 1.3;
+  opacity: 0.74;
+}
+
+/* A song's record looks out of its sleeve under the pointer. */
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  #devil-music[data-view="home"] .dm-door:active {
+    scale: 0.98;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root:not(#_#_) body .dm-sleeve {
+    transition: none;
+    animation: none;
+  }
+}
+/* A narrow page: the words stand over the ring, the ring moves further right. */
+@media (max-width: 1000px) {
+  .dm-sleeve[data-slot="-2"] {
+    --o: 0;
+    visibility: hidden;
+  }
+  .dm-ring {
+    left: 72%;
+  }
+  .dm-story {
+    max-width: 42%;
+  }
+}
+/* The panel clips and its list scrolls: a gutter kept on the panel itself drew its glass edge 10px too narrow. */
+:root:not(#_#_) body #devil-music .music-library-sidebar {
+  scrollbar-gutter: auto;
+}
+:root:not(#_#_) body #devil-music[data-view="home"] .music-toolbar > .eclipse-rim {
+  display: none;
+}
+:root:not(#_#_) body #devil-music[data-view="home"] .music-welcome > .music-sidebar-stats {
+  margin-left: auto;
+}
+/* On light themes the quieter buttons are a tint of the accent, as the panel's own are, not grey glass in a dark rim. */
+:root:not(#_#_):is([data-theme="glass-light"], [data-variant="paper"], [data-variant="sakura"])
+  body
+  .dm-actions
+  > .dm-act {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--rd-accent) 13%, rgb(255 255 255 / 0.55));
+  box-shadow: 0 6px 16px -8px color-mix(in srgb, var(--rd-accent) 55%, transparent);
+}

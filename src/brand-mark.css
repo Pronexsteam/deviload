@@ -1,7 +1,6 @@
-/* The 2.20 mark (an eclipse with a beamed note) wherever the app shows itself, in every theme: beside the name in
-   the sidebar, beside "Devil Music" in the full player, as a looping mark in the Devil Music hero and as the
-   animated icon beside the anniversary line in About. A mark whose picture is missing steps aside (is-missing,
-   set by theme-eclipse.js). The theme rules that hid the old symbol or swapped its picture do not apply to it. */
+/* The app's mark wherever it shows itself, in every theme: beside the name in the sidebar, beside "Devil Music" in
+   the full player, in the greeting and in About. The theme rules that hid the old symbol or swapped its picture do
+   not apply to it. */
 :root[data-theme] body .sidebar .brand-word .brand-symbol.brand-mark-ui {
   display: block;
   content: normal;
@@ -19,12 +18,6 @@
 :root[data-theme] body .sidebar .brand-scene .brand-word {
   position: relative;
   padding-left: 40px;
-}
-:root[data-theme] body .sidebar .brand-scene .brand-word.brand-mark-missing {
-  padding-left: 0;
-}
-:root[data-theme] body .brand-mark-ui.is-missing {
-  display: none !important;
 }
 /* A narrow window keeps the mark, a little smaller. */
 @media (max-width: 1120px) {
@@ -46,7 +39,6 @@
   gap: 8px;
 }
 
-
 .music-character .music-character-halo {
   background: radial-gradient(circle, #e0204a33, #6e0e2414 45%, transparent 68%);
 }
@@ -66,12 +58,6 @@
 }
 :root[data-theme] .about-anniversary strong {
   font-weight: 600;
-}
-
-/* On light themes the mark's red halo would read as a pink haze: only the disc and its rim show. */
-:root:is([data-theme="glass-light"], [data-variant="paper"]) body .brand-mark-ui :is(.brand-mark-halo, .brand-mark-core) {
-  -webkit-mask: radial-gradient(circle, #000 60%, transparent 74%);
-  mask: radial-gradient(circle, #000 60%, transparent 74%);
 }
 
 /* Beside the Devil Music greeting on the home: the mark at 64 pixels. */
@@ -104,7 +90,11 @@
   margin-top: 0;
 }
 @media (max-width: 1120px) {
-  :root[data-theme] body.sidebar-collapsed:not(.music-page) .sidebar #brand-scene .brand-symbol.brand-mark-ui {
+  :root[data-theme]
+    body.sidebar-collapsed:not(.music-page)
+    .sidebar
+    #brand-scene
+    .brand-symbol.brand-mark-ui {
     display: block;
   }
 }
@@ -119,8 +109,7 @@
   min-width: 0;
 }
 
-/* The mark component (brand-mark.js): the core (disc and note) never moves; the halo behind it turns very slowly
-   and swells with the bass, eased so the bass steps blend into one breath. */
+/* The mark component (brand-mark.js): the corona behind the still disc. */
 .brand-mark-ui {
   --mark-size: 32px;
   position: relative;
@@ -130,71 +119,29 @@
   height: var(--mark-size);
   vertical-align: middle;
 }
-.brand-mark-ui > .brand-mark-core {
+.brand-mark-ui > i {
   position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-}
-.brand-mark-ui > .brand-mark-halo {
-  position: absolute;
-  /* The halo's canvas is 13/8 of the core's, centred on it. */
-  left: -31.25%;
-  top: -31.25%;
-  width: 162.5%;
-  height: 162.5%;
-  max-width: none;
-  object-fit: contain;
-  pointer-events: none;
-  opacity: calc(0.75 + var(--mark-bass, 0) * 0.25);
-  scale: calc(1 + var(--mark-bass, 0) * 0.12);
-  transition:
-    opacity 0.6s cubic-bezier(0.22, 1, 0.36, 1),
-    scale 0.6s cubic-bezier(0.22, 1, 0.36, 1);
-}
-/* Without its halo picture, a soft red glow behind plays the halo's part. */
-.brand-mark-ui.no-halo > .brand-mark-halo {
-  display: none;
-}
-.brand-mark-ui::before {
-  content: "";
-  display: none;
-  position: absolute;
-  inset: -30%;
-  border-radius: 50%;
-  pointer-events: none;
-  background: radial-gradient(circle, #ff3b5c4d, #e0204a1f 45%, transparent 70%);
-  opacity: calc(0.35 + var(--mark-bass, 0) * 0.55);
-  transition: opacity 0.6s cubic-bezier(0.22, 1, 0.36, 1);
-}
-.brand-mark-ui.no-halo::before {
   display: block;
+  pointer-events: none;
 }
-@media (prefers-reduced-motion: no-preference) {
-  .brand-mark-ui > .brand-mark-halo {
-    animation: brand-halo-turn 120s linear infinite;
-  }
-  .brand-mark-ui::before {
-    animation: brand-halo-breathe 7s ease-in-out infinite alternate;
-  }
-  :root[data-atmosphere-paused="true"] .brand-mark-ui > .brand-mark-halo,
-  :root[data-atmosphere-paused="true"] .brand-mark-ui::before {
-    animation-play-state: paused;
-  }
-  @keyframes brand-halo-turn {
-    to {
-      rotate: 360deg;
-    }
-  }
-  @keyframes brand-halo-breathe {
-    from {
-      scale: 0.96;
-    }
-    to {
-      scale: 1.06;
-    }
-  }
+.brand-mark-ui > .brand-mark-core {
+  inset: 0;
+  background: url("assets/brand/mark-core-128.png") center / contain no-repeat;
+}
+.brand-mark-ui > :is(.brand-mark-halo, .brand-mark-flare) {
+  inset: -31.25%;
+  background: url("assets/brand/mark-halo-104.png") center / contain no-repeat;
+}
+.brand-mark-ui:is(.composer-mark, .music-welcome-mark) > .brand-mark-core {
+  background-image: url("assets/brand/mark-core-256.png");
+}
+.brand-mark-ui:is(.composer-mark, .music-welcome-mark) > :is(.brand-mark-halo, .brand-mark-flare) {
+  background-image: url("assets/brand/mark-halo-416.png");
+}
+/* The bass: only the opacity changes, which the graphics process does by itself. */
+.brand-mark-ui > .brand-mark-flare {
+  opacity: 0;
+  will-change: opacity;
 }
 
 /* The greeting's mark keeps clear of the header panel's edge, so its halo is never cut. */

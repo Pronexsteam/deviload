@@ -1,0 +1,846 @@
+/* The look of 2.21, over every section and theme. One idea: glass rests quietly and light means something.
+   A control at rest has a thin, dim edge; the pointer brings light to it; what is chosen, and the one main action
+   of a place, carry the colour of the theme (or of the cover that plays). Loaded last.
+
+   :not(#_#_) matches everything and only lends the rule weight: the glass (liquid-lens.css) insists on its own
+   colours with !important and long selectors. */
+:root {
+  --rd-accent: var(--theme-accent, #ff4d6d);
+  --rd-ink: var(--glass-ink, #f4f6f8);
+  --rd-spring: cubic-bezier(0.2, 1.1, 0.3, 1);
+}
+/* Themes lit by the cover take their colour from it. */
+:root:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"]):not(
+    [data-variant="eclipse"],
+    [data-variant="noir"],
+    [data-variant="vinyl"],
+    [data-variant="custom"]
+  ) {
+  --rd-accent: var(--cover-lyric-light, var(--theme-accent, #ff8fa3));
+}
+:root[data-variant="eclipse"] {
+  --rd-accent: #ff5570;
+}
+
+/* ---------- Glass at rest, under the pointer, chosen ---------- */
+:root:not(#_#_) body .is-lens.is-lens-control {
+  --glass-face: rgb(255 255 255 / 0.05);
+  --glass-light: rgb(255 255 255 / 0.12);
+  --glass-rim: 0.22;
+}
+:root:not(#_#_) body .is-lens.is-lens-control:is(:hover, :focus-visible):not(:disabled) {
+  --glass-face: rgb(255 255 255 / 0.12);
+  --glass-light: rgb(255 255 255 / 0.3);
+  --glass-rim: 0.5;
+}
+:root:not(#_#_)
+  body
+  .is-lens.is-lens-control:is(
+    .selected,
+    .active,
+    [aria-pressed="true"],
+    [aria-selected="true"],
+    [aria-checked="true"],
+    [aria-current]:not([aria-current="false"]),
+    [open]
+  ) {
+  --glass-face: color-mix(in srgb, var(--rd-accent) 26%, transparent);
+  --glass-light: color-mix(in srgb, var(--rd-accent) 46%, transparent);
+  --glass-rim: 0.42;
+}
+/* Themes without the lens: the same quiet edge. */
+:root:not(#_#_, .liquid-lens)
+  body
+  :is(button.outline, button.quiet, summary.outline, .library-more > summary):not(:hover, :focus-visible) {
+  border-color: color-mix(in srgb, var(--rd-ink) 13%, transparent);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.08);
+}
+
+/* ---------- The main action ---------- */
+:root:not(#_#_) body button.primary:not(:disabled) {
+  background-image: linear-gradient(
+    180deg,
+    rgb(255 255 255 / 0.34),
+    transparent 46%,
+    color-mix(in srgb, var(--rd-accent) 34%, transparent)
+  );
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.7),
+    0 10px 24px -10px color-mix(in srgb, var(--rd-accent) 85%, transparent);
+  transition:
+    box-shadow 0.25s,
+    translate 0.3s var(--rd-spring),
+    scale 0.15s;
+}
+:root:not(#_#_) body button.primary:is(:hover, :focus-visible):not(:disabled) {
+  translate: 0 -1px;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.9),
+    0 14px 30px -8px var(--rd-accent);
+}
+:root:not(#_#_) body button.primary:active:not(:disabled) {
+  translate: 0;
+  scale: 0.97;
+}
+
+/* ---------- Fields ---------- */
+:root:not(#_#_) body :is(input, textarea, select):focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--rd-accent) 85%, transparent);
+  outline-offset: 2px;
+}
+
+/* ---------- Sidebars ---------- */
+/* Sections are words on the panel; only the open one is a pane, with a lit mark at its side. */
+:root:not(#_#_)
+  body
+  :is(.sidebar .nav, .music-primary-nav button, .music-sidebar-navigation button, .settings-nav > button):not(
+    .active,
+    .selected,
+    [aria-current="page"],
+    [aria-current="true"],
+    [aria-selected="true"],
+    [aria-pressed="true"],
+    :hover,
+    :focus-visible
+  ) {
+  background: none !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+:root:not(#_#_) body .sidebar .nav {
+  position: relative;
+  margin-block: 2px;
+}
+:root:not(#_#_) body .sidebar .nav::after {
+  content: none;
+}
+:root:not(#_#_) body .sidebar .nav::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 3px;
+  height: 20px;
+  border-radius: 0 3px 3px 0;
+  background: var(--rd-accent);
+  box-shadow: 0 0 12px var(--rd-accent);
+  translate: 0 -50%;
+  scale: 1 0;
+  opacity: 0;
+  transition:
+    scale 0.35s var(--rd-spring),
+    opacity 0.2s;
+}
+:root:not(#_#_) body .sidebar .nav:is(.active, [aria-current="page"])::before {
+  scale: 1;
+  opacity: 1;
+}
+:root:not(#_#_) body .sidebar .nav:is(.active, [aria-current="page"]) .nav-icon {
+  color: var(--rd-accent);
+}
+:root:not(#_#_) body .sidebar .nav b {
+  border-radius: 999px;
+}
+
+/* ---------- The bar on top ---------- */
+/* Its buttons share one pane instead of being eight separate rings. */
+:root:not(#_#_) body .topbar-actions {
+  gap: 2px;
+  padding: 4px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--rd-ink) 6%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--rd-ink) 11%, transparent);
+}
+:root:not(#_#_)
+  body
+  .topbar-actions
+  :is(.topbar-actions > button, .quick-theme-toggle, #lang-current):not(
+    :hover,
+    :focus-visible,
+    [aria-expanded="true"]
+  ) {
+  background: none !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+:root:not(#_#_) body .topbar-actions :is(.topbar-actions > button, .quick-theme-toggle, #lang-current) {
+  min-height: 36px;
+  height: 36px;
+}
+
+/* ---------- Headings ---------- */
+/* These sections open with a heading of their own; the page's name stays for screen readers. */
+:root:not(#_#_)
+  body
+  main:is([data-page="library"], [data-page="cinema"], [data-page="editor"])
+  .workspace-heading {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+/* Thanks to supporters: one slim line. */
+:root:not(#_#_) body .supporters-board {
+  min-height: 40px;
+  padding: 3px 6px 3px 14px;
+  border-radius: 999px;
+}
+:root:not(#_#_) body .supporters-board .supporters-heading :is(small, p) {
+  display: none;
+}
+
+/* ---------- Cards ---------- */
+:root:not(#_#_) body .media-library-item {
+  border-radius: 20px;
+  transition: translate 0.35s var(--rd-spring);
+}
+:root:not(#_#_) body .media-library-art img {
+  transition: scale 0.6s var(--rd-spring);
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  :root:not(#_#_) body .media-library-item:hover {
+    translate: 0 -3px;
+  }
+  :root:not(#_#_) body .media-library-item:hover .media-library-art img {
+    scale: 1.045;
+  }
+}
+:root:not(#_#_) body .media-library-type {
+  border-radius: 999px;
+  background: rgb(8 9 12 / 0.6);
+  letter-spacing: 0.04em;
+}
+
+/* ---------- The player ---------- */
+:root:not(#_#_) body .music-dock .music-dock-extras {
+  gap: 4px;
+}
+:root:not(#_#_) body .music-dock .music-dock-extras > .music-icon-button {
+  width: 30px;
+  min-width: 30px;
+  height: 30px;
+  min-height: 30px;
+}
+/* The icons beside the play button need no rings; play itself is the one lit control. */
+:root:not(#_#_)
+  body
+  .music-dock
+  .music-icon-button:not(
+    :hover,
+    :focus-visible,
+    .active,
+    .selected,
+    [aria-pressed="true"],
+    [aria-expanded="true"]
+  ) {
+  background: none !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+/* Outside the music page the player used to take two rows of a window up to 1600 pixels wide. */
+@media (min-width: 1080px) and (max-width: 1600px) {
+  :root:not(#_#_) body:not(.music-page) .music-dock {
+    height: 88px;
+    grid-template-columns: minmax(150px, 1fr) minmax(230px, 1.25fr) auto;
+    grid-template-rows: minmax(0, 1fr);
+    gap: 0 14px;
+    padding: 8px 14px;
+  }
+  :root:not(#_#_) body:not(.music-page) .music-dock > .music-dock-extras {
+    grid-column: 3;
+    grid-row: 1;
+    justify-content: flex-end;
+    align-self: center;
+  }
+  :root:not(#_#_) body:not(.music-page) .music-dock .music-locate {
+    display: none;
+  }
+  :root:not(#_#_) body.has-music-player:not(.music-page) main {
+    padding-bottom: 112px;
+  }
+  :root:not(#_#_) body:not(.music-page) .music-queue-panel {
+    bottom: 112px;
+    max-height: calc(100dvh - 138px);
+  }
+}
+
+/* ---------- Panels ---------- */
+/* The panel's edge catches the light on top only, so the controls inside stand out more than their frame. */
+:root:not(#_#_).liquid-lens:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"])
+  body
+  .is-lens.is-lens-block {
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.24),
+    inset 0 0 0 1px rgb(255 255 255 / 0.07) !important;
+}
+:root:not(#_#_).liquid-lens:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"])
+  body
+  .media-library-item.is-lens:hover {
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.4),
+    inset 0 0 0 1px color-mix(in srgb, var(--rd-accent) 45%, transparent) !important;
+}
+/* A song without a cover gets a sleeve in the theme's colour. */
+:root:not(#_#_) body .media-library-art:not(:has(img)) {
+  background:
+    radial-gradient(
+      90% 120% at 15% 0%,
+      color-mix(in srgb, var(--rd-accent) 42%, transparent),
+      transparent 70%
+    ),
+    radial-gradient(
+      80% 110% at 100% 100%,
+      color-mix(in srgb, var(--rd-accent) 20%, transparent),
+      transparent 70%
+    ),
+    #14151b;
+}
+/* The page's name is a heading, not a card. */
+:root:not(#_#_) body .workspace-heading {
+  border-color: transparent;
+  background: none;
+  box-shadow: none;
+  padding-inline: 0;
+}
+/* The light theme's sidebar stands on light glass: the cover behind the page used to darken it under its own text. */
+:root:not(#_#_)[data-theme="glass-light"]:not([data-variant]) body .sidebar {
+  background: rgb(246 249 253 / 0.78);
+}
+
+/* ---------- Windows ---------- */
+:root:not(#_#_) body .settings-nav > button[aria-pressed="true"] {
+  border-color: transparent;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--rd-accent) 30%, transparent),
+    color-mix(in srgb, var(--rd-accent) 10%, transparent)
+  ) !important;
+  box-shadow: inset 3px 0 0 var(--rd-accent) !important;
+}
+:root:not(#_#_) body .switch[aria-checked="true"] {
+  box-shadow: 0 4px 14px -4px color-mix(in srgb, var(--rd-accent) 80%, transparent);
+}
+/* Devil Convert and Devil Cut. */
+:root:not(#_#_) body :is(.convert-page, .cut-window) button.primary {
+  border-radius: 999px;
+}
+:root:not(#_#_) body.convert-page .convert-wheel .convert-presets button.selected {
+  border-color: color-mix(in srgb, var(--rd-accent) 70%, transparent);
+}
+
+/* ====================================================================================================
+   Layout: content lies on the page, glass is kept for what floats over it (the sidebar, the top bar, the
+   player, menus and windows). One colour marks the one thing to press.
+   ==================================================================================================== */
+:root {
+  --rd-accent-2: oklch(from var(--rd-accent) calc(l - 0.1) calc(c + 0.07) calc(h - 28));
+  --rd-on-accent: #14090d;
+}
+:root[data-theme="glass-light"] {
+  --rd-on-accent: #fff;
+  --rd-accent-2: oklch(from var(--rd-accent) calc(l + 0.08) calc(c + 0.05) calc(h + 24));
+}
+/* A theme with a sky of its own lets the cover warm it, not repaint it. */
+:root:not(#_#_):is(
+    [data-theme="aurora"]:not([data-variant]),
+    [data-theme="prism"]:not([data-variant]),
+    [data-variant="neon"],
+    [data-variant="ocean"],
+    [data-variant="ember"],
+    [data-variant="forest"]
+  ) {
+  --rd-accent: var(--t-a);
+  --rd-accent-2: var(--t-b);
+}
+:root:not(#_#_):is(
+    [data-theme="aurora"]:not([data-variant]),
+    [data-theme="prism"]:not([data-variant]),
+    [data-variant="neon"],
+    [data-variant="ocean"],
+    [data-variant="ember"],
+    [data-variant="forest"],
+    [data-variant="vinyl"]
+  )
+  .ambient-scene {
+  opacity: 0.1 !important;
+}
+:root:not(#_#_)[data-variant="noir"] .ambient-scene {
+  opacity: 0 !important;
+}
+
+/* The main action is the theme's colour. */
+:root:not(#_#_, [data-variant="noir"]) body button.primary:not(:disabled) {
+  color: var(--rd-on-accent) !important;
+  background: linear-gradient(120deg, var(--rd-accent), var(--rd-accent-2)) !important;
+  border-color: transparent !important;
+}
+:root:not(#_#_, [data-variant="noir"]) body button.primary:not(:disabled) .icon {
+  color: inherit;
+}
+
+/* The open section: a filled pill, readable from across the room. */
+:root:not(#_#_) body .sidebar .nav {
+  height: 44px;
+  font-size: 13.5px;
+}
+:root:not(#_#_, [data-variant="noir"]) body .sidebar .nav:is(.active, [aria-current="page"]) {
+  color: var(--rd-on-accent) !important;
+  background: linear-gradient(120deg, var(--rd-accent), var(--rd-accent-2)) !important;
+  border-color: transparent !important;
+  box-shadow: 0 12px 26px -14px var(--rd-accent) !important;
+}
+:root:not(#_#_, [data-variant="noir"])
+  body
+  .sidebar
+  .nav:is(.active, [aria-current="page"])
+  :is(span, .nav-icon) {
+  color: inherit;
+  text-shadow: none;
+}
+:root:not(#_#_, [data-variant="noir"]) body .sidebar .nav:is(.active, [aria-current="page"])::before {
+  content: none;
+}
+:root:not(#_#_) body .sidebar .nav.active b {
+  background: rgb(0 0 0 / 0.22);
+  color: inherit;
+}
+
+/* Sections stand on the page itself, under one large heading. */
+:root:not(#_#_)
+  body
+  main
+  :is(.download-composer, #media-library, #cinema-home, .page-editor, .queue-column > .library) {
+  background: none !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  padding-inline: 0;
+}
+:root:not(#_#_)
+  body
+  main:is([data-page="downloads"], [data-page="library"], [data-page="cinema"], [data-page="editor"]) {
+  display: flex;
+  flex-direction: column;
+}
+/* The thanks to supporters close the page instead of standing between its name and its work. */
+:root:not(#_#_) body main:not([data-page="music"]) > #supporters {
+  order: 9;
+  margin-block: 28px 0;
+}
+:root:not(#_#_) body main[data-page="downloads"] .workspace-heading {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+:root:not(#_#_)
+  body
+  main
+  :is(.media-library-heading h2, #cinema-home-title, .editor-heading h2, #editor-title) {
+  font-size: clamp(30px, 3.6vw, 46px);
+  line-height: 1.05;
+  letter-spacing: -0.035em;
+  font-weight: 750;
+}
+
+/* ---------- Downloads: the link is the page ---------- */
+:root:not(#_#_) body .download-composer {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+  padding-block: 4px 12px;
+}
+:root:not(#_#_) body .download-composer > * {
+  width: 100%;
+  max-width: 860px;
+  margin-inline: auto;
+}
+:root:not(#_#_) body .composer-heading {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  margin: 0;
+  text-align: center;
+}
+:root:not(#_#_) body .composer-mark {
+  --mark-size: 92px;
+  margin: 26px 0 26px;
+}
+:root:not(#_#_) body .composer-heading h2 {
+  font-size: clamp(30px, 4.1vw, 52px);
+  line-height: 1.02;
+  letter-spacing: -0.04em;
+  font-weight: 760;
+}
+:root:not(#_#_) body .composer-heading p {
+  margin: 0;
+  font-size: 14px;
+}
+/* The field holds its own button. */
+:root:not(#_#_) body .composer-link-row {
+  position: relative;
+  gap: 0;
+}
+:root:not(#_#_) body .composer-link-row .quick-link {
+  flex: 1;
+  height: 66px;
+  padding: 0 170px 0 22px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--rd-ink) 8%, transparent) !important;
+  border: 1px solid color-mix(in srgb, var(--rd-ink) 16%, transparent) !important;
+  box-shadow: 0 24px 60px -34px var(--rd-accent) !important;
+  transition:
+    border-color 0.2s,
+    box-shadow 0.3s;
+}
+:root:not(#_#_) body .composer-link-row .quick-link:focus-within {
+  border-color: var(--rd-accent) !important;
+  box-shadow:
+    0 0 0 4px color-mix(in srgb, var(--rd-accent) 22%, transparent),
+    0 26px 70px -28px var(--rd-accent) !important;
+}
+:root:not(#_#_) body .composer-link-row .quick-link input {
+  font-size: 15.5px;
+  outline: none;
+}
+:root:not(#_#_) body .composer-link-row #add {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  height: 50px;
+  min-width: 142px;
+  border-radius: 999px;
+  font-size: 14.5px;
+}
+:root:not(#_#_) body .download-options-row {
+  justify-content: center;
+}
+
+/* ---------- Library: the cover is the card ---------- */
+:root:not(#_#_) body #media-library-grid:not([data-view="small"], [data-view="list"]) {
+  grid-template-columns: repeat(auto-fill, minmax(236px, 1fr));
+  gap: 18px;
+}
+:root:not(#_#_) body #media-library-grid:not([data-view="small"], [data-view="list"]) .media-library-item {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  aspect-ratio: 1 / 1.08;
+  border: 0;
+  border-radius: 24px;
+  background: none !important;
+  color: #fff;
+}
+:root:not(#_#_) body #media-library-grid:not([data-view="small"], [data-view="list"]) .media-library-art {
+  position: absolute;
+  inset: 0;
+  height: auto;
+  border-radius: 24px;
+  overflow: hidden;
+}
+:root:not(#_#_) body #media-library-grid:not([data-view="small"], [data-view="list"]) .media-library-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+:root:not(#_#_)
+  body
+  #media-library-grid:not([data-view="small"], [data-view="list"])
+  .media-library-art::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, transparent 34%, rgb(6 6 10 / 0.55) 60%, rgb(6 6 10 / 0.9));
+  opacity: 1;
+}
+:root:not(#_#_) body #media-library-grid:not([data-view="small"], [data-view="list"]) .media-art-symbol {
+  z-index: 0;
+  translate: 0 -36px;
+  color: #fff;
+}
+:root:not(#_#_) body #media-library-grid:not([data-view="small"], [data-view="list"]) .media-library-info {
+  position: relative;
+  z-index: 1;
+  padding: 0 14px 14px;
+  pointer-events: none;
+}
+:root:not(#_#_) body #media-library-grid:not([data-view="small"], [data-view="list"]) .media-library-info h3 {
+  color: #fff;
+  font-size: 16px;
+  letter-spacing: -0.01em;
+}
+:root:not(#_#_) body #media-library-grid:not([data-view="small"], [data-view="list"]) .media-library-info p {
+  color: rgb(255 255 255 / 0.74);
+}
+:root:not(#_#_) body #media-library-grid:not([data-view="small"], [data-view="list"]) .media-library-actions {
+  border: 0;
+  padding-top: 10px;
+  pointer-events: auto;
+}
+:root:not(#_#_)
+  body
+  #media-library-grid:not([data-view="small"], [data-view="list"])
+  :is(.media-library-actions > button, .library-more > summary) {
+  color: #fff !important;
+  background: rgb(255 255 255 / 0.16) !important;
+  border-color: rgb(255 255 255 / 0.22) !important;
+}
+:root:not(#_#_)
+  body
+  #media-library-grid:not([data-view="small"], [data-view="list"])
+  .media-library-actions
+  > .library-watch {
+  color: #101014 !important;
+  background: #fff !important;
+  border-color: transparent;
+  box-shadow: none !important;
+}
+
+/* ---------- Cinema ---------- */
+:root:not(#_#_) body .cinema-discover-head > .icon {
+  color: var(--rd-accent);
+  scale: 1.35;
+}
+
+/* ---------- Themes: pictures, not a list ---------- */
+:root:not(#_#_) body #quick-theme-menu {
+  width: 452px;
+  padding: 12px;
+  border-radius: 24px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+:root:not(#_#_) body #quick-theme-menu > :not([data-theme-choice]) {
+  grid-column: 1 / -1;
+  width: auto;
+}
+:root:not(#_#_) body #quick-theme-menu > [data-theme-choice] {
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  gap: 6px;
+  min-height: 0;
+  padding: 5px 5px 8px;
+  border: 0;
+  border-radius: 16px;
+  font-size: 11.5px;
+  text-align: center;
+}
+:root:not(#_#_) body #quick-theme-menu > [data-theme-choice] .quick-theme-swatch {
+  width: 100%;
+  height: 58px;
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.14);
+}
+:root:not(#_#_) body #quick-theme-menu > [data-theme-choice][aria-checked="true"] {
+  box-shadow: 0 0 0 2px var(--rd-accent);
+}
+:root:not(#_#_) body #quick-theme-menu > [data-theme-choice][aria-checked="true"]::after {
+  content: none;
+}
+/* Over a cover there is no need for a note or a play sign. */
+:root:not(#_#_) body .media-library-art:has(> img) > .media-art-symbol {
+  display: none;
+}
+/* The open page of Devil Music, filled like the sections. */
+:root:not(#_#_, [data-variant="noir"])
+  body
+  :is(.music-primary-nav, .music-sidebar-navigation)
+  button:is(.active, .selected, [aria-current="page"], [aria-current="true"], [aria-pressed="true"]) {
+  color: var(--rd-on-accent) !important;
+  background: linear-gradient(120deg, var(--rd-accent), var(--rd-accent-2)) !important;
+  box-shadow: 0 12px 26px -14px var(--rd-accent) !important;
+}
+:root:not(#_#_, [data-variant="noir"])
+  body
+  :is(.music-primary-nav, .music-sidebar-navigation)
+  button:is(.active, .selected, [aria-current="page"], [aria-current="true"], [aria-pressed="true"])
+  :is(.icon, span) {
+  color: inherit;
+}
+/* The sky shows through the page. */
+:root:not(#_#_):is(
+    [data-theme="aurora"]:not([data-variant]),
+    [data-theme="prism"]:not([data-variant]),
+    [data-variant="neon"],
+    [data-variant="ocean"],
+    [data-variant="ember"],
+    [data-variant="forest"]
+  )
+  body
+  main {
+  background: none !important;
+}
+:root:not(#_#_)[data-variant="sakura"] {
+  --rd-accent-2: #ff7d8f;
+}
+:root:not(#_#_)[data-variant="sakura"] body .sidebar {
+  background: rgb(255 246 249 / 0.6);
+}
+/* In a theme with its own light the play button wears it too. */
+:root:not(#_#_):is(
+    [data-theme="aurora"]:not([data-variant]),
+    [data-theme="prism"]:not([data-variant]),
+    [data-variant="neon"],
+    [data-variant="ocean"],
+    [data-variant="ember"],
+    [data-variant="forest"],
+    [data-variant="sakura"]
+  )
+  body
+  :is(.music-dock, .music-stage) {
+  --player-primary: var(--rd-accent);
+  --player-on-primary: var(--rd-on-accent);
+}
+:root:not(#_#_, [data-variant="noir"]) body .music-dock .music-play-button {
+  color: var(--rd-on-accent) !important;
+  background:
+    radial-gradient(90% 70% at 34% 12%, rgb(255 255 255 / 0.55), transparent 60%),
+    linear-gradient(140deg, var(--rd-accent), var(--rd-accent-2)) !important;
+}
+:root:not(#_#_) body #quick-theme-menu {
+  min-width: min(452px, calc(100vw - 24px));
+}
+/* The voice DJ's card is dark in every theme, so its words are light in every theme. */
+:root:not(#_#_) body #devil-music .music-voice-dj-card,
+:root:not(#_#_) body #devil-music .music-voice-dj-card :is(strong, span, .quiet) {
+  color: #fff;
+}
+:root:not(#_#_)[data-variant="sakura"] body #devil-music :is(.music-library-sidebar, .music-main-content) {
+  background: rgb(255 246 249 / 0.62);
+}
+:root:not(#_#_)[data-variant="noir"] {
+  --rd-accent: #fff;
+  --rd-accent-2: #8d8d96;
+}
+:root:not(#_#_)[data-variant="eclipse"] {
+  --rd-accent-2: #b3102f;
+  --rd-on-accent: #fff;
+}
+
+/* What scrolls under the top bar goes out softly instead of running through its words. */
+:root {
+  --rd-ground: var(--t-ground, #0b0a0e);
+}
+:root[data-theme="glass-light"] {
+  --rd-ground: var(--t-ground, #f3f5fa);
+}
+:root.is-scrolled:not(#_#_) body main:not([data-page="music"]) > .topbar::before {
+  content: "" !important;
+  display: block;
+  inset: -34px -18px -14px;
+  background: linear-gradient(180deg, var(--rd-ground) 68%, transparent) !important;
+  border: 0;
+  box-shadow: none;
+  opacity: 1;
+}
+
+/* Cinema: the topics are places to go, not filters. */
+:root:not(#_#_) body #cinema-topics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 12px;
+}
+:root:not(#_#_) body #cinema-home .cinema-topic {
+  --a: #1f9d6b;
+  --b: #0b4a5e;
+  display: flex;
+  align-items: flex-end;
+  height: 104px;
+  padding: 14px 16px;
+  border: 0 !important;
+  border-radius: 20px;
+  color: #fff !important;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.15;
+  text-align: left;
+  white-space: normal;
+  background:
+    radial-gradient(70% 90% at 96% 0%, rgb(255 255 255 / 0.34), transparent 70%),
+    linear-gradient(135deg, var(--a), var(--b)) !important;
+  box-shadow: none !important;
+  transition: transform 0.25s var(--rd-spring, ease);
+}
+:root:not(#_#_) body #cinema-home .cinema-topic:nth-child(5n + 2) {
+  --a: #6d5bff;
+  --b: #1d1a63;
+}
+:root:not(#_#_) body #cinema-home .cinema-topic:nth-child(5n + 3) {
+  --a: #0fa3d8;
+  --b: #0d3a7a;
+}
+:root:not(#_#_) body #cinema-home .cinema-topic:nth-child(5n + 4) {
+  --a: #ec3f6f;
+  --b: #6b1140;
+}
+:root:not(#_#_) body #cinema-home .cinema-topic:nth-child(5n) {
+  --a: #f08a34;
+  --b: #8a2a1c;
+}
+:root:not(#_#_) body #cinema-home .cinema-topic:hover {
+  transform: translateY(-3px);
+}
+:root:not(#_#_) body #cinema-home .cinema-topic[aria-pressed="true"] {
+  outline: 2px solid var(--rd-accent);
+  outline-offset: 3px;
+}
+:root:not(#_#_) body .cinema-home-actions {
+  justify-content: flex-start;
+}
+:root:not(#_#_, [data-variant="noir"]) body .sidebar .nav:is(.active, [aria-current="page"]) .nav-icon {
+  color: var(--rd-on-accent) !important;
+}
+/* Devil Cut: two shelves of the same height, ready to be filled. */
+:root:not(#_#_) body .editor-home-columns > div {
+  min-height: 260px;
+  padding: 20px;
+  border-radius: 24px;
+}
+:root:not(#_#_) body .editor-home-columns h3 {
+  font-size: 17px;
+}
+
+/* The line between the choices of what to save and how. */
+:root:not(#_#_) body .download-extras {
+  border-left-color: color-mix(in srgb, var(--rd-ink, currentColor) 18%, transparent);
+}
+
+/* The converter's light theme: the coast stays a hint behind the text, as in the main window. */
+:root:not(#_#_)[data-theme="glass-light"]:not([data-variant]) body.convert-page::before {
+  background-image:
+    linear-gradient(rgb(240 244 249 / 0.84), rgb(240 244 249 / 0.84)), url("assets/themes/coast.png") !important;
+}
+
+/* The full player without lyrics: the moon and the song stand in the middle of the window, not at its lower edge,
+   and the moon takes the room there is. */
+@media (min-width: 761px) {
+  :root:not(#_#_) body #music-now-playing.is-immersive:not(.has-lyrics) .music-stage-layout {
+    align-items: center;
+    min-height: 0;
+    height: calc(100dvh - 150px);
+  }
+  :root:not(#_#_) body #music-now-playing.is-immersive:not(.has-lyrics) .music-stage-art .music-now-art {
+    width: min(42vw, 60vh, 640px);
+  }
+  :root:not(#_#_)
+    body
+    #music-now-playing.is-immersive:not(.has-lyrics)
+    .music-stage-details
+    > .music-eyebrow {
+    text-align: center;
+  }
+}
+/* The corona's rays reach past the window's edge; they must not make the player scroll. */
+@media (min-width: 761px) and (min-height: 640px) {
+  :root:not(#_#_) body #music-now-playing.is-immersive:not(.has-lyrics) {
+    overflow: hidden;
+  }
+}

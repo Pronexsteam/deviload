@@ -24,7 +24,7 @@ test("Eclipse is a theme of its own over Prism, and Ambient stays the default", 
   assert.match(variants, /:root\[data-theme\]\[data-variant="eclipse"\] \{/);
   // The corona keeps still while the window is hidden, whatever its own animation rule says.
   assert.match(variants, /\[data-variant="eclipse"\]\[data-atmosphere-paused="true"\] body::before \{\s*animation-play-state: paused !important;/);
-  for (const file of ["src/music-mini.js", "src/music-remote.js"]) assert.match(read(file), /"eclipse"\]/, file);
+  for (const file of ["src/music-mini.js", "src/music-remote.js"]) assert.match(read(file), /"eclipse"[,\]]/, file);
 });
 
 test("the corona follows the bass in steps, only in Eclipse", () => {
@@ -51,6 +51,7 @@ test("the corona follows the bass in steps, only in Eclipse", () => {
   pulseCorona(node, 0.9, page("prism", false));
   assert.equal(writes.length, 2);
 });
+
 
 function introPage() {
   const appended = [],
@@ -259,39 +260,11 @@ test("the eclipse cycle: one phase, kept across restarts, totality and the diamo
 test("the marks pulse with the bass in steps, each written only when the step changes", async () => {
   const { pulseMarks } = await import("../src/theme-eclipse.js");
   const writes = [];
-  const mark = { isConnected: true, style: { setProperty: (k, v) => writes.push([k, v]), removeProperty: k => writes.push([k, null]) } };
+  const mark = { isConnected: true, style: { set opacity(value) { writes.push(value); } } };
   const page = { querySelectorAll: () => [mark] };
-  assert.equal(pulseMarks(0.42, page, 1), 0.4);
-  assert.equal(pulseMarks(0.41, page, 2), 0.4);
-  assert.deepEqual(writes, [["--mark-bass", "0.4"]]);
+  assert.equal(pulseMarks(0.425, page, 1), 0.42);
+  assert.equal(pulseMarks(0.418, page, 2), 0.42);
+  assert.deepEqual(writes, ["0.42"]);
   pulseMarks(0, page, 3);
-  assert.deepEqual(writes.at(-1), ["--mark-bass", null], "silence clears it");
-});
-
-test("the mark component: a still core in front, its halo behind at 13/8, each chosen by srcset", async () => {
-  const { createBrandMark, markSrcset, HALO_SIZES } = await import("../src/brand-mark.js");
-  assert.equal(markSrcset("mark-core", 32), "assets/brand/mark-core-32.png 32w, assets/brand/mark-core-64.png 64w, assets/brand/mark-core-96.png 96w");
-  assert.equal(markSrcset("mark-halo", 52, HALO_SIZES), "assets/brand/mark-halo-52.png 52w, assets/brand/mark-halo-104.png 104w, assets/brand/mark-halo-208.png 208w");
-  const listeners = new Map();
-  const node = tag => ({
-    tag, className: "", dataset: {}, children: [], childElementCount: 0,
-    style: { setProperty(k, v) { this[k] = v; } },
-    classList: { names: new Set(), add(n) { this.names.add(n); }, contains(n) { return this.names.has(n); } },
-    setAttribute() {},
-    addEventListener(name, fn) { listeners.set(this.className + ":" + name, fn); },
-    append(...items) { this.children.push(...items); this.childElementCount = this.children.length; },
-  });
-  const mark = createBrandMark(64, "music-welcome-mark", { createElement: node });
-  assert.equal(mark.className, "brand-mark-ui music-welcome-mark");
-  assert.deepEqual(mark.children.map(child => child.className), ["brand-mark-halo", "brand-mark-core"], "the halo lies behind the core");
-  const [halo, core] = mark.children;
-  assert.match(core.srcset, /mark-core-64\.png 64w/);
-  assert.equal(halo.sizes, "104px");
-  assert.match(halo.srcset, /mark-halo-104\.png 104w/);
-  listeners.get("brand-mark-halo:error")();
-  assert.ok(mark.classList.contains("no-halo"), "without its halo the mark stays, still");
-  listeners.get("brand-mark-core:error")();
-  assert.ok(mark.classList.contains("is-missing"), "without its core it steps aside");
-  for (const size of [24, 32, 48, 64, 96, 128, 256]) assert.ok(readFileSync(new URL(`../src/assets/brand/mark-core-${size}.png`, import.meta.url)).length > 100);
-  for (const size of HALO_SIZES) assert.ok(readFileSync(new URL(`../src/assets/brand/mark-halo-${size}.png`, import.meta.url)).length > 100);
+  assert.equal(writes.at(-1), "", "silence clears it");
 });

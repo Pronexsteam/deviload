@@ -41,12 +41,13 @@ pub struct Watch {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct WatchView { id: u64, url: String, title: String, quality: String, checked_at: u64, queued: u64, error: String, kind: String }
+pub struct WatchView { id: u64, url: String, title: String, quality: String, checked_at: u64, queued: u64, error: String, kind: String, collection: String, syncs: bool }
 
 impl From<&Watch> for WatchView {
     fn from(w: &Watch) -> Self {
         Self { id: w.id, url: w.url.clone(), title: w.title.clone(), quality: w.options.quality.clone(),
-            checked_at: w.checked_at, queued: w.queued, error: w.error.clone(), kind: w.kind.clone() }
+            checked_at: w.checked_at, queued: w.queued, error: w.error.clone(), kind: w.kind.clone(),
+            collection: w.options.collection.clone(), syncs: is_playlist(w) }
     }
 }
 
@@ -290,6 +291,22 @@ pub fn check(engine: &Engine, id: u64) -> Result<(String, usize), String> {
     Ok((title, count))
 }
 
+// The whole playlist again, with the format and folder it was added with: the download archive skips what is
+// already here, so only the missing entries are fetched, however old they are.
+fn sync_options(options: &Options) -> Options { Options { archive: true, ..playlist_options(options, String::new()) } }
+
+pub fn sync(engine: &Engine, id: u64) -> Result<bool, String> {
+    let _guard = WATCH_LOCK.lock().unwrap();
+    let watch = load(&engine.dir).into_iter().find(|w| w.id == id).ok_or("The list is not watched any more")?;
+    if !is_playlist(&watch) { return Err("Only a playlist can be synced as a whole".into()); }
+    let options = crate::resolve_auth(sync_options(&watch.options), &watch.url, &engine.dir);
+    let mut d = engine.data.lock().unwrap();
+    let old = d.clone();
+    let added = queue_urls(&mut d, vec![watch.url], &options, None, true) > 0;
+    if let Err(e) = save(&engine.dir, &d) { *d = old; return Err(e); }
+    Ok(added)
+}
+
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Found { title: String, count: usize, artist: bool }
@@ -342,6 +359,13 @@ pub async fn watch_add(url: String, options: Options, artist: Option<bool>, back
     }
     announce(&app, None, artist);
     Ok(WatchView::from(&watch))
+}
+
+/// Fetches what is missing from a watched playlist; false when that is already in the queue.
+#[tauri::command]
+pub async fn watch_sync(id: u64, engine: tauri::State<'_, Engine>) -> Result<bool, String> {
+    let engine = engine.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || sync(&engine, id)).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -440,6 +464,17 @@ mod tests {
         assert!(!options.playlist && options.playlist_items.is_empty() && options.clip_start.is_none());
         assert_eq!((options.clip_format.as_str(), options.format_id.as_str()), ("source", ""));
         assert!(options.validate().is_ok());
+    }
+
+    #[test]
+    fn a_sync_asks_for_the_whole_playlist_and_skips_what_the_first_download_saved() {
+        let first = Options { playlist: true, quality: "opus".into(), collection: "Road".into(), ..Options::default() };
+        let synced = sync_options(&watch_options(Options { archive: false, ..first.clone() }));
+        assert!(synced.playlist && synced.archive && synced.playlist_items.is_empty());
+        assert_eq!((synced.quality.as_str(), synced.collection.as_str()), ("opus", "Road"));
+        assert_eq!(synced.archive_path(Path::new(".")), first.archive_path(Path::new(".")), "one archive for both");
+        assert_eq!(first.archive_path(Path::new(".")), Options { collection: String::new(), ..first.clone() }.archive_path(Path::new(".")));
+        assert!(Options { collection: "x".repeat(41), ..first }.validate().is_err());
     }
 
     #[test]

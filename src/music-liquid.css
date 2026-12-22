@@ -79,8 +79,7 @@ body.music-mini-page .mini-timeline .music-liquid:is(:hover, .is-dragging) {
       color-mix(in srgb, var(--player-primary, #9ad0ff) 70%, #000),
       var(--player-primary, #9ad0ff)
     );
-  box-shadow: 0 0 calc(8px + var(--orb-energy, 0) * 10px)
-    color-mix(in srgb, var(--player-primary, #9ad0ff) 45%, transparent);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--player-primary, #9ad0ff) 45%, transparent);
 }
 /* The knob: a small white capsule at rest. Taken hold of, it turns into a clear glass lens over the groove,
    the liquid glass moment, and turns white again when let go. */

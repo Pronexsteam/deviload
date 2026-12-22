@@ -51,7 +51,7 @@ fn song(answer: &Value) -> Option<Value> {
         "offset": number(&found["offset"]), "skew": number(&found["timeskew"])}))
 }
 
-fn recognize(uri: &str, samplems: u32) -> Result<Option<Value>, String> {
+pub(crate) fn recognize(uri: &str, samplems: u32) -> Result<Option<Value>, String> {
     checked(uri, samplems)?;
     let _ = rustls::crypto::ring::default_provider().install_default();
     let proxy = crate::PROXY.lock().map(|p| p.clone()).unwrap_or_default();
@@ -75,9 +75,13 @@ const SAMPLE_RATE: u32 = 16_000;
 const NO_SOUND: &str = "Nothing is playing on this computer. Start the song, then try again.";
 const NO_FILE_SOUND: &str = "Could not read sound from this file.";
 const NO_LISTENING: &str = "Could not listen to this computer's sound.";
+#[cfg(windows)]
+const NO_MICROPHONE: &str = "Could not listen to the microphone.";
+#[cfg(windows)]
+const STOPPED: &str = "stopped";
 
 /// Mono floats at any rate become signed 16-bit samples at 16 kHz, as little-endian bytes in base64.
-fn to_payload(mono: &[f32], rate: u32) -> String {
+pub(crate) fn to_payload(mono: &[f32], rate: u32) -> String {
     let out_len = (mono.len() as u64 * SAMPLE_RATE as u64 / rate.max(1) as u64) as usize;
     let mut bytes = Vec::with_capacity(out_len * 2);
     for i in 0..out_len {
@@ -91,20 +95,33 @@ fn to_payload(mono: &[f32], rate: u32) -> String {
     base64::engine::general_purpose::STANDARD.encode(bytes)
 }
 
-/// Records what the default output device plays (WASAPI loopback), mixed to mono.
+/// What is listened to: the sound of this computer, or a microphone (its Windows ID, empty for the usual one).
+#[cfg_attr(not(feature = "music-core"), allow(dead_code))]
+pub(crate) enum Ear<'a> { Computer, Microphone(&'a str) }
+
+pub(crate) fn capture_output(seconds: u32) -> Result<(Vec<f32>, u32), String> { capture(Ear::Computer, seconds, |_| true) }
+
+/// Records what the default output device plays (WASAPI loopback) or what a microphone hears, mixed to mono.
+/// `going` is told the loudness about ten times a second and ends the recording by answering false.
 #[cfg(windows)]
-fn capture_output(seconds: u32) -> Result<(Vec<f32>, u32), String> {
-    use windows::Win32::Media::Audio::{eConsole, eRender, IAudioCaptureClient, IAudioClient, IMMDeviceEnumerator, MMDeviceEnumerator, AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK};
+pub(crate) fn capture(ear: Ear, seconds: u32, mut going: impl FnMut(f32) -> bool) -> Result<(Vec<f32>, u32), String> {
+    use windows::Win32::Media::Audio::{eCapture, eConsole, eRender, IAudioCaptureClient, IAudioClient, IMMDeviceEnumerator, MMDeviceEnumerator, AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK};
     use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_ALL, COINIT_MULTITHREADED};
-    let failed = |_| NO_LISTENING.to_string();
+    let microphone = matches!(ear, Ear::Microphone(_));
+    let failed = |_| if microphone { NO_MICROPHONE.to_string() } else { NO_LISTENING.to_string() };
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         let enumerator: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).map_err(failed)?;
-        let device = enumerator.GetDefaultAudioEndpoint(eRender, eConsole).map_err(failed)?;
+        let device = match ear {
+            Ear::Computer => enumerator.GetDefaultAudioEndpoint(eRender, eConsole),
+            Ear::Microphone("") => enumerator.GetDefaultAudioEndpoint(eCapture, eConsole),
+            // A microphone that has been unplugged gives way to the usual one.
+            Ear::Microphone(id) => enumerator.GetDevice(&windows::core::HSTRING::from(id)).or_else(|_| enumerator.GetDefaultAudioEndpoint(eCapture, eConsole)),
+        }.map_err(failed)?;
         let client: IAudioClient = device.Activate(CLSCTX_ALL, None).map_err(failed)?;
         let format = client.GetMixFormat().map_err(failed)?;
         let (channels, rate, bits) = ((*format).nChannels.max(1) as usize, (*format).nSamplesPerSec, (*format).wBitsPerSample);
-        let started = client.Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK, 10_000_000, 0, format, None);
+        let started = client.Initialize(AUDCLNT_SHAREMODE_SHARED, if microphone { 0 } else { AUDCLNT_STREAMFLAGS_LOOPBACK }, 10_000_000, 0, format, None);
         CoTaskMemFree(Some(format as *const _));
         started.map_err(failed)?;
         let capture: IAudioCaptureClient = client.GetService().map_err(failed)?;
@@ -113,6 +130,7 @@ fn capture_output(seconds: u32) -> Result<(Vec<f32>, u32), String> {
         let deadline = std::time::Instant::now() + Duration::from_secs(seconds as u64 + 2);
         let mut mono: Vec<f32> = Vec::with_capacity(wanted);
         let mut heard = false;
+        let mut told = 0usize;
         while mono.len() < wanted && std::time::Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(20));
             let mut packet = capture.GetNextPacketSize().unwrap_or(0);
@@ -134,15 +152,20 @@ fn capture_output(seconds: u32) -> Result<(Vec<f32>, u32), String> {
                 let _ = capture.ReleaseBuffer(frames);
                 packet = capture.GetNextPacketSize().unwrap_or(0);
             }
+            if mono.len() >= told + rate as usize / 10 {
+                let loud = mono[told..].iter().fold(0f32, |top, value| top.max(value.abs()));
+                told = mono.len();
+                if !going(loud) { let _ = client.Stop(); return Err(STOPPED.into()); }
+            }
         }
         let _ = client.Stop();
         // Windows sends no packets at all while nothing plays.
-        if !heard { return Err(NO_SOUND.into()); }
+        if !heard { return Err(if microphone { NO_MICROPHONE } else { NO_SOUND }.into()); }
         Ok((mono, rate))
     }
 }
 #[cfg(not(windows))]
-fn capture_output(_seconds: u32) -> Result<(Vec<f32>, u32), String> {
+pub(crate) fn capture(_ear: Ear, _seconds: u32, _going: impl FnMut(f32) -> bool) -> Result<(Vec<f32>, u32), String> {
     Err("Recognising this computer's sound is available on Windows.".into())
 }
 
@@ -155,7 +178,7 @@ pub async fn music_capture_output(window: tauri::WebviewWindow, seconds: Option<
 }
 
 /// A dozen seconds from a file the person picks, decoded by FFmpeg: from 30 s in when the song is that long.
-fn decode_file(path: &std::path::Path) -> Result<String, String> {
+pub(crate) fn decode_file(path: &std::path::Path) -> Result<String, String> {
     let ffmpeg = crate::binary("ffmpeg")?;
     let read = |start: &str| -> Result<Vec<u8>, String> {
         let mut command = crate::command(&ffmpeg);

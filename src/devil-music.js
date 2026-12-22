@@ -53,6 +53,7 @@ import { wireScrobbling } from "./music-scrobble.js";
 import { wireGlassOrb, wireGlassButtons } from "./music-glass.js";
 import { wireResultKeys } from "./music-results-keys.js";
 import { createMusicHomeTiles } from "./music-home-tiles.js";
+import { createMusicScene, createMusicDoors } from "./music-scene.js";
 import { revealView, cascadeIn, flyFrom } from "./music-transitions.js";
 import { transitionPlan, sameAlbum } from "./music-transition-model.js";
 import { createSleepTimer, sleepLabel, SLEEP_MINUTES } from "./music-sleep.js";
@@ -374,6 +375,9 @@ export function createMusic({ invoke, onDownload, storage }) {
   let contextMenu = null;
   let librarySidebar = null,
     homeHero = null,
+    homeScene = null,
+    homeDoors = null,
+    openStats = null,
     homeTiles = null,
     miniPlayer = null,
     musicRoom = null,
@@ -1062,7 +1066,10 @@ export function createMusic({ invoke, onDownload, storage }) {
   const markBanners = () => {
     const page = $("devil-music"),
       shelves = $("music-shelves");
-    page.classList.toggle("has-collection-banner", !!shelves.querySelector(":scope > .music-collection-banner"));
+    page.classList.toggle(
+      "has-collection-banner",
+      !!shelves.querySelector(":scope > .music-collection-banner"),
+    );
     page.classList.toggle(
       "has-feature-banner",
       !!shelves.querySelector(":scope > :is(.music-collection-banner, .music-playlist-feature)"),
@@ -1272,7 +1279,8 @@ export function createMusic({ invoke, onDownload, storage }) {
       changed = !!djSource && source !== djSource;
     if (source !== djSource) {
       if (playbackSourceContext.id === DAYLIST_ID) voiceDj.expect("daylist-start");
-      if (playbackSourceContext.kind === "mood" && playbackSourceContext.id === "focus") voiceDj.expect("focus");
+      if (playbackSourceContext.kind === "mood" && playbackSourceContext.id === "focus")
+        voiceDj.expect("focus");
     }
     djSource = source;
     if (sleep.mode === "time" && sleep.remaining() < 6 * 60000) voiceDj.expect("sleep-ending");
@@ -2182,18 +2190,30 @@ export function createMusic({ invoke, onDownload, storage }) {
       // The song after this one, so the video behind the player can be ready when it starts.
       upcoming: queue[plannedNext()] || null,
     });
-    if (view === "home")
-      homeHero?.update(
-        current ||
-          saved.recent[0] ||
-          saved.favorites[0] ||
-          sections.flatMap(s => s.items).find(x => x.kind === "song"),
-        !!current,
-        !!current && !audio.paused,
-      );
+    if (view === "home") updateHomeHero();
     miniPlayer?.sync();
     syncNativeControls();
     discordPresence.sync();
+  }
+  // The song the home stands on: the one playing, else the last one heard, else the first one offered.
+  function updateHomeHero() {
+    const offered = sections.flatMap(section => section.items).filter(item => item.kind === "song"),
+      item = current || saved.recent[0] || saved.favorites[0] || offered[0],
+      playing = !!current && !audio.paused;
+    homeHero?.update(item, !!current, playing);
+    homeScene?.update({
+      item,
+      playing,
+      resume: !!current,
+      queue: current ? queue : [],
+      others: [...offered, ...saved.recent],
+    });
+    homeDoors?.update({
+      item,
+      next:
+        (current && queue[plannedNext()]) || saved.recent.find(song => song.id !== item?.id) || offered[1],
+      songs: [...saved.recent, ...saved.favorites, ...offered],
+    });
   }
   function syncNativeControls() {
     if (!window.__TAURI__?.core?.invoke) return;
@@ -3300,7 +3320,9 @@ export function createMusic({ invoke, onDownload, storage }) {
       // The voice DJ listens for this (announceSong): the song leaving and the one coming, before either changes.
       if (origin !== "room")
         globalThis.dispatchEvent?.(
-          new CustomEvent("music-song-change", { detail: { from: current, to: queue[position], skipped, mix } }),
+          new CustomEvent("music-song-change", {
+            detail: { from: current, to: queue[position], skipped, mix },
+          }),
         );
     }
     diagnostics.record(recovery ? "recovery" : "source", "requested");
@@ -4576,15 +4598,7 @@ export function createMusic({ invoke, onDownload, storage }) {
     const root = $("music-shelves");
     root.replaceChildren();
     enhanceMusicShelves(root);
-    if (view === "home")
-      homeHero?.update(
-        current ||
-          saved.recent[0] ||
-          saved.favorites[0] ||
-          sections.flatMap(s => s.items).find(x => x.kind === "song"),
-        !!current,
-        !!current && !audio.paused,
-      );
+    if (view === "home") updateHomeHero();
     root.classList.toggle("music-results", view !== "home");
     if (view === "library") {
       library.overview(root);
@@ -4611,9 +4625,7 @@ export function createMusic({ invoke, onDownload, storage }) {
     if (view === "home") {
       homeTiles?.render();
       homeWrapped?.(root);
-      const djCard = voiceDj?.homeCard(),
-        dayCard = daylist?.card();
-      if (djCard) root.append(djCard);
+      const dayCard = daylist?.card();
       if (dayCard) root.append(dayCard);
       interestUI.render(root, { compact: true });
     }
@@ -4779,7 +4791,12 @@ export function createMusic({ invoke, onDownload, storage }) {
       actions.append(start);
       if (playlist.daylist && hasTracks)
         actions.append(
-          button(t("Save as playlist"), null, () => library.createFrom(playlist.items, playlist.name), "outline small"),
+          button(
+            t("Save as playlist"),
+            null,
+            () => library.createFrom(playlist.items, playlist.name),
+            "outline small",
+          ),
         );
       $("music-library-tools").hidden = playlist.items.length < 2;
       if (!playlist.smart)
@@ -5062,6 +5079,13 @@ export function createMusic({ invoke, onDownload, storage }) {
       root.append(shelf);
     }
     enhanceMusicShelves(root);
+    if (view === "home") {
+      // The news stands between the shelves: the page opens with music.
+      const djCard = voiceDj?.homeCard(),
+        first = root.querySelector(":scope > .music-shelf");
+      if (djCard && first) first.after(djCard);
+      else if (djCard) root.append(djCard);
+    }
     if (continuation && ["search", "browse"].includes(view)) {
       const more = button(t("Load more"), null, loadMore, "music-filter-chip");
       more.disabled = morePending;
@@ -6628,6 +6652,7 @@ export function createMusic({ invoke, onDownload, storage }) {
       }),
     });
     const card = librarySidebar.stats;
+    openStats = (from, period) => statsWindow.open(from, period);
     card.tabIndex = 0;
     card.setAttribute("role", "button");
     card.setAttribute("aria-haspopup", "dialog");
@@ -6676,6 +6701,25 @@ export function createMusic({ invoke, onDownload, storage }) {
       } else playItems([item]);
     },
   });
+  const playHere = item => {
+    if (item.id !== current?.id) {
+      const inQueue = queue.some(song => song.id === item.id);
+      playItems(inQueue ? queue : [item], item.id);
+    } else if (audio.paused) togglePlay();
+    else presentation.open();
+  };
+  homeScene = createMusicScene({
+    cover,
+    button,
+    onPlay: playHere,
+    onWave: () => originalStart.click(),
+    onLyrics: () => {
+      presentation.open();
+      if (!document.querySelector("#music-now-playing.has-lyrics")) presentation.toggleLyrics();
+    },
+    onClip: () => $("music-clip-open").click(),
+  });
+  document.querySelector("#devil-music .music-toolbar").after(homeScene.root);
   const playerState = () => ({
     id: current?.id || "",
     artists: current?.artists || [],
@@ -6891,6 +6935,53 @@ export function createMusic({ invoke, onDownload, storage }) {
     onView: target => (target === "offline" ? showOffline() : showLocal(target)),
     onPlaylist: showPlaylist,
   });
+  // What Devil Music can do besides playing, on the home instead of only in menus.
+  homeDoors = createMusicDoors({
+    button,
+    cover,
+    doors: [
+      {
+        id: "clip",
+        title: () => t("Music video"),
+        text: () => t("The song's own video"),
+        open: () => $("music-clip-open").click(),
+      },
+      {
+        id: "map",
+        title: () => t("Your taste map"),
+        text: () => t("Your artists as a galaxy"),
+        open: node => openStats?.(node, "map"),
+      },
+      {
+        id: "dj",
+        title: () => t("Voice DJ"),
+        text: () => t("A voice between songs"),
+        open: () => voiceDjButton.click(),
+        target: voiceDjButton,
+      },
+      {
+        id: "room",
+        title: () => t("Listen together"),
+        text: () => t("One song for all your friends"),
+        open: () => $("music-room-open").click(),
+      },
+      {
+        id: "listen",
+        title: () => t("What's playing?"),
+        text: () => t("Names the song it hears"),
+        open: () => recognizer.listen(),
+      },
+      {
+        id: "cast",
+        title: () => t("TV and speakers"),
+        text: () => t("Music across the room"),
+        open: () => cast.trigger.click(),
+        target: cast.trigger,
+      },
+    ],
+  });
+  document.querySelector("#devil-music .music-content-heading").after(homeDoors.root);
+  updateHomeHero();
   const musicLayout = wireMusicLayout({ workspace: $("devil-music") });
   wireMusicTopbar();
   // The first visit to Devil Music walks through the main controls; music settings can replay it.

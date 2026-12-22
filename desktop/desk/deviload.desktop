@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Deviload
+Comment=Music, cinema, downloads and editing in one place
+Comment[ru]=Музыка, кино, загрузки и монтаж в одном месте
+Comment[es]=Música, cine, descargas y edición en un solo lugar
+Exec=deviload
+Icon=deviload
+Categories=AudioVideo;Audio;Video;Player;
+StartupWMClass=deviload

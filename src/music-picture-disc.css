@@ -28,8 +28,7 @@ body .picture-disc-rotor {
   /* No mask on the turning layer: on some graphics cards WebView2 drew a masked, rotating layer as a flat green
      square. The spindle on top (::after) already covers the centre, and a clip-path keeps the print round. */
   clip-path: circle(50%);
-  animation: picture-disc-turn 16s linear infinite;
-  animation-play-state: paused;
+  /* Turned by music-turn.js while its song plays. */
 }
 body .picture-disc-rotor > img {
   position: static;
@@ -74,10 +73,6 @@ body .picture-disc::after {
   z-index: 2;
   border-radius: 50%;
   pointer-events: none;
-}
-body .is-playing .picture-disc-rotor,
-body .picture-disc.is-playing > .picture-disc-rotor {
-  animation-play-state: running;
 }
 body #devil-music .music-hero-cover {
   background: transparent;
@@ -190,22 +185,4 @@ body .music-dock .music-now-art[role="button"]::after {
     0 0 0 1px #253e3966,
     0 0 0 3px #15251f,
     0 0 0 4px #253e3929;
-}
-@keyframes picture-disc-turn {
-  to {
-    transform: rotate(360deg);
-  }
-}
-@media (prefers-reduced-motion: no-preference) {
-  html[data-motion="reduced"] body .picture-disc-rotor {
-    animation-name: picture-disc-turn !important;
-    animation-duration: 16s !important;
-    animation-timing-function: linear !important;
-    animation-iteration-count: infinite !important;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  body .picture-disc-rotor {
-    animation: none !important;
-  }
 }

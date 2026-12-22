@@ -8,6 +8,7 @@ const element = tag => {
   node.classList = { add: name => classes.add(name), remove: name => classes.delete(name), contains: name => classes.has(name) };
   node.append = (...items) => node.children.push(...items);
   node.insertBefore = item => node.children.push(item);
+  node.replaceChildren = (...items) => (node.children = items);
   node.querySelector = () => null;
   node.addEventListener = (name, fn) => (node.handlers[name] = fn);
   node.setAttribute = (k, v) => (node.attributes[k] = v);

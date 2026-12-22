@@ -83,6 +83,18 @@ pub async fn spotify_sign_out(app: tauri::AppHandle, window: tauri::WebviewWindo
     Ok(())
 }
 
+/// For the Qt player's own sign-in window: keeps the session once the web player has opened.
+#[cfg(feature = "music-core")]
+pub(crate) fn keep(window: &tauri::WebviewWindow, dir: &Path) -> bool {
+    let Ok(cookies) = "https://open.spotify.com/".parse().map_err(|_| ()).and_then(|url| window.cookies_for_url(url).map_err(|_| ())) else { return false };
+    cookies.iter().find(|c| c.name() == "sp_dc" && valid(c.value())).is_some_and(|c| save(dir, c.value()).is_ok())
+}
+#[cfg(feature = "music-core")]
+pub(crate) fn library_from(dir: &Path) -> Result<Value, String> {
+    let cookie = saved(dir).ok_or(NO_SIGN_IN)?;
+    checked(crate::music_playlist_import::run_spotify_script(&["--library"], &[("DEVILOAD_SPOTIFY_SESSION", &cookie)], Duration::from_secs(600), LIBRARY)?)
+}
+
 fn checked(data: Value) -> Result<Value, String> {
     if data["source"] != "spotify" || data["origin"] != "account" || !data["entries"].is_array() || !data["playlists"].is_array() { return Err(LIBRARY.into()); }
     Ok(data)

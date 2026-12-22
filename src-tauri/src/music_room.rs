@@ -6,6 +6,7 @@ use sha2::{Digest,Sha256};
 use std::{fs,io::{Read,Write,BufRead,BufReader},net::{TcpListener,TcpStream},path::{Path,PathBuf},process::{Child,Stdio},sync::{Arc,Mutex,OnceLock,atomic::{AtomicBool,AtomicU64,Ordering}},thread,time::{Duration,Instant}};
 
 const DOWNLOAD:&str="https://github.com/cloudflare/cloudflared/releases/download/2026.10.3/cloudflared-windows-amd64.exe";
+pub(crate) const HELPER:&str="cloudflared-2026.10.3.exe";
 const CHECKSUM:&str="76b2805253d0d6ffacb092a7acfbee99e7af6917835c0c5410e23f3ef5052da2";
 const FAILURE: &str = "Could not connect the listening room. Try again or create a new room.";
 // The host closed the room or quit the app: Cloudflare answers for a tunnel that is gone, or the host says so.
@@ -70,7 +71,7 @@ fn room_request(url:&str,token:&str)->Result<reqwest::blocking::Response,String>
 fn helper(dir:&Path)->Result<PathBuf,String>{
  let _=rustls::crypto::ring::default_provider().install_default();
  if !cfg!(all(target_os="windows",target_arch="x86_64")){return Err("Internet room hosting is available in this Windows test build.".into());}
- let folder=dir.join("engines");fs::create_dir_all(&folder).map_err(|_|FAILURE)?;let path=folder.join("cloudflared-2026.10.3.exe");
+ let folder=dir.join("engines");fs::create_dir_all(&folder).map_err(|_|FAILURE)?;let path=folder.join(HELPER);
  let verify=|path:&Path|->bool{fs::File::open(path).ok().and_then(|f|{let mut bytes=Vec::new();f.take(64*1024*1024+1).read_to_end(&mut bytes).ok()?;Some(bytes.len()<=64*1024*1024&&format!("{:x}",Sha256::digest(&bytes))==CHECKSUM)}).unwrap_or(false)};
  if path.is_file(){return if verify(&path){Ok(path)}else{Err("The room helper checksum did not match. Nothing was started.".into())};}
  let client=reqwest::blocking::Client::builder().timeout(Duration::from_secs(180)).build().map_err(|_|FAILURE)?;
@@ -86,6 +87,8 @@ pub struct Packet{pub state:RoomState,pub age_ms:u64,#[serde(default)]pub transp
 pub struct HostStatus{connected:bool,listeners:usize}
 fn response(stream:&mut TcpStream,code:u16,body:&[u8])->std::io::Result<()>{write!(stream,"HTTP/1.1 {code} Response\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\n\r\n",body.len())?;stream.write_all(body)}
 fn serve(mut stream:TcpStream,host:&Host)->std::io::Result<()>{
+ // Windows hands the listener's non-blocking mode down: without this a request still on its way is cut off.
+ stream.set_nonblocking(false)?;
  stream.set_read_timeout(Some(Duration::from_secs(1)))?;stream.set_write_timeout(Some(Duration::from_secs(1)))?;
  let mut bytes=Vec::new();let mut byte=[0];let started=Instant::now();
  while !bytes.ends_with(b"\r\n\r\n"){if bytes.len()>=8192||started.elapsed()>Duration::from_secs(2){return response(&mut stream,400,b"{}");}stream.read_exact(&mut byte)?;bytes.push(byte[0]);}
@@ -109,11 +112,11 @@ fn start_host(dir:&Path,state:RoomState)->Result<String,String>{
   let mut random=[0;32];rand::rng().fill_bytes(&mut random);let token:String=random.iter().map(|b|format!("{b:02x}")).collect();
   let mut child=crate::command(&exe).args(["tunnel","--no-autoupdate","--url",&format!("http://{address}"),"--protocol","http2"]).stdout(Stdio::null()).stderr(Stdio::piped()).stdin(Stdio::null()).spawn().map_err(|_|FAILURE)?;crate::child_job::bind(&child);
   let stderr=child.stderr.take().ok_or(FAILURE)?;let (tx,rx)=std::sync::mpsc::channel();
-  thread::spawn(move||{for line in BufReader::new(stderr).lines().map_while(Result::ok){for word in line.split_whitespace(){let candidate=word.trim_matches(|c:char|!c.is_ascii_alphanumeric()&&c!=':'&&c!='/'&&c!='.'&&c!='-');if candidate.starts_with("https://")&&candidate.ends_with(".trycloudflare.com"){let _=tx.send(candidate.to_string());}}}});
+  thread::spawn(move||{for line in BufReader::new(stderr).lines().map_while(Result::ok){if line.contains("status 429"){let _=tx.send(None);return;}for word in line.split_whitespace(){let candidate=word.trim_matches(|c:char|!c.is_ascii_alphanumeric()&&c!=':'&&c!='/'&&c!='.'&&c!='-');if candidate.starts_with("https://")&&candidate.ends_with(".trycloudflare.com"){let _=tx.send(Some(candidate.to_string()));}}}});
   let host=Arc::new(Host{clock:Mutex::new(Clock{state,updated:Instant::now(),guests:Default::default()}),token,stopped:AtomicBool::new(false),child:Mutex::new(Some(child))});
   *slot().lock().unwrap()=Some(host.clone());let worker=host.clone();
   thread::spawn(move||{while !worker.stopped.load(Ordering::Relaxed){if worker.clock.lock().unwrap().updated.elapsed()>Duration::from_secs(90){break;}match listener.accept(){Ok((stream,_))=>{let _=serve(stream,&worker);},Err(e) if e.kind()==std::io::ErrorKind::WouldBlock=>thread::sleep(Duration::from_millis(20)),Err(_)=>break}}worker.stop();});
-  match rx.recv_timeout(Duration::from_secs(50)){Ok(url)=>{let link=format!("{url}/#{}",host.token);if connection(&link).is_err()||generation!=GENERATION.load(Ordering::SeqCst){host.stop();return Err(FAILURE.into());}host.clock.lock().unwrap().updated=Instant::now();Ok(link)},Err(_)=>{host.stop();Err(FAILURE.into())}}
+  match rx.recv_timeout(Duration::from_secs(50)){Ok(None)=>{host.stop();Err(if cfg!(feature="music-core"){"busy: too many rooms were opened from here"}else{FAILURE}.into())}Ok(Some(url))=>{let link=format!("{url}/#{}",host.token);if connection(&link).is_err()||generation!=GENERATION.load(Ordering::SeqCst){host.stop();return Err(FAILURE.into());}host.clock.lock().unwrap().updated=Instant::now();Ok(link)},Err(_)=>{host.stop();Err(FAILURE.into())}}
 }
 #[tauri::command]
 pub async fn music_room_create(window:tauri::WebviewWindow,engine:tauri::State<'_,crate::Engine>,state:RoomState)->Result<String,String>{
@@ -124,15 +127,23 @@ pub async fn music_room_create(window:tauri::WebviewWindow,engine:tauri::State<'
 }
 #[tauri::command]
 pub fn music_room_update(window:tauri::WebviewWindow,state:RoomState)->Result<HostStatus,String>{
- allowed(&window)?;let state=checked(state)?;let stored=slot().lock().unwrap();let host=stored.as_ref().filter(|h|!h.stopped.load(Ordering::Relaxed)).ok_or(FAILURE)?;let mut clock=host.clock.lock().unwrap();clock.state=state;clock.updated=Instant::now();let count=listeners(&mut clock);Ok(HostStatus{connected:count>0,listeners:count})
+ allowed(&window)?;refresh(state)
+}
+pub(crate) fn refresh(state:RoomState)->Result<HostStatus,String>{
+ let state=checked(state)?;let stored=slot().lock().unwrap();let host=stored.as_ref().filter(|h|!h.stopped.load(Ordering::Relaxed)).ok_or(FAILURE)?;let mut clock=host.clock.lock().unwrap();clock.state=state;clock.updated=Instant::now();let count=listeners(&mut clock);Ok(HostStatus{connected:count>0,listeners:count})
 }
 #[tauri::command]
 pub fn music_room_stop(window:tauri::WebviewWindow)->Result<(),String>{allowed(&window)?;stop();Ok(())}
 #[tauri::command]
 pub async fn music_room_poll(window:tauri::WebviewWindow,link:String)->Result<Packet,String>{
- allowed(&window)?;let (url,token)=connection(&link)?;
- tauri::async_runtime::spawn_blocking(move||{let start=Instant::now();let response=room_request(&url,&token)?;let mut bytes=Vec::new();response.take(16385).read_to_end(&mut bytes).map_err(|_|FAILURE)?;if bytes.len()>16384{return Err(FAILURE.into());}let mut packet:Packet=serde_json::from_slice(&bytes).map_err(|_|FAILURE)?;packet.state=checked(packet.state)?;packet.age_ms=packet.age_ms.min(30000);packet.transport_ms=(start.elapsed().as_millis() as u64/2).min(4000);Ok(packet)}).await.map_err(|_|FAILURE)?
+ allowed(&window)?;connection(&link)?;
+ tauri::async_runtime::spawn_blocking(move||follow(&link)).await.map_err(|_|FAILURE)?
 }
+pub(crate) fn follow(link:&str)->Result<Packet,String>{
+ let (url,token)=connection(link)?;let start=Instant::now();let response=room_request(&url,&token)?;let mut bytes=Vec::new();response.take(16385).read_to_end(&mut bytes).map_err(|_|FAILURE)?;if bytes.len()>16384{return Err(FAILURE.into());}let mut packet:Packet=serde_json::from_slice(&bytes).map_err(|_|FAILURE)?;packet.state=checked(packet.state)?;packet.age_ms=packet.age_ms.min(30000);packet.transport_ms=(start.elapsed().as_millis() as u64/2).min(4000);Ok(packet)
+}
+#[cfg(feature="music-core")]
+pub(crate) fn host(dir:&Path,state:RoomState)->Result<String,String>{start_host(dir,checked(state)?)}
 
 #[cfg(test)]mod tests{
  use super::*;

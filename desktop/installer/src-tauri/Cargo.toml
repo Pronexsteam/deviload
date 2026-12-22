@@ -1,0 +1,7 @@
+# Only a name for the bundler: the program itself is built by CMake, the helper by Cargo in its own folder.
+[package]
+name = "deviload"
+version = "2.20.0"
+edition = "2021"
+[dependencies]
+[workspace]

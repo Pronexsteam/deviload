@@ -598,7 +598,7 @@ fn home_pages(language: &str, proxy: &str, session: Option<&std::path::Path>, mo
 }
 
 const HOME_PAGES_AFTER_FIRST: usize = 4;
-fn home_feed(language: &str, proxy: &str, session: Option<std::path::PathBuf>) -> Result<HomeFeed, String> {
+pub(crate) fn home_feed(language: &str, proxy: &str, session: Option<std::path::PathBuf>) -> Result<HomeFeed, String> {
     if let Some(path) = session {
         if let Ok(feed) = home_pages(language, proxy, Some(&path), HOME_PAGES_AFTER_FIRST) { if !feed.sections.is_empty() { return Ok(feed); } }
     }
@@ -642,18 +642,19 @@ fn suggestion_texts(value:&Value)->Vec<String>{
 
 #[tauri::command]
 pub async fn music_suggestions(value:String,language:String,engine:tauri::State<'_,crate::Engine>)->Result<Vec<String>,String>{
-    if !(2..=120).contains(&value.trim().chars().count())||value.chars().any(char::is_control){return Ok(Vec::new());}
     let proxy=crate::stored_proxy(&engine.dir);
-    tauri::async_runtime::spawn_blocking(move||{
-        let client=client(&proxy)?;let version=client_version(&client)?;
-        let lang=if ["en","ru","es"].contains(&language.as_str()){language.as_str()}else{"en"};
-        let body=json!({"input":value.trim(),"context":{"client":{"clientName":"WEB_REMIX","clientVersion":version,"hl":lang}}});
-        let response=client.post(format!("{ORIGIN}/youtubei/v1/music/get_search_suggestions?prettyPrint=false")).header("Origin",ORIGIN).timeout(Duration::from_secs(5)).json(&body).send().map_err(|_|CATALOG_ERROR)?.error_for_status().map_err(|_|CATALOG_ERROR)?;
-        let mut bytes=Vec::new();response.take(256001).read_to_end(&mut bytes).map_err(|_|CATALOG_ERROR)?;
-        if bytes.len()>256000{return Err(CATALOG_ERROR.into());}
-        let data:Value=serde_json::from_slice(&bytes).map_err(|_|CATALOG_ERROR)?;
-        Ok(suggestion_texts(&data))
-    }).await.map_err(|_|CATALOG_ERROR.to_owned())?
+    tauri::async_runtime::spawn_blocking(move||suggestions(&value,&language,&proxy)).await.map_err(|_|CATALOG_ERROR.to_owned())?
+}
+pub(crate) fn suggestions(value:&str,language:&str,proxy:&str)->Result<Vec<String>,String>{
+    if !(2..=120).contains(&value.trim().chars().count())||value.chars().any(char::is_control){return Ok(Vec::new());}
+    let client=client(proxy)?;let version=client_version(&client)?;
+    let lang=if ["en","ru","es"].contains(&language){language}else{"en"};
+    let body=json!({"input":value.trim(),"context":{"client":{"clientName":"WEB_REMIX","clientVersion":version,"hl":lang}}});
+    let response=client.post(format!("{ORIGIN}/youtubei/v1/music/get_search_suggestions?prettyPrint=false")).header("Origin",ORIGIN).timeout(Duration::from_secs(5)).json(&body).send().map_err(|_|CATALOG_ERROR)?.error_for_status().map_err(|_|CATALOG_ERROR)?;
+    let mut bytes=Vec::new();response.take(256001).read_to_end(&mut bytes).map_err(|_|CATALOG_ERROR)?;
+    if bytes.len()>256000{return Err(CATALOG_ERROR.into());}
+    let data:Value=serde_json::from_slice(&bytes).map_err(|_|CATALOG_ERROR)?;
+    Ok(suggestion_texts(&data))
 }
 
 #[derive(Serialize)]
@@ -849,6 +850,15 @@ pub fn stream_request_with_origin(id:&str,proxy:&str,refresh:bool,preload:bool,a
     if !video_id(id){return Err("Invalid music request".into());}
     let original=automatic.then_some(original_id.unwrap_or(id));
     stream_reserved(id,proxy,refresh,preload,reserve(id,proxy,preload,refresh,original,retry_alternate)?,original,recover_from_cache,retry_alternate)
+}
+
+/// A song's turn is taken now, in the order of the clicks; the returned work opens it on another thread.
+#[cfg(feature = "music-core")]
+pub(crate) fn stream_turn(id: &str, proxy: &str, refresh: bool, preload: bool) -> Result<impl FnOnce() -> Result<Stream, String> + Send + 'static, String> {
+    if !video_id(id) { return Err("Invalid music request".into()); }
+    let generation = reserve(id, proxy, preload, refresh, None, false)?;
+    let (id, proxy) = (id.to_owned(), proxy.to_owned());
+    Ok(move || stream_reserved(&id, &proxy, refresh, preload, generation, None, false, false))
 }
 
 fn completed_recovery_requested(id:&str, original:Option<&str>, refresh:bool, preload:bool, hint:bool,retry_alternate:bool)->bool{

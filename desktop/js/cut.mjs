@@ -1,0 +1,174 @@
+// What Devil Cut works out by itself: where each clip stands, what a cut leaves, where the beats fall. No drawing here.
+export const MOST = 60, SOUNDS = 40, LEAST = 0.1;
+export const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
+export const CANVASES = [["16:9", 16 / 9], ["9:16", 9 / 16], ["1:1", 1], ["4:5", 4 / 5], ["source", 0]];
+export const TRANSITIONS = [["none", qsTr("Встык")], ["fade", qsTr("Наплыв")], ["fadeblack", qsTr("Через чёрный")], ["fadewhite", qsTr("Вспышка")], ["slideleft", qsTr("Сдвиг")], ["slideup", qsTr("Вверх")], ["wipeleft", qsTr("Шторка")], ["circleopen", qsTr("Круг")]];
+export const LOOK = { speed: 1, volume: 1, fadeIn: false, fadeOut: false, rotate: 0, flip: false, brightness: 0, contrast: 1, saturation: 1, warmth: 0, caption: "", captionPosition: "bottom", captionStyle: "outline", captionSize: 1, transition: "none" };
+// Ready moods: brightness, contrast, saturation, warmth.
+export const MOODS = [[qsTr("Как есть"), 0, 1, 1, 0], [qsTr("Кино"), -0.03, 1.18, 0.86, 0.22], [qsTr("Сочно"), 0.02, 1.12, 1.45, 0.06], [qsTr("Лето"), 0.05, 1.04, 1.2, 0.6], [qsTr("Лёд"), 0.02, 1.08, 0.88, -0.6], [qsTr("Плёнка"), 0.06, 0.84, 0.78, 0.4], [qsTr("Ч/б"), 0, 1.15, 0, 0], [qsTr("Нуар"), -0.08, 1.5, 0, 0]];
+let serial = 0;
+export function id() { return Date.now().toString(36) + (serial++).toString(36); }
+const hold = (value, low, high) => Math.max(low, Math.min(high, value));
+
+export function length(clip) { return (clip.end - clip.start) / clip.look.speed; }
+export function soundLength(sound) { return (sound.end - sound.start) / sound.speed; }
+/// Where each clip stands. A clip that comes in through a transition starts before the last one ends, as in the saved video.
+export function layout(clips) {
+  const out = [];
+  let end = 0;
+  clips.forEach((clip, n) => {
+    const lasts = length(clip), over = n && clip.look.transition !== "none" ? Math.min(0.5, out[n - 1].lasts / 2, lasts / 2) : 0;
+    out.push({ id: clip.id, at: end - over, lasts: lasts, over: over });
+    end = end - over + lasts;
+  });
+  return out;
+}
+export function total(laid) { const last = laid[laid.length - 1]; return last ? last.at + last.lasts : 0; }
+/// The clip seen at a moment: of two that overlap, the one coming in.
+export function under(laid, time) { let found = -1; for (let n = 0; n < laid.length; n++) if (laid[n].at <= time + 1e-6) found = n; return found; }
+export function clip(key, start, end, look) { return { id: id(), key: key, start: start, end: end, look: Object.assign({}, LOOK, look) }; }
+
+export function split(clips, laid, time) {
+  const n = under(laid, time), one = clips[n];
+  if (!one) return null;
+  const point = one.start + (time - laid[n].at) * one.look.speed;
+  if (point - one.start < LEAST || one.end - point < LEAST) return null;
+  const first = Object.assign({}, one, { end: point, look: Object.assign({}, one.look, { fadeOut: false }) });
+  const second = Object.assign({}, one, { id: id(), start: point, look: Object.assign({}, one.look, { fadeIn: false, transition: "none" }) });
+  return { clips: clips.slice(0, n).concat([first, second], clips.slice(n + 1)), id: second.id };
+}
+/// An edge moved to a second of the file: never past its ends, never closer than a tenth to the other edge.
+export function trimmed(one, edge, second, duration) {
+  return edge === "start" ? { start: hold(second, 0, one.end - LEAST * (one.look?.speed ?? one.speed)) } : { end: hold(second, one.start + LEAST * (one.look?.speed ?? one.speed), duration) };
+}
+/// The nearest of the points within reach, or the value itself.
+export function snap(value, points, reach) {
+  let best = null, far = reach;
+  for (const point of points) { const off = Math.abs(point - value); if (off <= far) { far = off; best = point; } }
+  return best === null ? { at: value, hit: false } : { at: best, hit: true };
+}
+/// The song's beats on the project's own clock.
+export function beatsOn(beats, music, lasts, song) {
+  if (!music || !beats?.length) return [];
+  const out = [];
+  // A song shorter than the film begins again, and its beats with it.
+  for (let turn = 0; turn < (song > 1 ? 500 : 1); turn++) for (const one of beats) { const at = one - music.start + turn * (song || 0); if (at > lasts + 0.001) return out; if (at >= 0) out.push(at); }
+  return out;
+}
+/// Cuts on the beat. Many clips: each keeps its beginning and ends on a beat. One long video: its best is unknown, so pieces are
+/// taken evenly from all of it. "beats" are on the project's clock and may go past its end.
+export function rhythm(clips, beats, every) {
+  if (!clips.length || beats.length < every + 1) return null;
+  const pace = (beats[beats.length - 1] - beats[0]) / (beats.length - 1), piece = pace * every;
+  const from = beats.findIndex(one => one >= piece * 0.5), marks = [0];
+  for (let n = from; n >= 0 && n < beats.length; n += every) marks.push(beats[n]);
+  const bare = (one, start, end, first) => Object.assign({}, one, { id: first ? one.id : id(), start: start, end: end, look: Object.assign({}, one.look, { transition: "none", fadeIn: false, fadeOut: false }) });
+  if (clips.length === 1) {
+    const one = clips[0], speed = one.look.speed, lasts = one.end - one.start, count = Math.min(MOST, marks.length - 1, Math.floor(length(one) / piece));
+    if (count < 2) return null;
+    return marks.slice(0, count).map((mark, n) => { const take = (marks[n + 1] - mark) * speed, start = Math.min(one.start + lasts * n / count, one.end - take); return bare(one, start, start + take, !n); });
+  }
+  const out = [];
+  let at = 0;
+  for (const one of clips) {
+    const lasts = length(one), ends = marks.filter(mark => mark > at + LEAST && mark <= at + lasts + 0.001);
+    // Too short for a whole piece: any beat will do, and without one it stays as it is.
+    const end = ends[0] ?? beats.filter(beat => beat > at + LEAST && beat <= at + lasts + 0.001).pop() ?? at + lasts;
+    out.push(bare(one, one.start, Math.min(one.end, one.start + (end - at) * one.look.speed), true));
+    at = end;
+  }
+  return out;
+}
+/// The same clip without its pauses. When there is no room for all the pieces, the longest pauses go first.
+export function without(one, quiet, room) {
+  let gaps = quiet.map(gap => [Math.max(one.start, gap[0]), Math.min(one.end, gap[1])]).filter(gap => gap[1] - gap[0] >= 0.3);
+  if (gaps.length > room - 1) gaps = gaps.sort((a, b) => (b[1] - b[0]) - (a[1] - a[0])).slice(0, Math.max(0, room - 1)).sort((a, b) => a[0] - b[0]);
+  const out = [];
+  let from = one.start;
+  for (const gap of gaps.concat([[one.end, one.end]])) {
+    if (gap[0] - from >= 0.2) out.push(Object.assign({}, one, { id: out.length ? id() : one.id, start: from, end: gap[0], look: Object.assign({}, one.look, { transition: out.length ? "none" : one.look.transition, fadeIn: !out.length && one.look.fadeIn, fadeOut: false }) }));
+    from = gap[1];
+  }
+  if (!out.length || !gaps.length) return null;
+  if (one.look.fadeOut) out[out.length - 1].look.fadeOut = true;
+  return out;
+}
+
+/// How far apart the pictures of the strip stand, in seconds of the file: never narrower than one picture.
+export function stride(wide, seconds) {
+  const least = wide * seconds;      // seconds under one picture
+  let step = 1 / 32;
+  while (step < least) step *= 2;
+  return step > 1 / 32 && step * 0.75 >= least ? step * 0.75 : step;
+}
+/// A round step for the ruler, so that its words never touch.
+export function tick(scale) { return [0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800].find(one => one * scale >= 74) ?? 3600; }
+export function clock(seconds, fine) {
+  const all = Math.max(0, Math.round((Number(seconds) || 0) * (fine ? 10 : 1)) / (fine ? 10 : 1)), hours = Math.floor(all / 3600), minutes = Math.floor(all / 60) % 60, rest = all % 60;
+  return (hours ? hours + ":" + String(minutes).padStart(2, "0") : minutes) + ":" + (fine ? rest.toFixed(1).padStart(4, "0") : String(Math.floor(rest)).padStart(2, "0"));
+}
+
+/// A project as it is kept, whatever is missing or strange in it.
+export function whole(data) {
+  const number = (value, usual, low, high) => Number.isFinite(value) ? hold(value, low, high) : usual, sane = one => one && typeof one.key === "string" && one.key && Number.isFinite(one.start) && Number.isFinite(one.end) && one.end > one.start && one.start >= 0;
+  const look = own => {
+    const out = Object.assign({}, LOOK, own);
+    if (!SPEEDS.includes(out.speed)) out.speed = 1;
+    if (!TRANSITIONS.some(one => one[0] === out.transition)) out.transition = "none";
+    out.volume = number(out.volume, 1, 0, 2); out.brightness = number(out.brightness, 0, -0.5, 0.5); out.contrast = number(out.contrast, 1, 0.5, 2); out.saturation = number(out.saturation, 1, 0, 3); out.warmth = number(out.warmth, 0, -1, 1);
+    out.caption = String(out.caption ?? "").slice(0, 120);
+    return out;
+  };
+  return { name: String(data?.name ?? "").slice(0, 60), canvas: CANVASES.some(one => one[0] === data?.canvas) ? data.canvas : "16:9", fit: ["fit", "fill", "blur"].includes(data?.fit) ? data.fit : "fit",
+    clips: Array.from(data?.clips ?? []).filter(sane).slice(0, MOST).map(one => ({ id: one.id || id(), key: one.key, start: one.start, end: one.end, look: look(one.look) })),
+    sounds: Array.from(data?.sounds ?? []).filter(one => sane(one) && Number.isFinite(one.at)).slice(0, SOUNDS).map(one => ({ id: one.id || id(), key: one.key, start: one.start, end: one.end, at: Math.max(0, one.at), speed: SPEEDS.includes(one.speed) ? one.speed : 1, volume: number(one.volume, 1, 0, 2), fadeIn: one.fadeIn === true, fadeOut: one.fadeOut === true })),
+    music: data?.music?.key ? { key: data.music.key, volume: number(data.music.volume, 0.6, 0, 2), start: number(data.music.start, 0, 0, 1e6) } : null, updated: Number(data?.updated) || 0 };
+}
+/// Deviload's own projects: there a file is a number, and the very old ones are known by their names.
+export function fromDeviload(all) {
+  const out = {}, one = item => Object.assign({}, item, { key: "d" + item.jobId, id: "" });
+  for (const name in all ?? {}) {
+    const old = all[name];
+    if (!old || typeof old !== "object") continue;
+    const music = old.music ?? (old.audioId ? { jobId: old.audioId, volume: 0.35 } : null);
+    out["deviload-" + name.replace(/[^\w-]/g, "_").slice(0, 60)] = whole(Object.assign({}, old, { name: old.name ?? ("canvas" in old || "updated" in old ? "" : name), clips: Array.from(old.clips ?? []).map(one), sounds: Array.from(old.audio ?? []).map(one), music: music ? { key: "d" + music.jobId, volume: music.volume } : null }));
+  }
+  return out;
+}
+/// Rows of sounds: those that overlap stand one under another.
+export function rows(sounds) {
+  const ends = [], out = new Map();
+  for (const one of sounds.slice().sort((a, b) => a.at - b.at)) { let row = ends.findIndex(end => end <= one.at + 0.001); if (row < 0) row = ends.length; ends[row] = one.at + soundLength(one); out.set(one.id, row); }
+  return { of: out, count: ends.length };
+}
+/// Which picture a place of the strip shows: the places are used in a circle, so scrolling changes only those that left.
+export function slot(n, first, count) { return first + ((n - first) % count + count) % count; }
+/// What the video can be saved as, and by which codecs.
+export const FORMATS = { mp4: ["h264", "h265", "av1"], mov: ["h264", "h265", "prores"], mkv: ["h264", "h265", "av1", "vp9"], webm: ["vp9", "av1"], gif: [], mp3: [], m4a: [], wav: [], flac: [] };
+export const CODECS = { h264: "H.264", h265: "H.265", av1: "AV1", vp9: "VP9", prores: "ProRes" };
+export const GRADES = [["light", qsTr("Лёгкое")], ["normal", qsTr("Обычное")], ["high", qsTr("Высокое")], ["best", qsTr("Лучшее")]];
+export function told(choice) {
+  if (choice.format === "gif") return qsTr("Короткая картинка без звука. Чем выше качество, тем больше кадр и плавнее движение.");
+  if (choice.format === "wav" || choice.format === "flac") return choice.format === "wav" ? qsTr("Звук без сжатия, для монтажа и записи.") : qsTr("Звук без потерь, вдвое легче WAV.");
+  if (choice.format === "mp3") return qsTr("Играет на чём угодно.");
+  if (choice.format === "m4a") return qsTr("Чуть чище MP3 при том же размере.");
+  return ({ h264: qsTr("Откроется на любом устройстве и сайте."), h265: qsTr("Вдвое легче, но старые устройства могут не открыть."), av1: qsTr("Самый лёгкий файл для новых устройств и YouTube."), vp9: qsTr("Для сайтов и браузеров."), prores: qsTr("Огромный файл для дальнейшего монтажа в других программах.") })[choice.codec] ?? "";
+}
+/// Choices that go together: a codec the format does not know gives way to its first one.
+export function agreed(choice) {
+  const codecs = FORMATS[choice.format] ?? null, out = Object.assign({}, choice);
+  if (!codecs) { out.format = "mp4"; out.codec = "h264"; } else if (codecs.length && !codecs.includes(out.codec)) out.codec = codecs[0];
+  if (!GRADES.some(one => one[0] === out.grade)) out.grade = "normal";
+  return out;
+}
+/// About how many bytes it will take.
+export function guess(seconds, choice, own) {
+  const n = Math.max(0, GRADES.findIndex(one => one[0] === choice.grade));
+  if (choice.format === "wav") return seconds * 192000;
+  if (choice.format === "flac") return seconds * 100000;
+  if (choice.format === "mp3" || choice.format === "m4a") return seconds * [16000, 24000, 32000, 40000][n];
+  if (choice.format === "gif") return seconds * [250000, 700000, 1500000, 3000000][n];
+  const size = Math.pow((choice.quality || own || 1080) / 1080, 1.7), pace = Math.pow((choice.fps || 30) / 30, 0.6);
+  if (choice.codec === "prores") return seconds * size * (choice.fps || 30) / 30 * [5.6e6, 12.7e6, 18.4e6, 27.5e6][n];
+  return seconds * ([16000, 24000, 32000, 40000][n] + size * pace * 650000 * [0.42, 1, 1.6, 2.8][n] * ({ h265: 0.55, vp9: 0.6, av1: 0.45 }[choice.codec] ?? 1));
+}

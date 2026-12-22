@@ -7,6 +7,7 @@
 // listening room as a guest. Russian lines for the Russian interface, English for the others.
 import { t, onLanguageChange, language } from "./i18n.js";
 import { DJ_LINES } from "./music-voice-dj-lines.js";
+import { audioDevices } from "./audio-devices.js";
 import {
   readVoiceDj,
   nextGap,
@@ -134,6 +135,7 @@ export function createVoiceDj({
   function speak(line, { count = true } = {}) {
     if (!line || speaking) return false;
     const voice = makeAudio();
+    audioDevices().route(voice);
     voice.preload = "auto";
     voice.src = voiceLineUrl(line.id);
     voice.volume = Math.max(0, Math.min(1, settings.volume * Math.min(1, getLevel() * 1.15 + 0.05)));
@@ -157,8 +159,7 @@ export function createVoiceDj({
     node.addEventListener("pause", () => {
       if (speaking && node === getAudio()) finish(speaking.voice);
     });
-  const silent = () =>
-    quietReason({ ...quiet(), enabled: settings.enabled, speaking: !!speaking });
+  const silent = () => quietReason({ ...quiet(), enabled: settings.enabled, speaking: !!speaking });
 
   // --- Changes of song ---------------------------------------------------------------------------------------
   /**
@@ -245,7 +246,9 @@ export function createVoiceDj({
   function playerButton() {
     const node = button(t("Voice DJ"), "broadcast", () => {
       setEnabled(!settings.enabled);
-      notify(settings.enabled ? t("Voice DJ is on. It talks between songs now and then.") : t("Voice DJ is off."));
+      notify(
+        settings.enabled ? t("Voice DJ is on. It talks between songs now and then.") : t("Voice DJ is off."),
+      );
       // Turned on, it says hello at once, so the listener knows what to expect.
       if (settings.enabled) sample();
     });
@@ -288,7 +291,12 @@ export function createVoiceDj({
     loudInput.step = "0.05";
     loud.append(loudText, loudInput);
     note.className = "music-yield-note";
-    const sampleButton = button(t("Play a sample"), null, () => sample(), "outline small music-voice-dj-sample");
+    const sampleButton = button(
+      t("Play a sample"),
+      null,
+      () => sample(),
+      "outline small music-voice-dj-sample",
+    );
     box.append(legend, enable, often, loud, sampleButton, note);
     enableInput.addEventListener("change", () => setEnabled(enableInput.checked));
     oftenInput.addEventListener("change", () => {
@@ -298,7 +306,8 @@ export function createVoiceDj({
     });
     loudInput.addEventListener("input", () => {
       settings = readVoiceDj({ ...settings, volume: Number(loudInput.value) });
-      if (speaking) speaking.voice.volume = Math.min(1, settings.volume * Math.min(1, getLevel() * 1.15 + 0.05));
+      if (speaking)
+        speaking.voice.volume = Math.min(1, settings.volume * Math.min(1, getLevel() * 1.15 + 0.05));
       save();
     });
     const labels = () => {

@@ -399,6 +399,9 @@ export function isVideoJob(job) {
   return job.status === "done" && Boolean(job.file) && /\.(mkv|mp4|mov|webm|m4v)$/i.test(job.file);
 }
 
+/** Whether a download quality keeps the sound only. */
+export const isAudioQuality = quality => ["mp3", "opus", "flac", "wav"].includes(quality);
+
 export function isLibraryAudio(job) {
   return job.status === "done" && /\.(mp3|flac|wav|m4a|ogg|opus|aac)$/i.test(job.file || "");
 }

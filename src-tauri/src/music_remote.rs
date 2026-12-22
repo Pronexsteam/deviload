@@ -19,6 +19,12 @@ fn checked(mut s:RemoteState)->RemoteState {s.player=sanitize(s.player);s.lyric=
 #[tauri::command]
 pub fn music_remote_start(app:tauri::AppHandle,window:tauri::WebviewWindow,state:RemoteState)->Result<RemoteStatus,String>{
  if window.label()!="main"{return Err("Unavailable window".into());}
+ begin(state,move|action,value|{
+   if matches!(action,"volume"|"seek"){app.emit_to("main","music-mini-adjust",serde_json::json!({"action":action,"value":value})).map_err(|e|e.to_string())}
+   else{app.emit_to("main","music-control",action).map_err(|e|e.to_string())}
+ })
+}
+pub(crate) fn begin(state:RemoteState,emit:impl Fn(&str,Option<f64>)->Result<(),String>+Send+'static)->Result<RemoteStatus,String>{
  let mut stored=slot().lock().unwrap();
  if let Some(hub)=stored.as_ref().filter(|h|active(h)){hub.session.lock().unwrap().snapshot=checked(state);return Ok(status(hub));}
  if let Some(old)=stored.take(){old.stopped.store(true,Ordering::Relaxed);}
@@ -30,10 +36,7 @@ pub fn music_remote_start(app:tauri::AppHandle,window:tauri::WebviewWindow,state
  let hub=Arc::new(Hub{session:Mutex::new(Session{token,authority,snapshot:checked(state),seen:Instant::now(),connected:false,commands:VecDeque::new()}),stopped:AtomicBool::new(false)});
  let worker=hub.clone();thread::spawn(move||{
   // Bounded, sequential requests; slow clients cannot accumulate worker threads.
-  while active(&worker){match listener.accept(){Ok((stream,_))=>{let _=serve(stream,&worker,&|action,value|{
-   if matches!(action,"volume"|"seek"){app.emit_to("main","music-mini-adjust",serde_json::json!({"action":action,"value":value})).map_err(|e|e.to_string())}
-   else{app.emit_to("main","music-control",action).map_err(|e|e.to_string())}
-  });},Err(e) if e.kind()==std::io::ErrorKind::WouldBlock=>thread::sleep(Duration::from_millis(30)),Err(_)=>break}}
+  while active(&worker){match listener.accept(){Ok((stream,_))=>{let _=serve(stream,&worker,&emit);},Err(e) if e.kind()==std::io::ErrorKind::WouldBlock=>thread::sleep(Duration::from_millis(30)),Err(_)=>break}}
   worker.stopped.store(true,Ordering::Relaxed);
  });
  let result=status(&hub);*stored=Some(hub);Ok(result)
@@ -41,16 +44,26 @@ pub fn music_remote_start(app:tauri::AppHandle,window:tauri::WebviewWindow,state
 #[tauri::command]
 pub fn music_remote_update(window:tauri::WebviewWindow,state:RemoteState)->Result<Option<RemoteStatus>,String>{
  if window.label()!="main"{return Err("Unavailable window".into());}
- Ok(slot().lock().unwrap().as_ref().filter(|h|active(h)).map(|h|{h.session.lock().unwrap().snapshot=checked(state);status(h)}))
+ Ok(refresh(state))
+}
+pub(crate) fn refresh(state:RemoteState)->Option<RemoteStatus>{
+ slot().lock().unwrap().as_ref().filter(|h|active(h)).map(|h|{h.session.lock().unwrap().snapshot=checked(state);status(h)})
 }
 #[tauri::command]
 pub fn music_remote_stop(window:tauri::WebviewWindow)->Result<(),String>{
- if window.label()!="main"{return Err("Unavailable window".into());}if let Some(h)=slot().lock().unwrap().take(){h.stopped.store(true,Ordering::Relaxed);}Ok(())
+ if window.label()!="main"{return Err("Unavailable window".into());}end();Ok(())
+}
+pub(crate) fn end(){if let Some(h)=slot().lock().unwrap().take(){h.stopped.store(true,Ordering::Relaxed);}}
+// The Qt player brings a page of its own: three files next to it, and two more things to press.
+#[cfg(feature="music-core")]
+fn own_page(path:&str)->Option<(&'static str,Vec<u8>)>{
+ let (name,kind)=match path{"/"=>("index.html","text/html; charset=utf-8"),"/phone.js"=>("phone.js","text/javascript; charset=utf-8"),"/phone.css"=>("phone.css","text/css; charset=utf-8"),_=>return None};
+ Some((kind,std::fs::read(std::path::Path::new(&std::env::var_os("DEVILMUSIC_PHONE")?).join(name)).ok()?))
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Action { id:String, action:String, value:Option<f64> }
-fn valid_action(a:&Action)->bool { !a.id.is_empty()&&a.id.len()<=80&&match a.action.as_str(){"previous"|"play"|"next"|"repeat"|"shuffle"|"mute"=>a.value.is_none(),"volume"|"seek"=>a.value.is_some_and(|v|v.is_finite()&&(0.0..=1.0).contains(&v)),_=>false} }
+fn valid_action(a:&Action)->bool { !a.id.is_empty()&&a.id.len()<=80&&match a.action.as_str(){"previous"|"play"|"next"|"repeat"|"shuffle"|"mute"=>a.value.is_none(),"like" if cfg!(feature="music-core")=>a.value.is_none(),"jump" if cfg!(feature="music-core")=>a.value.is_some_and(|v|v.fract()==0.0&&(0.0..=100000.0).contains(&v)),"volume"|"seek"=>a.value.is_some_and(|v|v.is_finite()&&(0.0..=1.0).contains(&v)),_=>false} }
 struct Request { method:String,path:String,headers:HashMap<String,String>,body:Vec<u8> }
 fn read_request(stream:&mut TcpStream)->std::io::Result<Request>{
  let start=Instant::now();let mut bytes=Vec::new();let mut byte=[0];
@@ -67,16 +80,22 @@ fn response(stream:&mut TcpStream,code:u16,kind:&str,body:&[u8])->std::io::Resul
  write!(stream,"HTTP/1.1 {code} Response\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https://i.ytimg.com https://lh3.googleusercontent.com https://yt3.googleusercontent.com; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'\r\n\r\n",body.len())?;stream.write_all(body)
 }
 fn serve(mut stream:TcpStream,hub:&Hub,emit:&dyn Fn(&str,Option<f64>)->Result<(),String>)->std::io::Result<()>{
+ // Windows hands the listener's non-blocking mode down: without this a request still on its way is cut off.
+ stream.set_nonblocking(false)?;
  stream.set_read_timeout(Some(Duration::from_secs(1)))?;stream.set_write_timeout(Some(Duration::from_secs(1)))?;
  let r=match read_request(&mut stream){Ok(r)=>r,Err(_)=>return response(&mut stream,400,"text/plain",b"Invalid request")};
  if !active(hub){return response(&mut stream,410,"text/plain",b"Remote stopped");}
  let mut s=hub.session.lock().unwrap();let origin=format!("http://{}",s.authority);
  if r.headers.get("host")!=Some(&s.authority)||r.headers.get("origin").is_some_and(|o|o!=&origin){return response(&mut stream,403,"text/plain",b"Forbidden");}
+ #[cfg(feature="music-core")]
+ if r.method=="GET"{if let Some((kind,body))=own_page(&r.path){return response(&mut stream,200,kind,&body);}}
  let asset:Option<(&str,&[u8])>=match r.path.as_str(){
  "/"=>Some(("text/html; charset=utf-8",include_bytes!("../../src/music-remote.html"))),
  "/music-remote.js"=>Some(("text/javascript",include_bytes!("../../src/music-remote.js"))),
  "/music-remote.css"=>Some(("text/css",include_bytes!("../../src/music-remote.css"))),
  "/theme-colors.css"=>Some(("text/css",include_bytes!("../../src/theme-colors.css"))),
+ "/theme-variants.css"=>Some(("text/css",include_bytes!("../../src/theme-variants.css"))),
+ "/themes-21.css"=>Some(("text/css",include_bytes!("../../src/themes-21.css"))),
  "/themes.css"=>Some(("text/css",include_bytes!("../../src/themes.css"))),
  "/assets/music-vinyl.png"=>Some(("image/png",include_bytes!("../../src/assets/music-vinyl.png"))),
  _=>None};

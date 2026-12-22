@@ -1,4 +1,5 @@
 import { mountPictureDisc, setPictureDiscArtwork } from "./music-picture-disc.js";
+import { turnWithMusic } from "./music-turn.js";
 import { t, onLanguageChange } from "./i18n.js";
 import { panelLayout } from "./music-ui-model.js";
 import { musicPreviewOpen } from "./music-dock-menu.js";
@@ -380,6 +381,7 @@ export function createMusicHero({ root, cover, onPlay, onDiscover }) {
     ambient.hidden = !item;
     root.classList.toggle("has-track", !!item);
     root.classList.toggle("is-playing", playing);
+    if (playing) turnWithMusic();
     eyebrow.textContent = playing
       ? t("NOW PLAYING")
       : resume

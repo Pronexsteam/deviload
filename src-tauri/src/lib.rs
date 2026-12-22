@@ -8,6 +8,7 @@ mod download_details;
 mod cookies;
 mod library_index;
 mod library_files;
+mod library_card;
 #[cfg(any(target_os = "linux", test))]
 mod linux_compat;
 #[cfg(any(target_os = "linux", test))]
@@ -30,6 +31,8 @@ mod music_remote;
 mod music_sync;
 mod music_control_api;
 mod music_account_import;
+#[cfg(feature = "music-core")]
+mod account_window;
 mod music_spotify_account;
 mod music_recognize;
 mod music_cast;
@@ -48,6 +51,17 @@ mod music_lyrics;
 mod music_segments;
 mod music_scrobble;
 mod music_word_lyrics;
+#[cfg(feature = "music-core")]
+pub mod music_core;
+#[cfg(feature = "music-core")]
+mod section_downloads;
+#[cfg(feature = "music-core")]
+mod section_library;
+#[cfg(feature = "music-core")]
+mod section_convert;
+#[cfg(feature = "music-core")]
+mod section_cinema;
+mod section_cut;
 mod music_translate;
 mod music_pinyin;
 mod music_ai_artists;
@@ -63,6 +77,10 @@ pub use music_lyrics::lyrics as preview_music_lyrics;
 #[cfg(debug_assertions)]
 pub use music::{prepare_engine as preview_music_prepare, stream_request as preview_music_stream_request, stream_request_with_origin as preview_music_stream_with_origin, catalog_page_for_recovery as preview_music_recovery_catalog, music_recovery_allowed as preview_music_recovery_allowed, music_cancel_stream as preview_music_cancel_stream};
 mod engine_update;
+#[cfg(feature = "music-core")]
+mod app_update;
+#[cfg(feature = "music-core")]
+mod old_storage;
 mod download_recovery;
 mod heal;
 mod media_server;
@@ -175,6 +193,9 @@ fn binary(name: &str) -> Result<PathBuf, String> {
         if let Some(p) = exe.parent() {
             dirs.push(p.into());
             dirs.push(p.join("bin"));
+            // The Qt player keeps this helper in a folder of its own, beside Deviload's engines.
+            #[cfg(feature = "music-core")]
+            if let Some(above) = p.parent() { dirs.push(above.join("bin")); }
             // A macOS app keeps the bundled engines in Contents/Resources/bin.
             #[cfg(target_os = "macos")]
             if let Some(contents) = p.parent() { dirs.push(contents.join("Resources").join("bin")); }
@@ -282,6 +303,67 @@ fn kill_tree(pid: u32) {
         let _ = command(Path::new("taskkill.exe")).args(["/PID", &pid.to_string(), "/T", "/F"]).output();
     }
     #[cfg(unix)] unsafe { libc::kill(-(pid as i32), libc::SIGKILL); }
+}
+
+/// The queue as it was left; a damaged one is set aside.
+fn open_engine(dir: PathBuf) -> Result<Engine, Box<dyn std::error::Error>> {
+    let queue = dir.join("queue.json");
+    let mut data = if queue.exists() {
+        match serde_json::from_slice::<Snapshot>(&fs::read(&queue)?) {
+            Ok(d) => d,
+            Err(e) => {
+                let backup = dir.join(format!("queue-corrupt-{}.json", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_millis()));
+                fs::copy(&queue, backup)?;
+                Snapshot { warning: format!("The damaged queue was saved separately: {e}"), ..Snapshot::default() }
+            }
+        }
+    } else { Snapshot::default() };
+    // Legacy projects may refer to IDs already removed from old queue files.
+    // Start new IDs above the old sequential range without changing existing IDs.
+    data.next_id = data.next_id.max(now_seconds() * 1000);
+    index_library(&mut data);
+    data.parallel = data.parallel.clamp(1, 8);
+    download_recovery::restore(&mut data.rate_limits, now_seconds(), download_recovery::clock());
+    // Never restart downloads silently when the app is opened.
+    for job in &mut data.jobs {
+        if ["running", "cancelling", "pausing"].contains(&job.status.as_str()) || (job.status == "queued" && job.scheduled_at.is_none()) { job.status = "interrupted".into(); }
+    }
+    save(&dir, &data).map_err(std::io::Error::other)?;
+    Ok(Engine { data: Arc::new(Mutex::new(data)), dir, shutdown: Arc::new(AtomicBool::new(false)) })
+}
+
+/// Starts what is due, a few at a time, until the engine is stopped. `observe` hears whether anything is left to do.
+fn run_queue(engine: &Engine, observe: impl Fn(bool)) {
+    loop {
+        if engine.shutdown.load(Ordering::Relaxed) { break; }
+        // While yt-dlp waits to be replaced, no new download starts.
+        let clock_now = download_recovery::clock();
+        let utc_now = now_seconds();
+        let updating = heal::engine_update_pending(clock_now);
+        let (id, busy, active) = {
+            let mut d = engine.data.lock().unwrap();
+            let active = d.jobs.iter().filter(|j| ["running", "cancelling", "pausing"].contains(&j.status.as_str())).count();
+            // A due task waiting for its website still counts as busy;
+            // after-download shutdown must not fire during this wait.
+            let waiting = d.jobs.iter().any(|j| ready_to_run(j, utc_now));
+            let id = if active < d.parallel && !updating {
+                let next = d.jobs.iter().position(|j| ready_to_download(j, &d.rate_limits, utc_now, clock_now));
+                if let Some(index) = next {
+                    let j = &mut d.jobs[index];
+                    j.completed_at = 0; j.status = "running".into(); j.scheduled_at = None; j.archived = 0; j.forget_recording();
+                    j.consume(download_recovery::ATTEMPT_STARTED);
+                    let id = j.id; engine.persist(&mut d); Some(id)
+                } else { None }
+            } else { None };
+            (id, active > 0 || waiting || updating, active)
+        };
+        if updating && active == 0 { heal::update_engine_when_idle(|| update_engine().map(|_| ()), clock_now); }
+        observe(busy);
+        if let Some(id) = id {
+            let worker = engine.clone(); thread::spawn(move || worker.run_job(id));
+        }
+        thread::sleep(Duration::from_millis(150));
+    }
 }
 
 impl Engine {
@@ -1276,6 +1358,9 @@ fn preflight_download(text: String, options: Options, estimated_bytes: Option<u6
 fn same_download(a: &Options, b: &Options) -> bool {
     let gallery = |o: &Options| o.download_engine == "gallery-dl";
     if gallery(a) != gallery(b) { return false; }
+    // The player offers the sound of a video that is still coming, or a piece of it: those are other files.
+    #[cfg(feature = "music-core")]
+    if a.quality != b.quality || a.clip_start != b.clip_start || a.clip_end != b.clip_end || a.clip_format != b.clip_format { return false; }
     // Different track selections of one playlist are different downloads (a watched playlist queues its new videos that way).
     if !gallery(a) { return a.playlist_items.trim() == b.playlist_items.trim(); }
     let mut left = a.gallery_items.clone();let mut right = b.gallery_items.clone();left.sort_unstable();right.sort_unstable();
@@ -1296,7 +1381,9 @@ fn queue_urls(d: &mut Snapshot, urls: Vec<String>, options: &Options, scheduled_
 
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
-fn enqueue(text: String, options: Options, parallel: usize, scheduled_at: Option<u64>, auto_retry: bool, live_limit: Option<u64>, repeat_daily: Option<bool>, preserve_options: Option<bool>, engine: tauri::State<Engine>) -> Result<usize, String> {
+fn enqueue(text: String, options: Options, parallel: usize, scheduled_at: Option<u64>, auto_retry: bool, live_limit: Option<u64>, repeat_daily: Option<bool>, preserve_options: Option<bool>, engine: tauri::State<Engine>) -> Result<usize, String> { enqueue_in(text, options, parallel, scheduled_at, auto_retry, live_limit, repeat_daily, preserve_options, &engine) }
+#[allow(clippy::too_many_arguments)]
+fn enqueue_in(text: String, options: Options, parallel: usize, scheduled_at: Option<u64>, auto_retry: bool, live_limit: Option<u64>, repeat_daily: Option<bool>, preserve_options: Option<bool>, engine: &Engine) -> Result<usize, String> {
     options.validate()?;
     // A live stream can be given its length in advance, and a daily repeat needs one.
     let live_limit = live_limit.unwrap_or(0);
@@ -1473,7 +1560,8 @@ fn set_recording_limit(id: u64, seconds: u64, engine: tauri::State<Engine>) -> R
 }
 
 #[tauri::command]
-fn change_job(id: u64, action: String, auth: Option<Options>, engine: tauri::State<Engine>) -> Result<(), String> {
+fn change_job(id: u64, action: String, auth: Option<Options>, engine: tauri::State<Engine>) -> Result<(), String> { change_job_in(id, action, auth, &engine) }
+fn change_job_in(id: u64, action: String, auth: Option<Options>, engine: &Engine) -> Result<(), String> {
     let mut d = engine.data.lock().unwrap();
     let old = d.clone();
     // A repeat must not repoint a media record already used by an editor project.
@@ -1529,7 +1617,8 @@ fn change_job(id: u64, action: String, auth: Option<Options>, engine: tauri::Sta
 }
 
 #[tauri::command]
-fn move_job(id: u64, direction: String, engine: tauri::State<Engine>) -> Result<(), String> {
+fn move_job(id: u64, direction: String, engine: tauri::State<Engine>) -> Result<(), String> { move_job_in(id, direction, &engine) }
+fn move_job_in(id: u64, direction: String, engine: &Engine) -> Result<(), String> {
     let mut data = engine.data.lock().unwrap();
     let old = data.clone();
     let from = data.jobs.iter().position(|job| job.id == id).ok_or("Task not found")?;
@@ -1879,7 +1968,9 @@ fn channel_from_tags(tags: &serde_json::Value) -> String {
 #[tauri::command]
 async fn measure_library(engine: tauri::State<'_, Engine>) -> Result<usize, String> {
     let engine = engine.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || {
+    tauri::async_runtime::spawn_blocking(move || Ok(measure_in(&engine))).await.map_err(|e| e.to_string())?
+}
+fn measure_in(engine: &Engine) -> usize {
         let todo: Vec<(u64, PathBuf)> = engine.data.lock().unwrap().jobs.iter()
             .filter(|j| j.status == "done" && !j.file.is_empty() && j.bytes == 0)
             .take(300).map(|j| (j.id, PathBuf::from(&j.file))).collect();
@@ -1894,8 +1985,7 @@ async fn measure_library(engine: tauri::State<'_, Engine>) -> Result<usize, Stri
             }
         }
         engine.persist(&mut d);
-        Ok(measured.len())
-    }).await.map_err(|e| e.to_string())?
+        measured.len()
 }
 
 fn video_duration(file: &Path) -> Result<f64, String> {
@@ -2002,11 +2092,7 @@ fn filter_path(path: &Path) -> String {
 }
 
 // Runs FFmpeg with -progress on stdout and reports the finished share of `seconds`.
-fn run_ffmpeg(cmd: Command, seconds: f64, progress: &dyn Fn(f64)) -> Result<(), String> {
-    run_ffmpeg_tracked(cmd, seconds, progress, &|_| {})
-}
-
-// The same, telling `started` the process id so another command can stop it.
+// `started` hears the process id, so another command can stop it.
 fn run_ffmpeg_tracked(mut cmd: Command, seconds: f64, progress: &dyn Fn(f64), started: &dyn Fn(u32)) -> Result<(), String> {
     cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = cmd.spawn().map_err(|e| e.to_string())?;crate::child_job::bind(&child);
@@ -2053,20 +2139,23 @@ struct ClipLook {
     brightness: f64,
     contrast: f64,
     saturation: f64,
+    // Red up and blue down, or the other way round: -1 is cold, 1 is warm.
+    warmth: f64,
     caption: String,
     caption_position: String,
     caption_style: String,
+    caption_size: f64,
     // How this clip enters from the previous one; ignored on the first clip.
     transition: String,
 }
 
-const TRANSITIONS: [&str; 6] = ["none", "fade", "fadeblack", "slideleft", "wipeleft", "circleopen"];
+const TRANSITIONS: [&str; 8] = ["none", "fade", "fadeblack", "slideleft", "wipeleft", "circleopen", "fadewhite", "slideup"];
 
 impl Default for ClipLook {
     fn default() -> Self {
         Self { speed: 1.0, volume: 1.0, fade_in: false, fade_out: false, rotate: 0, flip: false,
-            brightness: 0.0, contrast: 1.0, saturation: 1.0, caption: String::new(),
-            caption_position: "bottom".into(), caption_style: "outline".into(), transition: "none".into() }
+            brightness: 0.0, contrast: 1.0, saturation: 1.0, warmth: 0.0, caption: String::new(),
+            caption_position: "bottom".into(), caption_style: "outline".into(), caption_size: 1.0, transition: "none".into() }
     }
 }
 
@@ -2075,7 +2164,7 @@ impl ClipLook {
         if ![0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0].contains(&self.speed) { return Err("Unknown playback speed".into()); }
         if !self.volume.is_finite() || !(0.0..=2.0).contains(&self.volume) { return Err("Volume must be between 0 and 200%".into()); }
         if ![0, 90, 180, 270].contains(&self.rotate) { return Err("Rotation must be 0, 90, 180 or 270 degrees".into()); }
-        let color = [(self.brightness, -0.5, 0.5), (self.contrast, 0.5, 2.0), (self.saturation, 0.0, 3.0)];
+        let color = [(self.brightness, -0.5, 0.5), (self.contrast, 0.5, 2.0), (self.saturation, 0.0, 3.0), (self.warmth, -1.0, 1.0), (self.caption_size, 0.5, 2.0)];
         if color.iter().any(|(value, low, high)| !value.is_finite() || value < low || value > high) {
             return Err("Color settings are out of range".into());
         }
@@ -2095,7 +2184,7 @@ struct ProjectClip { job_id: u64, start: f64, end: f64, #[serde(default)] look: 
 
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct ProjectMusic { job_id: u64, #[serde(default = "default_music_volume")] volume: f64 }
+struct ProjectMusic { job_id: u64, #[serde(default = "default_music_volume")] volume: f64, #[serde(default)] start: f64 }
 fn default_music_volume() -> f64 { 0.35 }
 
 // Sound taken off a clip: a part of a file that plays from `at` seconds of the project.
@@ -2116,11 +2205,11 @@ const MAX_AUDIO_PIECES: usize = 40;
 
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
-struct ProjectExport { clips: Vec<ProjectClip>, canvas: String, fit: String, music: Option<ProjectMusic>, audio: Vec<ProjectAudio>, format: String, quality: u32, codec: String, folder: String }
+struct ProjectExport { clips: Vec<ProjectClip>, canvas: String, fit: String, music: Option<ProjectMusic>, audio: Vec<ProjectAudio>, format: String, quality: u32, codec: String, fps: u32, grade: String, folder: String }
 
 impl Default for ProjectExport {
     fn default() -> Self {
-        Self { clips: vec![], canvas: "16:9".into(), fit: "fit".into(), music: None, audio: vec![], format: "mp4".into(), quality: 1080, codec: "h264".into(), folder: String::new() }
+        Self { clips: vec![], canvas: "16:9".into(), fit: "fit".into(), music: None, audio: vec![], format: "mp4".into(), quality: 1080, codec: "h264".into(), fps: 30, grade: "normal".into(), folder: String::new() }
     }
 }
 
@@ -2133,6 +2222,19 @@ fn hevc_encoder() -> Option<&'static str> {
         let list = String::from_utf8_lossy(&output.stdout);
         ["libx265", "hevc_videotoolbox"].into_iter().find(|name| list.split_whitespace().any(|word| word == *name))
     })
+}
+
+/// How a picture is encoded, from "light" (0) to "best" (3).
+pub(crate) fn video_encoder(codec: &str, grade: usize) -> Vec<&'static str> {
+    let pick = |all: [&'static str; 4]| all[grade];
+    match (codec, hevc_encoder()) {
+        ("h265", Some("libx265")) => vec!["-c:v", "libx265", "-preset", "fast", "-crf", pick(["29", "24", "20", "16"])],
+        ("h265", Some(_)) => vec!["-c:v", "hevc_videotoolbox", "-q:v", pick(["50", "65", "75", "85"])],
+        ("av1", _) => vec!["-c:v", "libsvtav1", "-preset", "8", "-crf", pick(["42", "34", "27", "20"])],
+        ("vp9", _) => vec!["-c:v", "libvpx-vp9", "-b:v", "0", "-crf", pick(["40", "33", "26", "19"]), "-row-mt", "1", "-tile-columns", "2", "-deadline", "good", "-cpu-used", "5"],
+        ("prores", _) => vec!["-c:v", "prores_ks", "-profile:v", pick(["0", "1", "2", "3"]), "-vendor", "apl0"],
+        _ => vec!["-c:v", "libx264", "-preset", "fast", "-crf", pick(["27", "20", "17", "13"])],
+    }
 }
 
 #[derive(Serialize)]
@@ -2188,7 +2290,7 @@ struct Source { path: PathBuf, duration: f64, has_audio: bool, width: u32, heigh
 
 fn probe_source(path: &Path) -> Result<Source, String> {
     let probe = binary("ffprobe")?;
-    let output = command(&probe).args(["-v", "error", "-show_entries", "stream=codec_type,width,height:format=duration", "-of", "json"])
+    let output = command(&probe).args(["-v", "error", "-show_entries", "stream=codec_type,width,height:stream_side_data=rotation:format=duration", "-of", "json"])
         .arg(path).output().map_err(|e| e.to_string())?;
     if !output.status.success() { return Err("FFprobe could not read the video duration".into()); }
     let info: serde_json::Value = serde_json::from_slice(&output.stdout).map_err(|e| e.to_string())?;
@@ -2196,11 +2298,14 @@ fn probe_source(path: &Path) -> Result<Source, String> {
     let video = streams.iter().find(|stream| stream["codec_type"] == "video").ok_or("The file has no video track")?;
     let duration: f64 = info["format"]["duration"].as_str().and_then(|value| value.parse().ok())
         .ok_or("Could not determine the video duration")?;
+    let (mut width, mut height) = (video["width"].as_u64().unwrap_or(1280) as u32, video["height"].as_u64().unwrap_or(720) as u32);
+    // A phone writes an upright video lying on its side; FFmpeg turns the frames by itself.
+    let turned = video["side_data_list"].as_array().into_iter().flatten().filter_map(|side| side["rotation"].as_f64()).any(|angle| (angle.abs() as u32) % 180 == 90);
+    if turned { std::mem::swap(&mut width, &mut height); }
     Ok(Source {
         path: path.to_path_buf(), duration,
         has_audio: streams.iter().any(|stream| stream["codec_type"] == "audio"),
-        width: video["width"].as_u64().unwrap_or(1280) as u32,
-        height: video["height"].as_u64().unwrap_or(720) as u32,
+        width, height,
     })
 }
 
@@ -2230,21 +2335,33 @@ fn tempo(speed: f64) -> String {
 
 // `pieces` are the files of `project.audio`, in the same order.
 fn render_project(sources: &[Source], project: &ProjectExport, music: Option<&Source>, pieces: &[Source], output: &Path, progress: &dyn Fn(f64)) -> Result<(), String> {
+    render_project_tracked(sources, project, music, pieces, output, progress, &|_| {})
+}
+
+// The same, telling `started` the process id so another command can stop it.
+fn render_project_tracked(sources: &[Source], project: &ProjectExport, music: Option<&Source>, pieces: &[Source], output: &Path, progress: &dyn Fn(f64), started: &dyn Fn(u32)) -> Result<(), String> {
     if sources.is_empty() || sources.len() > 60 || sources.len() != project.clips.len() {
         return Err("A project needs from 1 to 60 clips".into());
     }
     if project.audio.len() > MAX_AUDIO_PIECES || pieces.len() != project.audio.len() {
         return Err("A project holds up to 40 separate sounds".into());
     }
-    if !["mp4", "gif", "mp3"].contains(&project.format.as_str()) { return Err("Unknown export format".into()); }
-    if ![0, 480, 720, 1080, 1440, 2160].contains(&project.quality) { return Err("Unknown export resolution".into()); }
-    if !["h264", "h265"].contains(&project.codec.as_str()) { return Err("Unknown video codec".into()); }
-    if project.format == "mp4" && project.codec == "h265" && hevc_encoder().is_none() {
+    let format = project.format.as_str();
+    let codecs: &[&str] = match format {
+        "mp4" => &["h264", "h265", "av1"], "mov" => &["h264", "h265", "prores"], "mkv" => &["h264", "h265", "av1", "vp9"], "webm" => &["vp9", "av1"],
+        "gif" | "mp3" | "m4a" | "wav" | "flac" => &[],
+        _ => return Err("Unknown export format".into()),
+    };
+    let grade = ["light", "normal", "high", "best"].iter().position(|one| *one == project.grade).ok_or("Unknown export quality")?;
+    if ![0, 360, 480, 720, 1080, 1440, 2160].contains(&project.quality) { return Err("Unknown export resolution".into()); }
+    if ![24, 25, 30, 50, 60].contains(&project.fps) { return Err("Unknown frame rate".into()); }
+    if !codecs.is_empty() && !codecs.contains(&project.codec.as_str()) { return Err("Unknown video codec".into()); }
+    if !codecs.is_empty() && project.codec == "h265" && hevc_encoder().is_none() {
         return Err("This FFmpeg cannot encode H.265. Choose H.264.".into());
     }
     if !["fill", "fit", "blur"].contains(&project.fit.as_str()) { return Err("Unknown fit mode".into()); }
     let (width, height) = canvas_size(&project.canvas, project.quality, &sources[0])?;
-    let with_video = project.format != "mp3";
+    let with_video = !codecs.is_empty() || format == "gif";
     let with_audio = project.format != "gif";
     let lengths: Vec<f64> = project.clips.iter().map(|clip| (clip.end - clip.start) / clip.look.speed).collect();
     let overlaps = transition_overlaps(project, &lengths);
@@ -2273,6 +2390,7 @@ fn render_project(sources: &[Source], project: &ProjectExport, music: Option<&So
             if look.brightness != 0.0 || look.contrast != 1.0 || look.saturation != 1.0 {
                 chain.push(format!("eq=brightness={}:contrast={}:saturation={}", look.brightness, look.contrast, look.saturation));
             }
+            if look.warmth != 0.0 { chain.push(format!("colorchannelmixer=rr={:.4}:bb={:.4}", 1.0 + 0.2 * look.warmth, 1.0 - 0.2 * look.warmth)); }
             if look.speed != 1.0 { chain.push(format!("setpts=PTS/{}", look.speed)); }
             let base = chain.join(",");
             let fitted = match project.fit.as_str() {
@@ -2280,7 +2398,7 @@ fn render_project(sources: &[Source], project: &ProjectExport, music: Option<&So
                 "blur" => format!("[{index}:v]{base},split=2[bg{index}][fg{index}];[bg{index}]scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},boxblur=24:2[bb{index}];[fg{index}]scale={width}:{height}:force_original_aspect_ratio=decrease[fs{index}];[bb{index}][fs{index}]overlay=(W-w)/2:(H-h)/2"),
                 _ => format!("[{index}:v]{base},scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=black"),
             };
-            let mut finish = vec!["setsar=1".to_owned(), "fps=30".into(), "format=yuv420p".into()];
+            let mut finish = vec!["setsar=1".to_owned(), format!("fps={}", project.fps), "format=yuv420p".into()];
             if look.fade_in { finish.push(format!("fade=t=in:st=0:d={fade:.3}")); }
             if look.fade_out { finish.push(format!("fade=t=out:st={:.3}:d={fade:.3}", length - fade)); }
             let text = look.caption.trim();
@@ -2292,7 +2410,7 @@ fn render_project(sources: &[Source], project: &ProjectExport, music: Option<&So
                 let y = match look.caption_position.as_str() { "top" => "h/14", "center" => "(h-text_h)/2", _ => "h-text_h-h/14" };
                 let style = if look.caption_style == "box" { "box=1:boxcolor=black@0.6:boxborderw=18" } else { "borderw=3:bordercolor=black@0.85" };
                 finish.push(format!("drawtext=fontfile={}:textfile={}:fontcolor=white:fontsize={}:{style}:line_spacing=6:x=(w-text_w)/2:y={y}",
-                    filter_path(&font), filter_path(temp.path()), (width.min(height) / 13).max(12)));
+                    filter_path(&font), filter_path(temp.path()), ((width.min(height) as f64 / 13.0 * look.caption_size) as u32).max(12)));
                 captions.push(temp);
             }
             // One time base for every piece, so concat and xfade can be chained freely.
@@ -2360,10 +2478,11 @@ fn render_project(sources: &[Source], project: &ProjectExport, music: Option<&So
     }
     if let (true, Some(track), Some(settings)) = (with_audio, music, project.music.as_ref()) {
         if !track.has_audio { return Err("The selected file has no audio track".into()); }
+        if !settings.start.is_finite() || settings.start < 0.0 { return Err("A sound is outside its source file".into()); }
         if !settings.volume.is_finite() || !(0.0..=2.0).contains(&settings.volume) { return Err("Volume must be between 0 and 200%".into()); }
         cmd.args(["-stream_loop", "-1", "-i"]).arg(&track.path);
-        graph.push_str(&format!(";[{input}:a]atrim=duration={total:.3},asetpts=PTS-STARTPTS,volume={},afade=t=out:st={:.3}:d=1.5,aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[music]",
-            settings.volume, (total - 1.5).max(0.0)));
+        graph.push_str(&format!(";[{input}:a]atrim=start={:.3}:duration={total:.3},asetpts=PTS-STARTPTS,volume={},afade=t=out:st={:.3}:d=1.5,aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[music]",
+            settings.start, settings.volume, (total - 1.5).max(0.0)));
         layers.push("[music]".into());
     }
     if !layers.is_empty() {
@@ -2373,23 +2492,39 @@ fn render_project(sources: &[Source], project: &ProjectExport, music: Option<&So
     }
     match project.format.as_str() {
         "gif" => {
-            graph.push_str(";[vcat]fps=12,scale='min(480,iw)':-2:flags=lanczos,split[g0][g1];[g0]palettegen[gp];[g1][gp]paletteuse[gif]");
+            // A GIF has no other way to be lighter than fewer pictures of a smaller size.
+            let (rate, wide) = [(8, 360), (12, 480), (15, 640), (20, 800)][grade];
+            graph.push_str(&format!(";[vcat]fps={rate},scale='min({wide},iw)':-2:flags=lanczos,split[g0][g1];[g0]palettegen[gp];[g1][gp]paletteuse[gif]"));
             cmd.args(["-filter_complex", &graph, "-map", "[gif]", "-loop", "0"]);
         }
-        "mp3" => { cmd.args(["-filter_complex", &graph, "-map", &audio_label, "-c:a", "libmp3lame", "-q:a", "2"]); }
-        _ => {
-            // H.265 makes files about half the size; hvc1 lets Apple devices play them.
-            let video: &[&str] = match (project.codec.as_str(), hevc_encoder()) {
-                ("h265", Some("libx265")) => &["-c:v", "libx265", "-preset", "fast", "-crf", "24", "-tag:v", "hvc1"],
-                ("h265", Some(_)) => &["-c:v", "hevc_videotoolbox", "-q:v", "65", "-tag:v", "hvc1"],
-                _ => &["-c:v", "libx264", "-preset", "fast", "-crf", "20"],
+        "mp3" | "m4a" | "wav" | "flac" => {
+            cmd.args(["-filter_complex", &graph, "-map", &audio_label]);
+            match format {
+                "mp3" => cmd.args(["-c:a", "libmp3lame"]).args([["-b:a", "128k"], ["-q:a", "2"], ["-b:a", "256k"], ["-b:a", "320k"]][grade]),
+                "m4a" => cmd.args(["-c:a", "aac", "-b:a", ["128k", "192k", "256k", "320k"][grade], "-movflags", "+faststart"]),
+                "wav" => cmd.args(["-c:a", "pcm_s16le"]),
+                _ => cmd.args(["-c:a", "flac"]),
             };
-            cmd.args(["-filter_complex", &graph, "-map", "[vcat]", "-map", &audio_label]).args(video)
-                .args(["-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart"]);
+        }
+        _ => {
+            // How much is left out, from "light" to "best"; H.265 and AV1 make files about half the size.
+            let pick = |all: [&'static str; 4]| all[grade];
+            let mut video = video_encoder(&project.codec, grade);
+            // hvc1 lets Apple devices play it.
+            if project.codec == "h265" && format != "mkv" { video.extend(["-tag:v", "hvc1"]); }
+            video.extend(["-pix_fmt", if project.codec == "prores" { "yuv422p10le" } else { "yuv420p" }]);
+            let sound = pick(["128k", "192k", "256k", "320k"]);
+            match (format, project.codec.as_str()) {
+                ("webm", _) => video.extend(["-c:a", "libopus", "-b:a", pick(["96k", "128k", "160k", "256k"])]),
+                (_, "prores") => video.extend(["-c:a", "pcm_s16le"]),
+                _ => video.extend(["-c:a", "aac", "-b:a", sound]),
+            }
+            if format == "mp4" || format == "mov" { video.extend(["-movflags", "+faststart"]); }
+            cmd.args(["-filter_complex", &graph, "-map", "[vcat]", "-map", &audio_label]).args(video);
         }
     }
     let part = write_to(&mut cmd, output);
-    let result = run_ffmpeg(cmd, total, progress);
+    let result = run_ffmpeg_tracked(cmd, total, progress, started);
     drop(captions);
     if let Err(detail) = result {
         let _ = fs::remove_file(&part);
@@ -2651,8 +2786,9 @@ fn open_downloads(folder: Option<String>, engine: tauri::State<Engine>) -> Resul
 }
 
 #[tauri::command]
-fn clear_finished(engine: tauri::State<Engine>) -> Result<(), String> {
-    change_records(&engine, |jobs| {
+fn clear_finished(engine: tauri::State<Engine>) -> Result<(), String> { clear_finished_in(&engine) }
+fn clear_finished_in(engine: &Engine) -> Result<(), String> {
+    change_records(engine, |jobs| {
         // Cancelled tasks go too: nothing more will happen to them.
         for job in jobs.iter_mut().filter(|j| ["done", "skipped", "cancelled"].contains(&j.status.as_str())) { job.hidden_in_queue = true; }
         Ok(())
@@ -2696,10 +2832,11 @@ fn trash_task_files(engine: &Engine, id: u64) -> Result<(), String> {
 
 // A finished download leaves the queue but stays in the library, unless its file is deleted too.
 #[tauri::command]
-fn remove_job(id: u64, delete_file: Option<bool>, engine: tauri::State<Engine>) -> Result<(), String> {
+fn remove_job(id: u64, delete_file: Option<bool>, engine: tauri::State<Engine>) -> Result<(), String> { remove_job_in(id, delete_file, &engine) }
+fn remove_job_in(id: u64, delete_file: Option<bool>, engine: &Engine) -> Result<(), String> {
     let delete_file = delete_file.unwrap_or(false);
-    if delete_file { trash_task_files(&engine, id)?; }
-    change_records(&engine, |jobs| {
+    if delete_file { trash_task_files(engine, id)?; }
+    change_records(engine, |jobs| {
         let job = jobs.iter_mut().find(|j| j.id == id).ok_or("Task not found")?;
         if !REMOVABLE.contains(&job.status.as_str()) { return Err("Stop the task before removing it".into()); }
         job.hidden_in_queue = true;
@@ -2712,13 +2849,14 @@ fn remove_job(id: u64, delete_file: Option<bool>, engine: tauri::State<Engine>) 
 }
 
 #[tauri::command]
-fn remove_from_library(id: u64, delete_file: Option<bool>, engine: tauri::State<Engine>) -> Result<(), String> {
+fn remove_from_library(id: u64, delete_file: Option<bool>, engine: tauri::State<Engine>) -> Result<(), String> { forget_in(id, delete_file, &engine) }
+fn forget_in(id: u64, delete_file: Option<bool>, engine: &Engine) -> Result<(), String> {
     let delete_file = delete_file.unwrap_or(false);
     if delete_file {
         let file = engine.data.lock().unwrap().jobs.iter().find(|j| j.id == id && j.status == "done").map(|j| j.file.clone()).ok_or("Task not found")?;
         if Path::new(&file).is_file() { trash::delete(&file).map_err(|e| format!("Could not move the file to the trash: {e}"))?; }
     }
-    change_records(&engine, |jobs| {
+    change_records(engine, |jobs| {
         let job = jobs.iter_mut().find(|j| j.id == id && j.status == "done").ok_or("Task not found")?;
         job.hidden_in_library = true;
         if delete_file { job.hidden_in_queue = true; }
@@ -2826,37 +2964,38 @@ async fn inspect_media(address: String, options: Option<Options>, engine: tauri:
     let dir = engine.dir.clone();
     let auth = options.unwrap_or_else(|| engine.data.lock().unwrap().options.clone());
     auth.validate()?;
-    tauri::async_runtime::spawn_blocking(move || {
-        let exe = binary("yt-dlp")?;
-        let mut cmd = ytdlp_command(&exe);
-        cmd.args(["--ignore-config", "--flat-playlist", "--dump-single-json", "--skip-download",
-            "--playlist-items", "1", "--ignore-no-formats-error", "--no-warnings", "--no-colors", "--socket-timeout", "12", "--retries", "0", "--extractor-retries", "0"]);
-        cmd.args(["-f", &auth.format_selector()]);
-        if auth.format_id.is_empty() && !auth.audio_only() && !auth.format_sort().is_empty() { cmd.args(["-S",auth.format_sort()]); }
-        apply_auth(&mut cmd, auth, &urls[0], &dir);
-        let output = cmd.arg("--").arg(&urls[0]).output().map_err(|e| e.to_string())?;
-        if !output.status.success() {
-            let detail = String::from_utf8_lossy(&output.stderr);
-            return Err(format!("Could not check the link: {}", detail.chars().take(280).collect::<String>()));
-        }
-        let info: serde_json::Value = serde_json::from_slice(&output.stdout)
-            .map_err(|_| "yt-dlp returned invalid metadata".to_string())?;
-        let thumbnail = info["id"].as_str().filter(|id| id.len() == 11 &&
-            id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'))
-            .map(|id| format!("https://i.ytimg.com/vi/{id}/mqdefault.jpg")).unwrap_or_default();
-        let formats = download_details::formats(&info);
-        let selected_format_ids = download_details::selected_ids(&info);
-        let source_size = download_details::source_size(&info,&urls[0],&formats,&selected_format_ids);
-        Ok(InspectInfo {
-            title: info["title"].as_str().unwrap_or("").chars().take(500).collect(),
-            channel: info["channel"].as_str().or_else(|| info["uploader"].as_str()).unwrap_or("").chars().take(200).collect(),
-            duration: info["duration"].as_f64(), thumbnail,
-            item_count: info["playlist_count"].as_u64().or_else(|| info["n_entries"].as_u64()),
-            chapter_count: info["chapters"].as_array().map_or(0, Vec::len),
-            is_list: info["_type"].as_str() == Some("playlist"), formats,
-            subtitle_languages: download_details::subtitles(&info), selected_format_ids, source_size,
-        })
-    }).await.map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || inspect_now(&urls, auth, &dir)).await.map_err(|e| e.to_string())?
+}
+fn inspect_now(urls: &[String], auth: Options, dir: &Path) -> Result<InspectInfo, String> {
+    let exe = binary("yt-dlp")?;
+    let mut cmd = ytdlp_command(&exe);
+    cmd.args(["--ignore-config", "--flat-playlist", "--dump-single-json", "--skip-download",
+        "--playlist-items", "1", "--ignore-no-formats-error", "--no-warnings", "--no-colors", "--socket-timeout", "12", "--retries", "0", "--extractor-retries", "0"]);
+    cmd.args(["-f", &auth.format_selector()]);
+    if auth.format_id.is_empty() && !auth.audio_only() && !auth.format_sort().is_empty() { cmd.args(["-S",auth.format_sort()]); }
+    apply_auth(&mut cmd, auth, &urls[0], dir);
+    let output = cmd.arg("--").arg(&urls[0]).output().map_err(|e| e.to_string())?;
+    if !output.status.success() {
+        let detail = String::from_utf8_lossy(&output.stderr);
+        return Err(format!("Could not check the link: {}", detail.chars().take(280).collect::<String>()));
+    }
+    let info: serde_json::Value = serde_json::from_slice(&output.stdout)
+        .map_err(|_| "yt-dlp returned invalid metadata".to_string())?;
+    let thumbnail = info["id"].as_str().filter(|id| id.len() == 11 &&
+        id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'))
+        .map(|id| format!("https://i.ytimg.com/vi/{id}/mqdefault.jpg")).unwrap_or_default();
+    let formats = download_details::formats(&info);
+    let selected_format_ids = download_details::selected_ids(&info);
+    let source_size = download_details::source_size(&info,&urls[0],&formats,&selected_format_ids);
+    Ok(InspectInfo {
+        title: info["title"].as_str().unwrap_or("").chars().take(500).collect(),
+        channel: info["channel"].as_str().or_else(|| info["uploader"].as_str()).unwrap_or("").chars().take(200).collect(),
+        duration: info["duration"].as_f64(), thumbnail,
+        item_count: info["playlist_count"].as_u64().or_else(|| info["n_entries"].as_u64()),
+        chapter_count: info["chapters"].as_array().map_or(0, Vec::len),
+        is_list: info["_type"].as_str() == Some("playlist"), formats,
+        subtitle_languages: download_details::subtitles(&info), selected_format_ids, source_size,
+    })
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -2872,34 +3011,35 @@ async fn playlist_entries(address: String, options: Option<Options>, engine: tau
     if urls.len() != 1 { return Err("Give a single playlist link".into()); }
     let dir = engine.dir.clone();
     let auth = options.unwrap_or_else(|| engine.data.lock().unwrap().options.clone());
-    tauri::async_runtime::spawn_blocking(move || {
-        let exe = binary("yt-dlp")?;
-        let mut cmd = ytdlp_command(&exe);
-        cmd.args(["--ignore-config", "--flat-playlist", "--dump-single-json", "--skip-download",
-                "--playlist-end", "100", "--no-warnings", "--no-colors"]);
-        apply_auth(&mut cmd, auth, &urls[0], &dir);
-        let output = cmd.arg("--").arg(&urls[0]).output().map_err(|e| e.to_string())?;
-        if !output.status.success() {
-            let detail = String::from_utf8_lossy(&output.stderr);
-            return Err(format!("Could not open the playlist: {}", detail.chars().take(280).collect::<String>()));
-        }
-        let data: serde_json::Value = serde_json::from_slice(&output.stdout)
-            .map_err(|_| "yt-dlp returned an invalid playlist".to_string())?;
-        let list = data["entries"].as_array().ok_or("The link does not contain a playlist")?;
-        let entries = list.iter().enumerate().filter_map(|(position, item)| {
-            if item.is_null() { return None; }
-            Some(PlaylistEntry {
-                index: item["playlist_index"].as_u64().unwrap_or(position as u64 + 1),
-                title: item["title"].as_str().unwrap_or("").to_owned(),
-                duration: item["duration"].as_f64(),
-            })
-        }).collect();
-        Ok(PlaylistInfo {
-            title: data["title"].as_str().unwrap_or("").to_owned(),
-            total: data["playlist_count"].as_u64().or_else(|| data["n_entries"].as_u64()),
-            entries,
+    tauri::async_runtime::spawn_blocking(move || playlist_now(&urls, auth, &dir)).await.map_err(|e| e.to_string())?
+}
+fn playlist_now(urls: &[String], auth: Options, dir: &Path) -> Result<PlaylistInfo, String> {
+    let exe = binary("yt-dlp")?;
+    let mut cmd = ytdlp_command(&exe);
+    cmd.args(["--ignore-config", "--flat-playlist", "--dump-single-json", "--skip-download",
+            "--playlist-end", "100", "--no-warnings", "--no-colors"]);
+    apply_auth(&mut cmd, auth, &urls[0], dir);
+    let output = cmd.arg("--").arg(&urls[0]).output().map_err(|e| e.to_string())?;
+    if !output.status.success() {
+        let detail = String::from_utf8_lossy(&output.stderr);
+        return Err(format!("Could not open the playlist: {}", detail.chars().take(280).collect::<String>()));
+    }
+    let data: serde_json::Value = serde_json::from_slice(&output.stdout)
+        .map_err(|_| "yt-dlp returned an invalid playlist".to_string())?;
+    let list = data["entries"].as_array().ok_or("The link does not contain a playlist")?;
+    let entries = list.iter().enumerate().filter_map(|(position, item)| {
+        if item.is_null() { return None; }
+        Some(PlaylistEntry {
+            index: item["playlist_index"].as_u64().unwrap_or(position as u64 + 1),
+            title: item["title"].as_str().unwrap_or("").to_owned(),
+            duration: item["duration"].as_f64(),
         })
-    }).await.map_err(|e| e.to_string())?
+    }).collect();
+    Ok(PlaylistInfo {
+        title: data["title"].as_str().unwrap_or("").to_owned(),
+        total: data["playlist_count"].as_u64().or_else(|| data["n_entries"].as_u64()),
+        entries,
+    })
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -2926,7 +3066,9 @@ fn same_content(left: &Path, right: &Path) -> Result<bool, String> {
 #[tauri::command]
 async fn find_duplicates(engine: tauri::State<'_, Engine>) -> Result<Vec<DuplicateGroup>, String> {
     let jobs = engine.data.lock().unwrap().jobs.clone();
-    tauri::async_runtime::spawn_blocking(move || {
+    tauri::async_runtime::spawn_blocking(move || duplicates_of(&jobs)).await.map_err(|e| e.to_string())?
+}
+fn duplicates_of(jobs: &[Job]) -> Result<Vec<DuplicateGroup>, String> {
         let mut by_size: HashMap<u64, Vec<(u64, PathBuf)>> = HashMap::new();
         for job in jobs.iter().filter(|job| job.status == "done" && !job.file.is_empty()) {
             let path = PathBuf::from(&job.file);
@@ -2955,7 +3097,6 @@ async fn find_duplicates(engine: tauri::State<'_, Engine>) -> Result<Vec<Duplica
         }
         found.sort_by(|a,b| b.bytes.cmp(&a.bytes));
         Ok(found)
-    }).await.map_err(|e| e.to_string())?
 }
 
 // App updates come from the GitHub releases feed, signed with the updater key.
@@ -3295,67 +3436,16 @@ pub fn run() {
                     let _ = fs::remove_file(marker);
                 }
             }
-            let queue = dir.join("queue.json");
-            let mut data = if queue.exists() {
-                match serde_json::from_slice::<Snapshot>(&fs::read(&queue)?) {
-                    Ok(d) => d,
-                    Err(e) => {
-                        let backup = dir.join(format!("queue-corrupt-{}.json", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_millis()));
-                        fs::copy(&queue, backup)?;
-                        Snapshot { warning: format!("The damaged queue was saved separately: {e}"), ..Snapshot::default() }
-                    }
-                }
-            } else { Snapshot::default() };
-            // Legacy projects may refer to IDs already removed from old queue files.
-            // Start new IDs above the old sequential range without changing existing IDs.
-            data.next_id = data.next_id.max(now_seconds() * 1000);
-            index_library(&mut data);
-            data.parallel = data.parallel.clamp(1, 8);
-            download_recovery::restore(&mut data.rate_limits, now_seconds(), download_recovery::clock());
-            // Never restart downloads silently when the app is opened.
-            for job in &mut data.jobs {
-                if ["running", "cancelling", "pausing"].contains(&job.status.as_str()) || (job.status == "queued" && job.scheduled_at.is_none()) { job.status = "interrupted".into(); }
-            }
-            save(&dir, &data).map_err(std::io::Error::other)?;
             music::set_account_session(session_file(&dir));
             music_control_api::restore(app.handle(), &dir);
-            let engine = Engine { data: Arc::new(Mutex::new(data)), dir, shutdown: Arc::new(AtomicBool::new(false)) };
+            let engine = open_engine(dir)?;
             app.manage(engine.clone());
             let saver = engine.clone();
             thread::spawn(move || saver.save_cut_recordings());
             app.manage(share::ShareState::default());
             watch::start(app.handle().clone());
             let handle = app.handle().clone();
-            thread::spawn(move || loop {
-                if engine.shutdown.load(Ordering::Relaxed) { break; }
-                // While yt-dlp waits to be replaced, no new download starts.
-                let clock_now = download_recovery::clock();
-                let utc_now = now_seconds();
-                let updating = heal::engine_update_pending(clock_now);
-                let (id, busy, active) = {
-                    let mut d = engine.data.lock().unwrap();
-                    let active = d.jobs.iter().filter(|j| ["running", "cancelling", "pausing"].contains(&j.status.as_str())).count();
-                    // A due task waiting for its website still counts as busy;
-                    // after-download shutdown must not fire during this wait.
-                    let waiting = d.jobs.iter().any(|j| ready_to_run(j, utc_now));
-                    let id = if active < d.parallel && !updating {
-                        let next = d.jobs.iter().position(|j| ready_to_download(j, &d.rate_limits, utc_now, clock_now));
-                        if let Some(index) = next {
-                            let j = &mut d.jobs[index];
-                            j.completed_at = 0; j.status = "running".into(); j.scheduled_at = None; j.archived = 0; j.forget_recording();
-                            j.consume(download_recovery::ATTEMPT_STARTED);
-                            let id = j.id; engine.persist(&mut d); Some(id)
-                        } else { None }
-                    } else { None };
-                    (id, active > 0 || waiting || updating, active)
-                };
-                if updating && active == 0 { heal::update_engine_when_idle(|| update_engine().map(|_| ()), clock_now); }
-                power::observe(&handle, busy);
-                if let Some(id) = id {
-                    let worker = engine.clone(); thread::spawn(move || worker.run_job(id));
-                }
-                thread::sleep(Duration::from_millis(150));
-            });
+            thread::spawn(move || run_queue(&engine, |busy| power::observe(&handle, busy)));
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -3372,8 +3462,8 @@ pub fn run() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![lyric_card::save_lyric_card, lyric_card::copy_lyric_card, lyric_card::save_lyric_story, lyrics_overlay::lyrics_overlay_open, lyrics_overlay::lyrics_overlay_close, lyrics_overlay::lyrics_line_update, lyrics_overlay::lyrics_overlay_action, window_tone::window_background, other_audio::other_audio_watch, music_engine::music_loudness, cinema_embed::cinema_embed, cinema_embed::cinema_open_youtube, cinema::cinema_search, cinema::cinema_cancel_search, cinema::cinema_entries, cinema::cinema_stream, cinema::cinema_prepare, cinema::cinema_cancel, gallery_info, gallery_install, gallery_inspect, quick_cut::quick_cut_plan, quick_cut::quick_cut_export, quick_cut::quick_cut_stop, settings_backup::settings_backup_data, settings_backup::inspect_settings_backup, settings_backup::restore_settings_backup, settings_backup::export_settings_backup, set_close_to_tray, set_tray_labels, open_network_settings, update_ytdlp, open_site_browser, open_releases, open_support, window_action, apply_download_auth, snapshot, diagnostics, common_folders, open_youtube, youtube_sign_out, ytdlp_info, ui_store, save_ui_store, export_download_profiles, save_ui_project, set_proxy, find_legacy, import_legacy, check_app_update, install_app_update, job_command, read_link_list, autostart_status, set_autostart, set_tray_state, watch::watch_list, watch::watch_add, watch::watch_remove, watch::watch_check, open_devil_cut, preflight_download, youtube_login_status, site_sign_in, site_sign_out, site_sessions, music::music_catalog, music::music_home_feed, music::music_suggestions, music_discovery::music_discovery, music::music_prepare, music_engine::music_cache, music_engine::music_clip_stream, custom_background::custom_background_choose, custom_background::custom_background_allow, custom_background::custom_background_clear, music_engine::music_engine_update, music_engine::music_diagnostics, music_engine::export_music_diagnostics, music_local::music_local_choose, music_local::music_local_scan, music_local::music_local_list, music_local::music_local_lyrics, music_local::equivalent::music_local_equivalent, music_local::exact::music_local_exact, music_offline::music_downloaded, music_offline::music_offline_source, music_lyrics::music_lyrics, music_segments::music_skip_segments, music_scrobble::scrobble_status, music_scrobble::scrobble_connect_listenbrainz, music_scrobble::scrobble_lastfm_begin, music_scrobble::scrobble_lastfm_finish, music_scrobble::scrobble_disconnect, music_scrobble::scrobble_open_help, music_scrobble::scrobble_now_playing, music_scrobble::scrobble_listen, music_word_lyrics::music_word_lyrics, music_translate::music_translate_lyrics, music_pinyin::music_pinyin, music_ai_artists::music_ai_artists, music_motion::music_motion, music_motion::sources::music_canvas_source, music::music_stream, music::music_recovery_allowed, music::music_cancel_stream, music_controls::set_music_controls, music_remote::music_remote_start, music_remote::music_remote_update, music_remote::music_remote_stop, music_sync::music_sync_start, music_sync::music_sync_stop, music_control_api::music_control_api_status, music_control_api::music_control_api_set, music_account_import::music_import_youtube_account, music_account_import::music_youtube_liked, music_spotify_account::spotify_account_status, music_spotify_account::spotify_sign_in, music_spotify_account::spotify_sign_out, music_spotify_account::music_import_spotify_account, music_recognize::music_recognize, music_recognize::music_capture_output, music_recognize::music_recognize_file, music_cast::music_cast_devices, music_cast::music_cast_start, music_cast::music_cast_load, music_cast::music_cast_control, music_cast::music_cast_status, music_room::music_room_create, music_room::music_room_update, music_room::music_room_poll, music_room::music_room_stop, music_mini::music_mini_open, music_mini::music_mini_update, music_mini::music_mini_state, music_mini::music_mini_action, music_mini::music_mini_queue, music_presence::music_presence, music_lighting::music_lighting_start, music_lighting::music_lighting_set, music_lighting::music_lighting_stop, music_lighting::music_lighting_choose_openrgb, music_lighting::music_lighting_get_openrgb, music_profile::export_music_profile, music_profile::export_music_library, music_backup::music_backup_save, music_backup::music_backup_list, music_backup::music_backup_read, music_import::read_music_import, music_playlist_import::music_import_spotify_playlist, open_music_import_help, search_media, inspect_media, playlist_entries, enqueue, change_job, set_recording_limit, move_job, clear_finished, remove_job, remove_from_library, clear_library, reveal_download, reveal_file, open_downloads, set_default_folder, convert::open_converter, convert::convert_pending, convert::convert_probe, convert::convert_file, convert::convert_stop, power::set_after_downloads, power::cancel_power, set_media_server, check_media_server, measure_library, relink_media, window_ui::set_taskbar_progress, window_ui::set_ui_scale, music_beats::music_beat_grid, library_files::library_missing, library_files::library_refetch, library_files::library_locate, library_files::move_downloads, editor_info, editor_frame, editor_thumbnails, editor_waveform, editor_render, export_options, editor_save_frame, media_source, audio_info, audio_save_tags, audio_normalize, find_duplicates, player_metadata, share::phone_start, share::phone_send, share::phone_status, share::phone_answer, share::phone_stop, share::phone_forget])
-        .build(tauri::generate_context!()).expect("failed to start Deviload")
+        .invoke_handler(tauri::generate_handler![lyric_card::save_lyric_card, lyric_card::copy_lyric_card, lyric_card::save_lyric_story, lyrics_overlay::lyrics_overlay_open, lyrics_overlay::lyrics_overlay_close, lyrics_overlay::lyrics_line_update, lyrics_overlay::lyrics_overlay_action, window_tone::window_background, other_audio::other_audio_watch, music_engine::music_loudness, cinema_embed::cinema_embed, cinema_embed::cinema_open_youtube, cinema::cinema_search, cinema::cinema_cancel_search, cinema::cinema_entries, cinema::cinema_stream, cinema::cinema_prepare, cinema::cinema_cancel, gallery_info, gallery_install, gallery_inspect, quick_cut::quick_cut_plan, quick_cut::quick_cut_export, quick_cut::quick_cut_stop, settings_backup::settings_backup_data, settings_backup::inspect_settings_backup, settings_backup::restore_settings_backup, settings_backup::export_settings_backup, set_close_to_tray, set_tray_labels, open_network_settings, update_ytdlp, open_site_browser, open_releases, open_support, window_action, apply_download_auth, snapshot, diagnostics, common_folders, open_youtube, youtube_sign_out, ytdlp_info, ui_store, save_ui_store, export_download_profiles, save_ui_project, set_proxy, find_legacy, import_legacy, check_app_update, install_app_update, job_command, read_link_list, autostart_status, set_autostart, set_tray_state, watch::watch_list, watch::watch_add, watch::watch_remove, watch::watch_check, watch::watch_sync, open_devil_cut, preflight_download, youtube_login_status, site_sign_in, site_sign_out, site_sessions, music::music_catalog, music::music_home_feed, music::music_suggestions, music_discovery::music_discovery, music::music_prepare, music_engine::music_cache, music_engine::music_clip_stream, custom_background::custom_background_choose, custom_background::custom_background_allow, custom_background::custom_background_clear, music_engine::music_engine_update, music_engine::music_diagnostics, music_engine::export_music_diagnostics, music_local::music_local_choose, music_local::music_local_scan, music_local::music_local_list, music_local::music_local_lyrics, music_local::equivalent::music_local_equivalent, music_local::exact::music_local_exact, music_offline::music_downloaded, music_offline::music_offline_source, music_lyrics::music_lyrics, music_segments::music_skip_segments, music_scrobble::scrobble_status, music_scrobble::scrobble_connect_listenbrainz, music_scrobble::scrobble_lastfm_begin, music_scrobble::scrobble_lastfm_finish, music_scrobble::scrobble_disconnect, music_scrobble::scrobble_open_help, music_scrobble::scrobble_now_playing, music_scrobble::scrobble_listen, music_word_lyrics::music_word_lyrics, music_translate::music_translate_lyrics, music_pinyin::music_pinyin, music_ai_artists::music_ai_artists, music_motion::music_motion, music_motion::sources::music_canvas_source, music::music_stream, music::music_recovery_allowed, music::music_cancel_stream, music_controls::set_music_controls, music_remote::music_remote_start, music_remote::music_remote_update, music_remote::music_remote_stop, music_sync::music_sync_start, music_sync::music_sync_stop, music_control_api::music_control_api_status, music_control_api::music_control_api_set, music_account_import::music_import_youtube_account, music_account_import::music_youtube_liked, music_spotify_account::spotify_account_status, music_spotify_account::spotify_sign_in, music_spotify_account::spotify_sign_out, music_spotify_account::music_import_spotify_account, music_recognize::music_recognize, music_recognize::music_capture_output, music_recognize::music_recognize_file, music_cast::music_cast_devices, music_cast::music_cast_start, music_cast::music_cast_load, music_cast::music_cast_control, music_cast::music_cast_status, music_room::music_room_create, music_room::music_room_update, music_room::music_room_poll, music_room::music_room_stop, music_mini::music_mini_open, music_mini::music_mini_update, music_mini::music_mini_state, music_mini::music_mini_action, music_mini::music_mini_queue, music_presence::music_presence, music_lighting::music_lighting_start, music_lighting::music_lighting_set, music_lighting::music_lighting_stop, music_lighting::music_lighting_choose_openrgb, music_lighting::music_lighting_get_openrgb, music_profile::export_music_profile, music_profile::export_music_library, music_backup::music_backup_save, music_backup::music_backup_list, music_backup::music_backup_read, music_import::read_music_import, music_playlist_import::music_import_spotify_playlist, open_music_import_help, search_media, inspect_media, playlist_entries, enqueue, change_job, set_recording_limit, move_job, clear_finished, remove_job, remove_from_library, clear_library, reveal_download, reveal_file, open_downloads, set_default_folder, convert::open_converter, convert::convert_pending, convert::convert_probe, convert::convert_file, convert::convert_stop, power::set_after_downloads, power::cancel_power, set_media_server, check_media_server, measure_library, relink_media, window_ui::set_taskbar_progress, window_ui::set_ui_scale, music_beats::music_beat_grid, library_card::library_cover, library_card::library_details, library_files::library_missing, library_files::library_refetch, library_files::library_locate, library_files::move_downloads, editor_info, editor_frame, editor_thumbnails, editor_waveform, editor_render, export_options, editor_save_frame, media_source, audio_info, audio_save_tags, audio_normalize, find_duplicates, player_metadata, share::phone_start, share::phone_send, share::phone_status, share::phone_answer, share::phone_stop, share::phone_forget])
+        .build(context()).expect("failed to start Deviload")
         .run(|app, event| {
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Reopen { .. } = event { restore_main(app); }
@@ -4053,7 +4143,7 @@ mod engine_tests {
         assert!(tone.status.success());
         let music = Source { path: music_file, duration: 1.0, has_audio: true, width: 0, height: 0 };
         let with_music = ProjectExport { clips: vec![clip(0.0, 2.0, ClipLook { volume: 0.0, ..ClipLook::default() })],
-            music: Some(ProjectMusic { job_id: 3, volume: 0.5 }), quality: 480, ..ProjectExport::default() };
+            music: Some(ProjectMusic { job_id: 3, volume: 0.5, start: 0.0 }), quality: 480, ..ProjectExport::default() };
         let mixed = render(&with_music, "music.mp4", Some(&music)).unwrap();
         assert!(media_has_audio(&mixed).unwrap());
         assert!((video_duration(&mixed).unwrap() - 2.0).abs() < 0.25);
@@ -4066,7 +4156,7 @@ mod engine_tests {
         // Sound taken off a muted clip plays half a second later over the music; the result keeps the video length.
         let piece = |at: f64| ProjectAudio { job_id: 1, start: 0.0, end: 1.0, at, speed: 1.0, volume: 0.8, fade_in: true, fade_out: false };
         let detached = ProjectExport { clips: vec![clip(0.0, 2.0, ClipLook { volume: 0.0, ..ClipLook::default() })],
-            audio: vec![piece(0.5), piece(5.0)], music: Some(ProjectMusic { job_id: 3, volume: 0.5 }), quality: 480, ..ProjectExport::default() };
+            audio: vec![piece(0.5), piece(5.0)], music: Some(ProjectMusic { job_id: 3, volume: 0.5, start: 0.0 }), quality: 480, ..ProjectExport::default() };
         let moved = render(&detached, "detached.mp4", Some(&music)).unwrap();
         assert!(media_has_audio(&moved).unwrap());
         assert!((video_duration(&moved).unwrap() - 2.0).abs() < 0.25, "{}", video_duration(&moved).unwrap());
@@ -4206,3 +4296,9 @@ mod engine_tests {
         assert_eq!(download_recovery::remaining(&loaded.rate_limits, "https://example.com/b", 1100), 500);
     }
 }
+
+#[cfg(not(feature = "music-core"))]
+fn context() -> tauri::Context { tauri::generate_context!() }
+// The Qt player's helper never opens Deviload itself and does not carry its pages.
+#[cfg(feature = "music-core")]
+fn context() -> tauri::Context { tauri::generate_context!("signin/tauri.conf.json") }

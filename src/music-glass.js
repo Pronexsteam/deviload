@@ -4,7 +4,7 @@ import { createLean } from "./music-lean.js";
 // Only the system's "reduce motion" setting stills the player; the app's calm mode is for the downloader.
 const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-export function wireGlassOrb(button, { host: hostNode = null } = {}) {
+export function wireGlassOrb(button) {
   if (!button) return { energy() {} };
   let energy = 0,
     shown = 0;
@@ -20,14 +20,16 @@ export function wireGlassOrb(button, { host: hostNode = null } = {}) {
     },
     { stiffness: 0.08, damping: 0.62 },
   );
-  // The bass level is set on the whole transport, so the timeline's glow can breathe with the orb.
-  const host = () => hostNode || button.closest(".music-transport") || button;
+  const glow = document.createElement("i");
+  glow.className = "music-orb-glow";
+  glow.setAttribute("aria-hidden", "true");
+  button.append(glow);
   button.addEventListener("pointermove", event => {
     const box = button.getBoundingClientRect();
     button.style.setProperty("--orb-x", `${Math.round(((event.clientX - box.left) / box.width) * 100)}%`);
     button.style.setProperty("--orb-y", `${Math.round(((event.clientY - box.top) / box.height) * 100)}%`);
     // The orb leans a little towards the pointer, measured from where it rests: measuring from the moved
-    // (and bass-scaled) orb would feed its own movement back and make it shake.
+    // orb would feed its own movement back and make it shake.
     const size = button.offsetWidth || box.width,
       cx = box.left + box.width / 2 - orbLean.x,
       cy = box.top + box.height / 2 - orbLean.y;
@@ -75,7 +77,7 @@ export function wireGlassOrb(button, { host: hostNode = null } = {}) {
       if (still()) {
         if (shown) {
           shown = 0;
-          host().style.removeProperty("--orb-energy");
+          glow.style.opacity = "";
         }
         return;
       }
@@ -84,7 +86,9 @@ export function wireGlassOrb(button, { host: hostNode = null } = {}) {
       const rounded = Math.round(energy * 50) / 50;
       if (rounded === shown) return;
       shown = rounded;
-      host().style.setProperty("--orb-energy", String(rounded));
+      // The small player rebuilds its button with each symbol.
+      if (glow.parentNode !== button) button.append(glow);
+      glow.style.opacity = String(rounded);
     },
   };
 }

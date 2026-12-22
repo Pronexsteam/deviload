@@ -999,3 +999,12 @@
 :root[data-theme][data-variant="eclipse"] body .music-dock :is(.music-transport-buttons, .music-dock-extras) > button:disabled {
   opacity: 0.5;
 }
+/* The sky is moved in steps by eclipse-clock.js. Its parts keep their own layers between the steps; without the
+   promise the browser made them anew each time and held about 600 MB more graphics memory. */
+:root[data-variant="eclipse"] .eclipse-orb > i,
+:root[data-variant="eclipse"] .eclipse-sky > .eclipse-dusk,
+:root[data-variant="eclipse"] .eclipse-sky::after,
+:root[data-variant="eclipse"] body::before,
+:root[data-variant="eclipse"] .music-dock::after {
+  will-change: transform, rotate, scale, opacity;
+}

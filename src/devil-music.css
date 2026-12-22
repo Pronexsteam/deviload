@@ -3225,6 +3225,35 @@ body.music-focus .music-library-sidebar {
   }
 }
 
+/* A choice of speakers or a microphone. */
+.audio-device-row {
+  display: grid;
+}
+.audio-device-row [hidden] {
+  display: none;
+}
+.audio-device-row > label {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+}
+.audio-device-row select {
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+.audio-device-row > button {
+  justify-self: start;
+}
+.music-recognize-menu .audio-device-row {
+  padding: 0 12px 8px 46px;
+  font-size: 11.5px;
+}
+.music-recognize-menu .audio-device-row > label {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
+}
+
 /* Where the sound comes from, and the songs found before. */
 .music-recognize-menu {
   position: fixed;
@@ -3673,7 +3702,11 @@ body.music-focus .music-library-sidebar {
   padding: 28px 26px 22px;
   text-align: center;
   background:
-    radial-gradient(120% 70% at 50% -10%, color-mix(in srgb, var(--accent, #e0204a) 22%, transparent), transparent 70%),
+    radial-gradient(
+      120% 70% at 50% -10%,
+      color-mix(in srgb, var(--accent, #e0204a) 22%, transparent),
+      transparent 70%
+    ),
     #121116;
   border: 1px solid color-mix(in srgb, var(--accent, #e0204a) 30%, #ffffff14);
   box-shadow:
@@ -3752,7 +3785,9 @@ body.music-focus .music-library-sidebar {
   padding: 12px;
   border-radius: 16px;
   background: #fff;
-  box-shadow: 0 0 0 1px #0002, 0 16px 40px -12px #000a;
+  box-shadow:
+    0 0 0 1px #0002,
+    0 16px 40px -12px #000a;
 }
 .music-sync-dialog .music-backup-last {
   margin: 0;

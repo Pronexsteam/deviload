@@ -55,6 +55,16 @@ fn copies(dir: &Path) -> Vec<Copy> {
     found
 }
 
+/// The newest copy that can still be read, and when it was made. Nothing is written.
+#[cfg(feature = "music-core")]
+pub(crate) fn newest(app: &Path) -> Option<(serde_json::Value, u64)> {
+    copies(&app.join("music-backups")).into_iter().find_map(|copy| {
+        let text = std::fs::read_to_string(&copy.path).ok()?;
+        validate(&text).ok()?;
+        Some((serde_json::from_str(&text).ok()?, copy.saved_at))
+    })
+}
+
 fn write(dir: &Path, text: &str, now: u64) -> Result<Copy, String> {
     validate(text)?;
     std::fs::create_dir_all(dir).map_err(|_| "Could not save the music backup")?;

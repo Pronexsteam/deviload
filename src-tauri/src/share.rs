@@ -193,23 +193,28 @@ fn phone_download_options(mut options: crate::model::Options) -> Result<crate::m
 
 impl PhoneHost for AppHost {
     fn emit(&self, event: &str, payload: serde_json::Value) { let _ = self.app.emit(event, payload); }
-    fn queue_link(&self, url: &str) -> Result<usize, String> {
+    fn queue_link(&self, url: &str) -> Result<usize, String> { queue_link(&self.engine, url) }
+    fn inbox(&self) -> PathBuf { inbox(&self.engine) }
+    fn received(&self, file: &Path) -> Result<(), String> { received(&self.engine, file) }
+}
+
+    fn queue_link(engine: &Engine, url: &str) -> Result<usize, String> {
         let urls = crate::model::parse_urls(url)?;
         if urls.len() != 1 { return Err("Send one link at a time".into()); }
         crate::binary("yt-dlp")?;
-        let mut d = self.engine.data.lock().unwrap();
+        let mut d = engine.data.lock().unwrap();
         // The phone sends a plain link: the current defaults apply, without a clip or a picked stream.
         let options = phone_download_options(d.options.clone())?;
         let old = d.clone();
         let count = crate::queue_urls(&mut d, urls, &options, None, true);
-        if let Err(e) = crate::save(&self.engine.dir, &d) { *d = old; return Err(e); }
+        if let Err(e) = crate::save(&engine.dir, &d) { *d = old; return Err(e); }
         Ok(count)
     }
-    fn inbox(&self) -> PathBuf {
-        PathBuf::from(&self.engine.data.lock().unwrap().options.folder).join("Deviload from phone")
+    fn inbox(engine: &Engine) -> PathBuf {
+        PathBuf::from(&engine.data.lock().unwrap().options.folder).join("Deviload from phone")
     }
-    fn received(&self, file: &Path) -> Result<(), String> {
-        let mut d = self.engine.data.lock().unwrap();
+    fn received(engine: &Engine, file: &Path) -> Result<(), String> {
+        let mut d = engine.data.lock().unwrap();
         let id = crate::allocate_id(&mut d);
         let options = crate::model::Options { archive: false, ..d.options.clone() };
         let mut job = crate::model::Job { id, url: String::new(), options, status: "done".into(), percent: 100.0,
@@ -217,15 +222,18 @@ impl PhoneHost for AppHost {
             auto_retry: false, retry_attempts: 0, archived: 0, healed: vec![], downloads: vec![], bytes: 0, duration: 0.0, channel: String::new(), live: false, live_since: 0, live_limit: 0, recording: String::new(), stop_requested: false, repeat_at: 0, pid: None, hidden_in_queue: false, hidden_in_library: false, library_parent: None, completed_at: 0, eta: 0, stage: String::new() };
         job.log.push("Received from the phone".into());
         d.jobs.push(job);
-        crate::save(&self.engine.dir, &d)
+        crate::save(&engine.dir, &d)
     }
-}
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct PhoneLink { url: String, public_network: bool }
 
 fn ensure_started(page: PhonePage, engine: &Engine, state: &ShareState, app: &tauri::AppHandle) -> Result<PhoneLink, String> {
+    begin(page, engine, state, Arc::new(AppHost { app: app.clone(), engine: engine.clone() }))
+}
+
+fn begin(page: PhonePage, engine: &Engine, state: &ShareState, host: Arc<dyn PhoneHost>) -> Result<PhoneLink, String> {
     let page = page.checked();
     {
         let mut guard = state.0.lock().map_err(|e| e.to_string())?;
@@ -247,7 +255,7 @@ fn ensure_started(page: PhonePage, engine: &Engine, state: &ShareState, app: &ta
     pairing.port = listener.local_addr().map_err(|e| e.to_string())?.port();
     let _ = fs::write(pairing_file(&engine.dir), serde_json::to_vec(&pairing).unwrap_or_default());
     let url = format!("http://{ip}:{}/p/{}", pairing.port, pairing.token);
-    let host: Arc<dyn PhoneHost> = Arc::new(AppHost { app: app.clone(), engine: engine.clone() });
+    let idle_host = host.clone();
     let public = public_network(ip);
     let session = rand::rng().next_u64();
     *state.0.lock().map_err(|e| e.to_string())? = Some(Hub { token: pairing.token.clone(), session, url: url.clone(), public, page, host,
@@ -256,7 +264,6 @@ fn ensure_started(page: PhonePage, engine: &Engine, state: &ShareState, app: &ta
     let shutdown = engine.shutdown.clone();
     let token = pairing.token;
     let current = move |share: &ShareState| share.0.lock().ok().is_some_and(|hub| hub.as_ref().is_some_and(|hub| hub.session == session));
-    let idle_app = app.clone();
     thread::spawn(move || {
         while !shutdown.load(Ordering::Relaxed) && current(&share) {
             let stopped = share.0.lock().ok().is_some_and(|mut hub| {
@@ -264,7 +271,7 @@ fn ensure_started(page: PhonePage, engine: &Engine, state: &ShareState, app: &ta
                 if idle { *hub = None; }
                 idle
             });
-            if stopped { let _ = idle_app.emit("phone-stopped", "idle"); break; }
+            if stopped { idle_host.emit("phone-stopped", "idle".into()); break; }
             match listener.accept() {
                 Ok((stream, _)) => {
                     let share = share.clone();
@@ -282,6 +289,35 @@ fn ensure_started(page: PhonePage, engine: &Engine, state: &ShareState, app: &ta
 #[tauri::command]
 pub(super) fn phone_start(page: PhonePage, engine: tauri::State<'_, Engine>, state: tauri::State<'_, ShareState>, app: tauri::AppHandle) -> Result<PhoneLink, String> {
     ensure_started(page, &engine, &state, &app)
+}
+
+/// The same link for the Qt player: its events go out as lines instead of to a window.
+#[cfg(feature = "music-core")]
+pub(crate) mod core {
+    use super::*;
+    static LINK: std::sync::LazyLock<ShareState> = std::sync::LazyLock::new(ShareState::default);
+    // Files land where the listener keeps downloads; a link is only passed on, the player adds it with its own choices.
+    struct LineHost { engine: Engine, folder: PathBuf, say: fn(&str, serde_json::Value) }
+    impl PhoneHost for LineHost {
+        fn emit(&self, event: &str, payload: serde_json::Value) { (self.say)(event, payload); }
+        fn queue_link(&self, url: &str) -> Result<usize, String> { if crate::model::parse_urls(url)?.len() == 1 { Ok(1) } else { Err("Send one link at a time".into()) } }
+        fn inbox(&self) -> PathBuf { self.folder.clone() }
+        fn received(&self, file: &Path) -> Result<(), String> { received(&self.engine, file) }
+    }
+    pub fn send(files: Vec<PathBuf>, page: PhonePage, folder: PathBuf, engine: &Engine, say: fn(&str, serde_json::Value)) -> Result<serde_json::Value, String> {
+        let link = begin(page, engine, &LINK, Arc::new(LineHost { engine: engine.clone(), folder, say }))?;
+        let mut guard = LINK.0.lock().map_err(|e| e.to_string())?;
+        let hub = guard.as_mut().ok_or("The phone link is off")?;
+        for file in files {
+            let size = file.metadata().map_err(|_| "The file is no longer at the saved path")?.len();
+            let name = file.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            add_outgoing(hub, file, name, size)?;
+        }
+        serde_json::to_value(link).map_err(|e| e.to_string())
+    }
+    pub fn status() -> serde_json::Value { serde_json::to_value(status_of(&LINK)).unwrap_or_default() }
+    pub fn answer(id: u64, accept: bool) -> Result<(), String> { answer_in(id, accept, &LINK) }
+    pub fn stop() { if let Ok(mut hub) = LINK.0.lock() { *hub = None; } }
 }
 
 #[tauri::command]
@@ -336,7 +372,8 @@ fn offer_views(hub: &Hub) -> Vec<OfferView> {
 }
 
 #[tauri::command]
-pub(super) fn phone_status(state: tauri::State<'_, ShareState>) -> Option<PhoneStatus> {
+pub(super) fn phone_status(state: tauri::State<'_, ShareState>) -> Option<PhoneStatus> { status_of(&state) }
+fn status_of(state: &ShareState) -> Option<PhoneStatus> {
     let guard = state.0.lock().ok()?;
     let hub = guard.as_ref()?;
     Some(PhoneStatus { url: hub.url.clone(), device: hub.device.clone(),
@@ -345,7 +382,8 @@ pub(super) fn phone_status(state: tauri::State<'_, ShareState>) -> Option<PhoneS
 }
 
 #[tauri::command]
-pub(super) fn phone_answer(id: u64, accept: bool, state: tauri::State<'_, ShareState>) -> Result<(), String> {
+pub(super) fn phone_answer(id: u64, accept: bool, state: tauri::State<'_, ShareState>) -> Result<(), String> { answer_in(id, accept, &state) }
+fn answer_in(id: u64, accept: bool, state: &ShareState) -> Result<(), String> {
     let mut guard = state.0.lock().map_err(|e| e.to_string())?;
     let offer = guard.as_mut().and_then(|hub| hub.offers.iter_mut().find(|o| o.id == id)).ok_or("The phone cancelled this file")?;
     if offer.state == OfferState::Waiting { offer.state = if accept { OfferState::Accepted } else { OfferState::Declined }; }

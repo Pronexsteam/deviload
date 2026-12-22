@@ -11,6 +11,7 @@ import {
   reverbTail,
 } from "./music-sound-model.js";
 import { createSegmentSkip } from "./music-skip-segments.js";
+import { audioDevices, deviceRow } from "./audio-devices.js";
 export { soundSettings } from "./music-sound-model.js";
 export function createMusicSound({
   nodes,
@@ -38,6 +39,8 @@ export function createMusicSound({
     () => settings.rate,
     () => (settings.bypass ? null : vibeOf(settings.vibe)),
   );
+  const devices = audioDevices();
+  nodes.forEach(devices.follow);
   // One circling motion and one reverb tail serve both players.
   let orbit = null,
     tail = null;
@@ -123,7 +126,8 @@ export function createMusicSound({
     if (!context) {
       const AudioContext = window.AudioContext || window.webkitAudioContext;
       if (!AudioContext) throw Error(t("Sound processing is unavailable on this device."));
-      context = new AudioContext();
+      // Once the players run through the graph, the graph is what reaches the speakers.
+      context = devices.follow(new AudioContext());
       for (const node of nodes) {
         const source = context.createMediaElementSource(node),
           preamp = context.createGain(),
@@ -260,7 +264,7 @@ export function createMusicSound({
   dialog.setAttribute("aria-label", t("Sound and transitions"));
   const heading = node("h2"),
     intro = node("p");
-  dialog.append(heading, intro);
+  dialog.append(heading, intro, deviceRow("output", { devices, notify }));
   const presetRow = node("label"),
     presetLabel = node("span"),
     presetInput = node("select");

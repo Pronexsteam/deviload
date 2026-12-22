@@ -1,0 +1,19 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Deviload",
+  "mainBinaryName": "deviload",
+  "version": "2.20.0",
+  "identifier": "com.deviload.desktop",
+  "build": { "frontendDist": "../web" },
+  "app": { "windows": [], "security": { "csp": null } },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/icon.ico"],
+    "resources": { "../../../out/Deviload/": "./" },
+    "windows": {
+      "webviewInstallMode": { "type": "skip" },
+      "nsis": { "installMode": "currentUser", "languages": ["English", "Russian", "Spanish"], "displayLanguageSelector": true, "installerIcon": "icons/icon.ico", "installerHooks": "windows/installer-hooks.nsh", "startMenuFolder": "Pronexsteam", "compression": "lzma" }
+    }
+  }
+}

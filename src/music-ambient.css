@@ -16,15 +16,18 @@
   inset: -80px;
   z-index: -1;
   pointer-events: none;
-  filter: blur(75px) saturate(1.35);
+  /* The picture comes blurred (artwork-wash.js); its light changes with the music, on a layer of its own. */
+  filter: saturate(1.35);
   opacity: 0.22;
+  will-change: opacity;
   overflow: hidden;
 }
-.ambient-scene > i {
+.ambient-scene > canvas {
   position: absolute;
   inset: 0;
-  background-position: center;
-  background-size: cover;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 :root:is([data-theme="ambient"], [data-theme="aurora"], [data-theme="prism"])
   body:not(.cut-page):not(.convert-page)
