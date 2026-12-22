@@ -5,7 +5,7 @@ import QtQuick
 QtObject {
     // Each theme is a scene of its own: a sky, what stands round the song, and the colours that go with them.
     readonly property var themes: [
-        { id: "eclipse", name: qsTr("Затмение"), note: qsTr("Корона солнца дышит под бас"), accent: "#ff4262", deep: "#c81a3e", high: "#ff6a84", panel: "#1d0a11", a: "#ff4262", b: "#37061a", c: "#000000" },
+        { id: "eclipse", name: qsTr("Затмение"), note: qsTr("Корона солнца дышит под бас"), accent: "#ff4262", deep: "#c81a3e", high: "#ff6a84", panel: "#121214", ink: "#f6f6f8", soft: "#a6a6ad", a: "#ff4262", b: "#37061a", c: "#000000", ring: "#f1eff3", pure: true },
         { id: "hole", name: qsTr("Чёрная дыра"), note: qsTr("Раскалённый диск гнёт свет звёзд"), accent: "#ffa23a", deep: "#d4560c", high: "#ffc06a", panel: "#14100c", a: "#ffb765", b: "#d5401a", c: "#000000", over: true, dark: true },
         { id: "magnet", name: qsTr("Магнит"), note: qsTr("Чёрная жидкость встаёт шипами под бас"), accent: "#dfe3ea", deep: "#8d95a3", high: "#ffffff", panel: "#0c0d10", a: "#eef1f6", b: "#ff2436", c: "#000000", over: true, dark: true },
         { id: "polar", name: qsTr("Сияние"), note: qsTr("Северные огни над озером"), accent: "#4cf0b4", deep: "#0f9f8a", high: "#8dffd6", panel: "#07191f", a: "#32f5a2", b: "#8a5cff", c: "#000000", dark: true },
@@ -82,8 +82,10 @@ QtObject {
     property color c: washes ? washes[2] : theme.c
     readonly property color panel: theme.own && dyes ? Qt.hsla(Math.max(0, red.hslHue), Math.min(0.32, red.hslSaturation * 0.5), 0.075, 1) : theme.panel
     readonly property color sheet: Qt.rgba(panel.r, panel.g, panel.b, 0.96)
-    readonly property color line: light ? Qt.rgba(ink.r, ink.g, ink.b, 0.14) : Qt.rgba(red.r * 0.6 + 0.4, red.g * 0.6 + 0.4, red.b * 0.6 + 0.4, 0.26)
-    readonly property color edge: light ? Qt.rgba(ink.r, ink.g, ink.b, 0.4) : Qt.rgba(red.r * 0.5 + 0.5, red.g * 0.5 + 0.5, red.b * 0.5 + 0.5, 0.75)
+    // A pure theme keeps its colour for what is pressed and chosen; its glass and its edges are plain.
+    readonly property bool pure: theme.pure === true
+    readonly property color line: pure ? "#24ffffff" : light ? Qt.rgba(ink.r, ink.g, ink.b, 0.14) : Qt.rgba(red.r * 0.6 + 0.4, red.g * 0.6 + 0.4, red.b * 0.6 + 0.4, 0.26)
+    readonly property color edge: pure ? "#a0ffffff" : light ? Qt.rgba(ink.r, ink.g, ink.b, 0.4) : Qt.rgba(red.r * 0.5 + 0.5, red.g * 0.5 + 0.5, red.b * 0.5 + 0.5, 0.75)
     readonly property color overRed: theme.own ? (bright(redGoal) > 0.58 ? "#17100f" : "#ffffff") : light || redGoal.hslLightness < 0.66 ? "#ffffff" : Qt.rgba(deepGoal.r * 0.22, deepGoal.g * 0.22, deepGoal.b * 0.22, 1)
     Behavior on red { enabled: !Ui.trying; ColorAnimation { duration: 700 } } Behavior on deep { enabled: !Ui.trying; ColorAnimation { duration: 700 } } Behavior on high { enabled: !Ui.trying; ColorAnimation { duration: 700 } }
     Behavior on a { enabled: !Ui.trying; ColorAnimation { duration: 1200 } } Behavior on b { enabled: !Ui.trying; ColorAnimation { duration: 1200 } } Behavior on c { enabled: !Ui.trying; ColorAnimation { duration: 1200 } }

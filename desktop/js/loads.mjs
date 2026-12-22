@@ -11,7 +11,7 @@ export const isAudio = quality => AUDIO.some(one => one[0] === quality);
 export function links(text) { return Array.from(new Set((String(text).match(/https?:\/\/[^\s<>"']+/g) ?? []).map(one => one.replace(/[),.;]+$/, "")))); }
 export function videoId(url) { const found = /^https?:\/\/(?:[\w-]+\.)*(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|live\/|embed\/)|youtu\.be\/)([\w-]{11})/.exec(url); return found ? found[1] : ""; }
 export function site(url) { const found = /^https?:\/\/(?:www\.|m\.)?([^\/:?#]+)/.exec(url); return found ? found[1].toLowerCase() : ""; }
-const comma = value => String(value).replace(".", ",");
+const comma = value => String(value).replace(".", qsTr(","));
 export function bytes(n) {
   if (!(n > 0)) return "";
   const units = [qsTr("Б"), qsTr("КБ"), qsTr("МБ"), qsTr("ГБ")]; let at = 0;

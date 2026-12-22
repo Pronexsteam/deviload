@@ -23,7 +23,7 @@ Item {
         property real beat: root.beat
         property vector3d bands: root.small ? Qt.vector3d(root.beat, root.beat, 0) : root.stage.bands
         property real hole: 1 / 2.3
-        property color accent: root.tone ?? (root.dyes ? root.dyes[0] : root.small && root.theme !== Ui.theme ? root.theme.accent : root.name === "live" ? Ui.a : Ui.red)
+        property color accent: root.tone ?? (root.dyes ? root.dyes[0] : root.name === root.theme.id && root.theme.ring ? root.theme.ring : root.small && root.theme !== Ui.theme ? root.theme.accent : root.name === "live" ? Ui.a : Ui.red)
         property color b: root.dyes ? root.dyes[1] : root.small && root.theme !== Ui.theme ? root.theme.b : Ui.b
         fragmentShader: "/shaders/halo-" + root.name + ".frag.qsb"
     }

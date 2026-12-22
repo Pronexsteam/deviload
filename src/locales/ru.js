@@ -2858,4 +2858,10 @@ export default {
 "Music across the room": "Музыка на всю комнату",
 "More of Devil Music": "Ещё в Devil Music",
 "On": "Включено",
+"Unknown export quality": "Неизвестное качество",
+"Unknown frame rate": "Неизвестная частота кадров",
+"Still reading the last folder": "Ещё читаю прошлую папку",
+"Unknown command": "Неизвестная команда",
+"Could not listen to the microphone.": "Не удалось послушать микрофон.",
+"stopped": "остановлено",
 };

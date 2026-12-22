@@ -2808,4 +2808,10 @@ export default {
 "Music across the room": "Música por toda la sala",
 "More of Devil Music": "Más de Devil Music",
 "On": "Activado",
+"Unknown export quality": "Calidad desconocida",
+"Unknown frame rate": "Frecuencia de fotogramas desconocida",
+"Still reading the last folder": "Todavía se está leyendo la carpeta anterior",
+"Unknown command": "Comando desconocido",
+"Could not listen to the microphone.": "No se pudo escuchar el micrófono.",
+"stopped": "detenido",
 };

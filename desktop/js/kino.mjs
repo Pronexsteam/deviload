@@ -176,7 +176,7 @@ function russian(item) {
     const seen = /^([\d.,]+)\s*([KMB]?)(\s*(views?|watching))?$/i.exec(item.views ?? ""), when = /(\d+)\s+(second|minute|hour|day|week|month|year)s? ago/i.exec(item.when ?? "");
     if (!seen && !when) return item;
     const out = Object.assign({}, item);
-    if (seen) { const number = seen[2] ? seen[1].replace(".", ",") + " " + { k: qsTr("тыс."), m: qsTr("млн"), b: qsTr("млрд") }[seen[2].toLowerCase()] : seen[1].replace(/,/g, " "); out.views = /watching/i.test(seen[4] ?? "") ? qsTr("Зрителей: ") + number : number + (seen[4] ? qsTr(" просмотров") : "") }
+    if (seen) { const number = seen[2] ? seen[1].replace(".", qsTr(",")) + " " + { k: qsTr("тыс."), m: qsTr("млн"), b: qsTr("млрд") }[seen[2].toLowerCase()] : seen[1].replace(/,/g, " "); out.views = /watching/i.test(seen[4] ?? "") ? qsTr("Зрителей: ") + number : number + (seen[4] ? qsTr(" просмотров") : "") }
     if (when) { const n = Number(when[1]), forms = SPANS[when[2].toLowerCase()], ten = n % 100; out.when = n + " " + (HERE !== "ru" ? forms[n === 1 ? 0 : 2] : ten > 10 && ten < 20 ? forms[2] : n % 10 === 1 ? forms[0] : n % 10 > 1 && n % 10 < 5 ? forms[1] : forms[2]) + qsTr(" назад") }
     return out;
 }

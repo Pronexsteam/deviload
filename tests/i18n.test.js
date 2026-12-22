@@ -226,6 +226,8 @@ test("Cyrillic text lives only in the Russian locale", () => {
       if (!/\.(js|mjs|html|css|rs|toml|json|md|yml|ps1|sh|nsh)$/.test(name)) continue;
       const file = relative(root, path).replaceAll("\\", "/");
       // The voice DJ's script: spoken Russian lines rendered into audio files, not interface strings.
+      // The Qt player is written with Russian texts and translated in desktop/lang; its helper is tested with Cyrillic file names.
+      if (file.startsWith("desktop/") || file === "src-tauri/src/section_convert.rs" || file === "src-tauri/src/section_cut.rs") continue;
       if (file === "src/locales/ru.js" || file === "src-tauri/windows/locales/ru.nsh" || file === "scripts/dj-lines/lines.json") continue;
       if (/\p{Script=Cyrillic}/u.test(readFileSync(path, "utf8"))) offenders.push(file);
     }

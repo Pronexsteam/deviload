@@ -21,7 +21,7 @@ Popup {
             width: parent.width; spacing: 12; visible: !root.choosing
             Head { text: qsTr("Размер") }
             Chips { readonly property var all: [0.75, 1, 1.25, 1.55]; labels: [qsTr("Мельче"), qsTr("Обычный"), qsTr("Крупнее"), qsTr("Огромный")]; at: all.indexOf(Verse.size); onPicked: index => Verse.size = all[index] }
-            Head { visible: Verse.lines.length > 0; topPadding: 6; text: !Verse.shift ? qsTr("Строки вовремя?") : qsTr("Строки ") + (Verse.shift > 0 ? qsTr("позже на ") : qsTr("раньше на ")) + Math.abs(Verse.shift).toFixed(1).replace(".", ",") + qsTr(" с") }
+            Head { visible: Verse.lines.length > 0; topPadding: 6; text: !Verse.shift ? qsTr("Строки вовремя?") : qsTr("Строки ") + (Verse.shift > 0 ? qsTr("позже на ") : qsTr("раньше на ")) + Math.abs(Verse.shift).toFixed(1).replace(".", qsTr(",")) + qsTr(" с") }
             Row { visible: Verse.lines.length > 0; spacing: 8
                 Pill { implicitHeight: 34; label: "−0,5"; onClicked: Verse.move(-0.5) } Pill { implicitHeight: 34; label: "−0,1"; onClicked: Verse.move(-0.1) }
                 Pill { implicitHeight: 34; label: "0"; enabled: Verse.shift !== 0; onClicked: Verse.move(0) }

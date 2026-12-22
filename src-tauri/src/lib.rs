@@ -61,6 +61,7 @@ mod section_library;
 mod section_convert;
 #[cfg(feature = "music-core")]
 mod section_cinema;
+#[cfg(feature = "music-core")]
 mod section_cut;
 mod music_translate;
 mod music_pinyin;
