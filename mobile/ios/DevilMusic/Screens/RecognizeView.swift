@@ -4,10 +4,11 @@ import ShazamKit
 #endif
 
 /// "What's playing?": listens for a few seconds with ShazamKit (iOS 17's managed session, which handles the
-/// microphone itself) and opens the song it names in Search. Hidden before iOS 17.
+/// microphone itself) and opens the song it names in Search. For iOS 17 and later.
 ///
 /// ShazamKit's catalog needs the ShazamKit service on the App ID that signs the app. A sideloaded build is signed
-/// with the listener's own team, whose App ID usually lacks it: then ShazamKit answers with an error, shown here.
+/// with the listener's own team, whose App ID usually lacks it: then ShazamKit answers with an error. So no screen
+/// opens this one now; it waits for a build signed with that service.
 @available(iOS 17.0, *)
 struct RecognizeView: View {
     @EnvironmentObject private var router: Router
