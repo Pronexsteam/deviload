@@ -34,10 +34,11 @@ check() {
 fetch https://github.com/yt-dlp/yt-dlp-nightly-builds/releases/latest/download/yt-dlp_linux bin/yt-dlp
 check bin/yt-dlp https://github.com/yt-dlp/yt-dlp-nightly-builds/releases/latest/download/SHA2-256SUMS yt-dlp_linux
 
-fetch https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-gpl.tar.xz "$work/ffmpeg.tar.xz"
-check "$work/ffmpeg.tar.xz" https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/checksums.sha256 ffmpeg-master-latest-linux64-gpl.tar.xz
+# The release branch, not the nightly build: a nightly once changed how streams are copied.
+fetch https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n9.1-latest-linux64-gpl-9.1.tar.xz "$work/ffmpeg.tar.xz"
+check "$work/ffmpeg.tar.xz" https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/checksums.sha256 ffmpeg-n9.1-latest-linux64-gpl-9.1.tar.xz
 tar -xJf "$work/ffmpeg.tar.xz" -C "$work"
-cp "$work"/ffmpeg-master-latest-linux64-gpl/bin/ffmpeg "$work"/ffmpeg-master-latest-linux64-gpl/bin/ffprobe bin/
+cp "$work"/ffmpeg-n9.1-latest-linux64-gpl-9.1/bin/ffmpeg "$work"/ffmpeg-n9.1-latest-linux64-gpl-9.1/bin/ffprobe bin/
 
 fetch https://github.com/denoland/deno/releases/latest/download/deno-x86_64-unknown-linux-gnu.zip "$work/deno.zip"
 check "$work/deno.zip" https://github.com/denoland/deno/releases/latest/download/deno-x86_64-unknown-linux-gnu.zip.sha256sum

@@ -8,7 +8,7 @@ bin\yt-dlp.exe        Unlicense (public domain)      yt-dlp.LICENSE.txt
 
 bin\ffmpeg.exe,       GPL v3 (this build; FFmpeg is  ffmpeg.LICENSE.md, ffmpeg.COPYING.GPLv3.txt,
 bin\ffprobe.exe       LGPL v2.1+ with GPL parts)     ffmpeg.COPYING.LGPLv2.1.txt
-                      Binaries: https://github.com/BtbN/FFmpeg-Builds, asset ffmpeg-master-latest-win64-gpl.zip
+                      Binaries: https://github.com/BtbN/FFmpeg-Builds, asset ffmpeg-n9.1-latest-win64-gpl-9.1.zip
                       (the GPL build carries libx264, which Devil Cut uses for MP4 export)
                       Source:   https://github.com/FFmpeg/FFmpeg (the release page links the exact source snapshot)
 
