@@ -76,6 +76,7 @@ struct SettingsView: View {
                     Link(destination: URL(string: "https://github.com/Pronexsteam/deviload")!) {
                         Label("Deviload on GitHub", systemImage: "link")
                     }
+                    NavigationLink { LicensesView() } label: { Label("Licenses", systemImage: "doc.text") }
                 } header: {
                     Text("About")
                 } footer: {
