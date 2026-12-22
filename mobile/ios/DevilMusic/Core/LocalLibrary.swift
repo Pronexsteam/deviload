@@ -40,6 +40,11 @@ final class LocalLibrary: ObservableObject {
 
     private init() {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        // Lossless files are large and are copies: they stay out of iCloud backups, like the downloaded songs.
+        var place = folder
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? place.setResourceValues(values)
         if let data = try? Data(contentsOf: index), let saved = try? JSONDecoder().decode([Song].self, from: data) {
             songs = saved.filter { FileManager.default.fileExists(atPath: folder.appendingPathComponent($0.file).path) }
         }
