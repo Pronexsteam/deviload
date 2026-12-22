@@ -2,6 +2,7 @@ import AVFoundation
 import Combine
 import MediaPlayer
 import SwiftUI
+import UIKit
 
 /// The queue and AVPlayer. A song plays from its saved file when it is downloaded, otherwise from the core's local
 /// relay (http://127.0.0.1:port/token). The lock screen, Control Center and headphones drive it through
@@ -14,6 +15,9 @@ import SwiftUI
 /// Two players ("decks") take turns for crossfades and DJ mixes: the next song is prepared ahead (the core
 /// preloads it at its background pace), starts on the idle deck, the two volumes cross, and the decks swap. Each
 /// item carries the equalizer's audio tap. The speed, the sleep timer and smart shuffle are here too.
+///
+/// The next song is prepared ahead without a transition too, and a background task is held from the end of one song
+/// until the next one sounds: nothing plays in between, and iOS suspends a silent app behind a locked screen.
 @MainActor
 final class PlayerModel: ObservableObject {
     enum Phase: Equatable { case idle, loading, ready, failed(String) }
@@ -26,6 +30,8 @@ final class PlayerModel: ObservableObject {
     @Published private(set) var index = 0
     @Published private(set) var phase: Phase = .idle
     @Published private(set) var isPlaying = false
+    /// What the listener asked for last: play (true) or pause. A song still loading starts only when this is true.
+    @Published private(set) var wantsPlay = false
     @Published private(set) var artwork: UIImage?
     @Published private(set) var tint = UIColor(white: 0.3, alpha: 1)
     /// Three colours of the cover, for the ambient background.
@@ -57,6 +63,8 @@ final class PlayerModel: ObservableObject {
     /// Whether two songs are crossing now (a crossfade or a DJ mix).
     @Published private(set) var crossfading = false
 
+    /// Loading a song that will play as soon as it is there (not one paused meanwhile).
+    var isStarting: Bool { phase == .loading && wantsPlay }
     var shuffle: Bool { shuffleMode != .off }
     var current: MediaItem? { queue.indices.contains(index) ? queue[index] : nil }
     var hasNext: Bool { index + 1 < queue.count || repeatMode == .all }
@@ -95,11 +103,18 @@ final class PlayerModel: ObservableObject {
     /// Songs that failed in a row; after three the player stops moving on by itself.
     private var failuresInRow = 0
     private var sessionActive = false
+    /// A call or another app stopped a song that was playing: it goes on when iOS says so.
+    private var resumeAfterInterruption = false
+    /// When the player last went quiet: iOS may pause it just before it reports the interruption.
+    private var quietSince = Date.distantPast
+    /// Keeps the app awake in the background while no song sounds (a change of songs, the pause after a failure).
+    private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
 
     // Transitions
     private struct Prepared { let song: MediaItem; let url: URL; let offline: Bool; let length: Double? }
     private var prepared: Prepared?
     private var preparedFor: UUID?
+    private var matchedFor: UUID?
     private var analysedFor: UUID?
     private var djPlan: MixPlan?
     private var transitionTask: Task<Void, Never>?
@@ -114,10 +129,7 @@ final class PlayerModel: ObservableObject {
 
     init() {
         speed = settings.speed
-        for deck in [player, spare] {
-            deck.isMuted = ScreenshotMode.muted
-            deck.defaultRate = Float(speed)
-        }
+        configureDecks()
         bind(player)
         NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)
             .receive(on: DispatchQueue.main)
@@ -127,8 +139,19 @@ final class PlayerModel: ObservableObject {
                 Task { @MainActor [weak self] in self?.interrupted(type: type, resume: options?.contains(.shouldResume) ?? false) }
             }
             .store(in: &observers)
+        NotificationCenter.default.publisher(for: AVAudioSession.mediaServicesWereResetNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in Task { @MainActor [weak self] in self?.mediaServicesReset() } }
+            .store(in: &observers)
         configureRemoteCommands()
         clip.attach(self)
+    }
+
+    private func configureDecks() {
+        for deck in [player, spare] {
+            deck.isMuted = ScreenshotMode.muted
+            deck.defaultRate = Float(speed)
+        }
     }
 
     /// The library (Recently played) and the saved songs (offline playback).
@@ -230,23 +253,45 @@ final class PlayerModel: ObservableObject {
         case .failed, .idle:
             if current != nil { load() }
         case .loading:
-            break
+            if wantsPlay { pause() } else { resume() }
         case .ready:
             if isPlaying { pause() } else { resume() }
         }
     }
 
+    /// Play, from the app, the lock screen or headphones. A song that failed is loaded again; one still loading
+    /// starts when it is there.
     func resume() {
-        guard player.currentItem != nil else { return }
-        activateSession()
-        player.defaultRate = Float(speed)
-        player.play()
-        if crossfading { spare.play() }
+        guard current != nil else { return }
+        resumeAfterInterruption = false
+        switch phase {
+        case .failed, .idle:
+            load()
+        case .loading:
+            wantsPlay = true
+            holdBackground()
+            updateNowPlaying()
+        case .ready:
+            guard player.currentItem != nil else { return }
+            wantsPlay = true
+            activateSession()
+            player.defaultRate = Float(speed)
+            player.play()
+            if crossfading { spare.play() }
+        }
     }
 
+    /// Pause. A song still loading then waits for Play, and the player does not move on after a failure.
     func pause() {
+        wantsPlay = false
+        resumeAfterInterruption = false
         player.pause()
         if crossfading { spare.pause() }
+        if phase != .ready {
+            notice = nil
+            updateNowPlaying()
+        }
+        releaseBackground()
     }
 
     func next() {
@@ -364,6 +409,9 @@ final class PlayerModel: ObservableObject {
     private func load() {
         guard let song = current else { return }
         reportListening(completed: false)
+        wantsPlay = true
+        resumeAfterInterruption = false
+        holdBackground()
         cancelTransition()
         let selection = UUID()
         token = selection
@@ -467,13 +515,17 @@ final class PlayerModel: ObservableObject {
     }
 
     private func start(_ item: AVPlayerItem, song: MediaItem, selection: UUID, offline: Bool) {
-        activateSession()
         observe(item, song: song, selection: selection)
         player.replaceCurrentItem(with: item)
         player.volume = sleepFactor
         player.defaultRate = Float(speed)
-        player.play()
+        // Paused while it was loading: the song waits at its start.
+        if wantsPlay {
+            activateSession()
+            player.play()
+        }
         began(song, offline: offline)
+        if !wantsPlay { updateNowPlaying() }
     }
 
     /// What every song that starts playing shares: the phase, history, Recently played and smart shuffle.
@@ -499,12 +551,17 @@ final class PlayerModel: ObservableObject {
         // Move on after a short notice, unless YouTube asked to wait (then every song would fail the same way)
         // or several songs in a row failed.
         failuresInRow += 1
-        guard !limited, failuresInRow < 3, hasNext else { return }
+        guard wantsPlay, !limited, failuresInRow < 3, hasNext else {
+            releaseBackground()
+            return
+        }
+        // Nothing plays during the notice: without this iOS may suspend the app before the next song.
+        holdBackground()
         let selection = token
         notice = String(localized: "Skipping to the next song\u{2026}")
         Task { [weak self] in
             try? await Task.sleep(nanoseconds: 2_500_000_000)
-            guard let self, self.token == selection, case .failed = self.phase else { return }
+            guard let self, self.token == selection, self.wantsPlay, case .failed = self.phase else { return }
             self.next()
         }
     }
@@ -544,6 +601,7 @@ final class PlayerModel: ObservableObject {
         let reason = player.currentItem?.error?.localizedDescription ?? "unknown"
         Diagnostics.note("AVPlayer stopped \u{201C}\(song.title)\u{201D} (attempt \(attempts + 1)): \(reason)")
         cancelTransition()
+        if wantsPlay { holdBackground() }
         // Third try: the whole song through the relay into a file, which AVPlayer then plays from disk.
         if refreshed == selection, attempts == 1, let stream = lastStream {
             attempts = 2
@@ -592,7 +650,7 @@ final class PlayerModel: ObservableObject {
         reportListening(completed: true)
         if sleep == .endOfSong {
             sleep = .off
-            player.pause()
+            pause()
             ended = false
             seek(to: 0)
             return
@@ -611,7 +669,7 @@ final class PlayerModel: ObservableObject {
                 index += 1
                 load()
             } else {
-                player.pause()
+                pause()
                 ended = false
                 seek(to: 0)
             }
@@ -634,8 +692,11 @@ final class PlayerModel: ObservableObject {
 
     private func statusChanged(_ status: AVPlayer.TimeControlStatus) {
         let playing = status != .paused
+        // The song sounds: iOS keeps the app awake for it from here on.
+        if phase == .ready, player.timeControlStatus == .playing { releaseBackground() }
         guard playing != isPlaying else { return }
         isPlaying = playing
+        if !playing { quietSince = Date() }
         clock.rate = playing ? speed : 0
         clock.elapsed = clock.elapsed
         updateNowPlaying()
@@ -643,10 +704,65 @@ final class PlayerModel: ObservableObject {
 
     private func interrupted(type: AVAudioSession.InterruptionType?, resume: Bool) {
         switch type {
-        case .began: pause()
-        case .ended: if resume { self.resume() }
+        case .began:
+            // iOS has taken the audio session. The song goes on afterwards only if it was playing (or about to).
+            sessionActive = false
+            let sounding = phase == .loading || (phase == .ready && (isPlaying || Date().timeIntervalSince(quietSince) < 3))
+            let goOn = resumeAfterInterruption || (wantsPlay && sounding)
+            pause()
+            resumeAfterInterruption = goOn
+        case .ended:
+            if resume, resumeAfterInterruption { self.resume() }
+            resumeAfterInterruption = false
         default: break
         }
+    }
+
+    /// iOS restarted its media services: every player and the audio session are dead. New ones are made, and the
+    /// song goes on from where it was.
+    private func mediaServicesReset() {
+        Diagnostics.note("iOS restarted its media services")
+        let position = elapsed
+        let playing = wantsPlay
+        sessionActive = false
+        cancelTransition()
+        itemObservers.removeAll()
+        clip.stop()
+        let old = [player, spare]
+        player = AVPlayer()
+        spare = AVPlayer()
+        configureDecks()
+        bind(player)
+        // The old deck must live until `bind` has taken its time observer off.
+        withExtendedLifetime(old) {}
+        guard current != nil, phase == .ready || phase == .loading else { return }
+        load()
+        if !playing { pause() }
+        guard position > 1 else { return }
+        let selection = token
+        let loading = loadTask
+        Task { [weak self] in
+            await loading?.value
+            guard let self, self.token == selection, self.phase == .ready else { return }
+            self.seek(to: position)
+        }
+    }
+
+    // MARK: Background time
+
+    /// Asks iOS to keep the app running while no song sounds. One request at a time; it ends when a song plays, the
+    /// listener pauses, the player gives up, or iOS says the time is over.
+    private func holdBackground() {
+        guard backgroundTask == .invalid else { return }
+        backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "Next song") { [weak self] in
+            Task { @MainActor in self?.releaseBackground() }
+        }
+    }
+
+    private func releaseBackground() {
+        guard backgroundTask != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(backgroundTask)
+        backgroundTask = .invalid
     }
 
     private func activateSession() {
@@ -662,25 +778,46 @@ final class PlayerModel: ObservableObject {
 
     // MARK: Crossfade and DJ mix
 
-    /// The next song a transition may start: none with Repeat One, the sleep timer at the song's end, or a song
-    /// that must first be found on YouTube Music.
-    private var transitionTarget: (index: Int, song: MediaItem)? {
+    /// Where the next song is in the queue: none with Repeat One or the sleep timer at the song's end.
+    private var nextIndex: Int? {
         guard repeatMode != .one, sleep != .endOfSong else { return nil }
-        let target = index + 1 < queue.count ? index + 1 : (repeatMode == .all && queue.count > 1 ? 0 : nil)
-        guard let target, queue[target].isStreamable || queue[target].isLocal else { return nil }
+        if index + 1 < queue.count { return index + 1 }
+        return repeatMode == .all && queue.count > 1 ? 0 : nil
+    }
+
+    /// The next song a transition may start: none while it must first be found on YouTube Music.
+    private var transitionTarget: (index: Int, song: MediaItem)? {
+        guard let target = nextIndex, queue[target].isStreamable || queue[target].isLocal else { return nil }
         return (target, queue[target])
     }
 
+    /// Near the end of a song: the next one is prepared, always, and the crossfade or DJ mix starts in its time.
     private func considerTransition(at seconds: Double, length: Double) {
-        guard !crossfading, settings.crossfade > 0 || settings.dj, let target = transitionTarget else { return }
+        guard !crossfading else { return }
         let remaining = length - seconds
-        let lead = settings.dj ? 95.0 : Double(settings.crossfade) + 20
+        let lead = settings.dj ? 95.0 : Double(settings.crossfade) + 45
+        if remaining <= lead { matchNext() }
+        guard let target = transitionTarget else { return }
         if remaining <= lead { prepareNext(target.song) }
+        guard isPlaying, settings.crossfade > 0 || settings.dj else { return }
         if settings.dj, remaining <= 90, length >= 30 { analyse(length: length) }
         if let plan = djPlan, settings.dj, seconds >= plan.startAt, seconds <= plan.startAt + 0.5 {
             beginTransition(plan: plan)
         } else if djPlan == nil, settings.crossfade > 0, remaining <= Double(settings.crossfade), remaining > 0.5 {
             beginTransition(plan: nil)
+        }
+    }
+
+    /// A Spotify song of a synced list that comes next is found on YouTube Music ahead (the search it needs anyway).
+    private func matchNext() {
+        guard matchedFor != token, let target = nextIndex, queue[target].needsMatch else { return }
+        matchedFor = token
+        let selection = token
+        let wanted = queue[target]
+        Task { [weak self] in
+            guard let found = try? await Core.match(wanted) else { return }
+            guard let self, self.token == selection, self.queue.indices.contains(target), self.queue[target].id == wanted.id else { return }
+            self.queue[target] = found
         }
     }
 
@@ -698,10 +835,12 @@ final class PlayerModel: ObservableObject {
             if let file = LocalLibrary.shared.fileURL(for: song.id) { prepared = Prepared(song: song, url: file, offline: true, length: LocalLibrary.shared.song(song.id)?.duration) }
             return
         }
+        let overlapping = settings.crossfade > 0 || settings.dj
         Task { [weak self] in
             do {
                 try await Core.preload(song.id)
-                guard let self, self.token == selection else { return }
+                // Without a transition that is all: `load` then gets the song from the core's cache at once.
+                guard overlapping, let self, self.token == selection else { return }
                 let found = try await Core.audio(for: song.id)
                 guard self.token == selection, let url = URL(string: found.url) else { return }
                 self.prepared = Prepared(song: song, url: url, offline: false, length: found.durationMs.map { Double($0) / 1000 })
@@ -837,6 +976,7 @@ final class PlayerModel: ObservableObject {
     private func forgetPrepared() {
         prepared = nil
         preparedFor = nil
+        matchedFor = nil
         analysedFor = nil
         djPlan = nil
         djGrids = nil
@@ -950,7 +1090,8 @@ final class PlayerModel: ObservableObject {
             MPMediaItemPropertyTitle: song.title,
             MPMediaItemPropertyArtist: song.artistLine,
             MPNowPlayingInfoPropertyElapsedPlaybackTime: elapsed,
-            MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? speed : 0.0,
+            // A song about to start counts as playing, so the lock screen offers Pause for it.
+            MPNowPlayingInfoPropertyPlaybackRate: isPlaying || isStarting ? speed : 0.0,
             MPNowPlayingInfoPropertyDefaultPlaybackRate: speed,
             MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
         ]

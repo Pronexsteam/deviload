@@ -146,7 +146,7 @@ struct FullPlayerView: View {
     }
 
     private func cover(side: CGFloat) -> some View {
-        let shrink = player.isPlaying || player.phase == .loading ? 1.0 : 0.82
+        let shrink = player.isPlaying || player.isStarting ? 1.0 : 0.82
         return Group {
             if let artwork = player.artwork {
                 Image(uiImage: artwork).resizable().scaledToFill()
@@ -221,7 +221,7 @@ struct FullPlayerView: View {
             Spacer()
             Button { Haptics.tap(); player.togglePlay() } label: {
                 ZStack {
-                    if player.phase == .loading {
+                    if player.isStarting {
                         ProgressView().tint(.white).scaleEffect(1.4)
                     } else {
                         Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
@@ -234,7 +234,7 @@ struct FullPlayerView: View {
                 .floatingSurface(cornerRadius: 39)
             }
             .buttonStyle(PressScale())
-            .accessibilityLabel(player.isPlaying ? Text("Pause") : Text("Play"))
+            .accessibilityLabel(player.isPlaying || player.isStarting ? Text("Pause") : Text("Play"))
             Spacer()
             Button { Haptics.tap(); player.next() } label: {
                 Image(systemName: "forward.fill").font(.system(size: 30))

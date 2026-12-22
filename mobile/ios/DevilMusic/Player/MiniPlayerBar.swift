@@ -23,7 +23,7 @@ struct MiniPlayerBar: View {
             Spacer(minLength: 4)
             Button { player.togglePlay() } label: {
                 Group {
-                    if player.phase == .loading {
+                    if player.isStarting {
                         ProgressView()
                     } else {
                         Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
@@ -34,7 +34,7 @@ struct MiniPlayerBar: View {
                 .contentShape(Rectangle())
             }
             .disabled(player.current == nil)
-            .accessibilityLabel(player.isPlaying ? Text("Pause") : Text("Play"))
+            .accessibilityLabel(player.isPlaying || player.isStarting ? Text("Pause") : Text("Play"))
             Button { player.next() } label: {
                 Image(systemName: "forward.fill")
                     .font(.title3)

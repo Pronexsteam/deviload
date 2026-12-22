@@ -144,7 +144,7 @@ struct LinkDownloadsView: View {
         .banner(text: store.banner) { store.banner = nil }
         .sheet(item: Binding(get: { playing.map(PlayingFile.init) }, set: { playing = $0?.url })) { file in
             LinkPlayerSheet(url: file.url)
-                .onAppear { if player.isPlaying { player.pause() } }
+                .onAppear { if player.isPlaying || player.isStarting { player.pause() } }
         }
         .background {
             // Its own host, so it never competes with the player sheet.
