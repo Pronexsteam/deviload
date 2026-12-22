@@ -11,7 +11,7 @@ options:
   createIntermediateGroups: true
 settings:
   base:
-    MARKETING_VERSION: "0.1.0"
+    MARKETING_VERSION: "1.0.0"
     CURRENT_PROJECT_VERSION: "1"
     # Swift 6 compilers in Swift 5 language mode: the generated bindings are not written for strict concurrency.
     SWIFT_VERSION: "5.0"

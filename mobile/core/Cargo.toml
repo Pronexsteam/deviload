@@ -1,6 +1,6 @@
 [package]
 name = "devil-music-core"
-version = "0.1.0"
+version = "1.0.0"
 description = "Devil Music's native core for iPhone: the desktop music modules behind a UniFFI API for SwiftUI"
 authors = ["Samvel Avetisyan"]
 edition = "2021"
