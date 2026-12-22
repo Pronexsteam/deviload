@@ -42,16 +42,17 @@ env:
   IPHONEOS_DEPLOYMENT_TARGET: "16.0"
   BUNDLE_ID: com.deviload.music.native
 
+# Intel Macs: the queue for the Apple ones is so long that GitHub gives the job up. The iPhone build is the same.
 jobs:
   core:
     name: Rust core
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-apple-ios,aarch64-apple-ios-sim
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: mobile/core
@@ -72,7 +73,7 @@ jobs:
   device:
     name: Unsigned IPA
     needs: core
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -219,7 +220,7 @@ jobs:
   simulator:
     name: Simulator screenshots
     needs: core
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -247,7 +248,7 @@ jobs:
           log="$RUNNER_TEMP/logs/simulator-build.log"
           xcodebuild -project DevilMusic.xcodeproj -scheme DevilMusic -configuration Debug \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath build ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO \
+            -derivedDataPath build ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO \
             build > "$log" 2>&1
           status=$?
           grep -E "error:|\*\* BUILD" "$log" | head -n 80
