@@ -45,6 +45,8 @@ This is a first version. These parts have had little or no testing on a real iPh
 
 - downloads by link and the Deviload entry in the Share menu
 - the home screen widget
+- crossfade, DJ mix, the equalizer and the sleep timer
+- your own music files
 - installing a new version over an old one
 - moving to the next song with the screen locked, and going on after a phone call
 
