@@ -3,9 +3,14 @@ name: iPhone (native)
 # Devil Music for iPhone as a native SwiftUI app over the Rust core (mobile/core, mobile/ios). Builds an unsigned
 # IPA for sideloading and runs the app in the iOS Simulator to take screenshots of its main screens.
 # The WebView build (ios.yml) stays as the fallback.
+#
+# Pushing a tag like devil-music-ios-v1.0.0 runs the same jobs and then publishes the IPA as a GitHub release. The
+# release is never marked as the latest one: that place belongs to Deviload for computers (release.yml, tags v*).
 on:
   push:
     branches: ["ios/**"]
+    tags: ["devil-music-ios-v*"]
+    # GitHub applies these to branches only; a tag always runs.
     paths:
       - "mobile/core/**"
       - "mobile/ios/**"
@@ -147,7 +152,7 @@ jobs:
           path: Devil-Music-native-unsigned.ipa
           if-no-files-found: error
       # An AltStore / SideStore source for this build. Its download link names the GitHub release asset the IPA
-      # will be when the owner publishes a release with the tag below; nothing is released or tagged here.
+      # becomes when the tag below is pushed (the release job); this job releases nothing.
       - name: Write the AltStore source
         env:
           REPOSITORY: ${{ github.repository }}
@@ -348,3 +353,51 @@ jobs:
           name: simulator-screenshots
           path: ${{ runner.temp }}/shots
           if-no-files-found: warn
+
+  # Only for a pushed tag devil-music-ios-v<version>, and only when every job above has passed.
+  release:
+    name: GitHub release
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/devil-music-ios-v')
+    needs: [core, device, simulator]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Devil-Music-native-unsigned-ipa
+          path: release
+      - uses: actions/download-artifact@v4
+        with:
+          name: altstore-source
+          path: release
+      - name: Check the tag against the version and the notes
+        run: |
+          set -euo pipefail
+          version="${TAG#devil-music-ios-v}"
+          project=$(sed -nE 's/^ *MARKETING_VERSION: *"?([0-9.]+)"? *$/\1/p' mobile/ios/project.yml)
+          built=$(python3 -c 'import json; print(json.load(open("release/altstore-source.json"))["apps"][0]["versions"][0]["version"])')
+          if [ "$version" != "$project" ] || [ "$version" != "$built" ]; then
+            echo "::error::Tag $TAG does not match MARKETING_VERSION $project (the built app says $built)"
+            exit 1
+          fi
+          if [ ! -s ".github/release-notes/$TAG.md" ]; then
+            echo "::error::.github/release-notes/$TAG.md is missing"
+            exit 1
+          fi
+          test -s release/Devil-Music-native-unsigned.ipa
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create "$TAG" \
+            release/Devil-Music-native-unsigned.ipa release/altstore-source.json \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --latest=false \
+            --title "Devil Music for iPhone $VERSION" \
+            --notes-file ".github/release-notes/$TAG.md"
