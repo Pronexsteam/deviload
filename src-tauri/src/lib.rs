@@ -303,7 +303,8 @@ fn kill_tree(pid: u32) {
     #[cfg(windows)] {
         let _ = command(Path::new("taskkill.exe")).args(["/PID", &pid.to_string(), "/T", "/F"]).output();
     }
-    #[cfg(unix)] unsafe { libc::kill(-(pid as i32), libc::SIGKILL); }
+    // Not every tool is started in a group of its own; then the tool itself is ended.
+    #[cfg(unix)] unsafe { if libc::kill(-(pid as i32), libc::SIGKILL) != 0 { libc::kill(pid as i32, libc::SIGKILL); } }
 }
 
 /// The queue as it was left; a damaged one is set aside.
