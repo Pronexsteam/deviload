@@ -1,4 +1,4 @@
-import assert from "node:assert/strict"; import { pick, shelf, link, query, renew, weigh } from "../js/bring.mjs";
+import assert from "node:assert/strict"; import { pick, shelf, link, query, renew, weigh, address } from "../js/bring.mjs";
 const s = (title, artists, seconds, id) => ({ id: id ?? title.slice(0, 11), title, artists: [].concat(artists), duration: seconds }), w = (title, artists, seconds) => ({ title, artists: [].concat(artists), durationMs: seconds ? seconds * 1000 : undefined });
 const sure = (want, ...items) => { const got = pick(want, items); return got.sure ? items.indexOf(got.item) : got.item ? "?" + items.indexOf(got.item) : null };
 assert.equal(sure(w("Blinding Lights", "The Weeknd", 200), s("Blinding Lights (Live)", "The Weeknd", 210), s("Blinding Lights", "The Weeknd", 201)), 1);
@@ -18,4 +18,6 @@ assert.equal(query(w("Starboy (feat. Daft Punk)", "The Weeknd, Daft Punk")), "Th
 assert.equal(link("https://open.spotify.com/intl-ru/playlist/7sFZGbkCitoqQz7Rt3LoKg?si=1").link, "https://open.spotify.com/playlist/7sFZGbkCitoqQz7Rt3LoKg");
 assert.equal(link("https://music.youtube.com/playlist?list=PLabc_-1").list, "PLabc_-1"); assert.equal(link("https://evil.example/open.spotify.com/playlist/37i9dQZF1DZ06evO3eIivx"), null);
 assert.deepEqual(renew([{ id: "a" }, { id: "gone" }, { id: "mine" }], [{ id: "b" }, { id: "a" }], ["a", "gone"]).map(one => one.id), ["b", "a", "mine"]);
+assert.equal(address("list:PLabc_-1"), "https://www.youtube.com/playlist?list=PLabc_-1"); assert.equal(link(address("list:PLabc_-1")).list, "PLabc_-1");
+assert.equal(link(address("https://open.spotify.com/playlist/7sFZGbkCitoqQz7Rt3LoKg")).link, "https://open.spotify.com/playlist/7sFZGbkCitoqQz7Rt3LoKg"); for (const key of ["youtube:Drive", "spotify:liked", "list:a b"]) assert.equal(address(key), "");
 console.log("bring ok");

@@ -2477,7 +2477,7 @@ export default {
 "Collection: {name}": "Colección: {name}",
 "Collection (optional)": "Colección (opcional)",
 "None · pick or name a new one": "Ninguna · elige o crea una",
-"A collection name is up to 40 characters": "El nombre de una colección tiene hasta 40 caracteres",
+"A collection name is up to 60 characters": "El nombre de una colección tiene hasta 60 caracteres",
 "Only a playlist can be synced as a whole": "Solo se puede sincronizar una lista completa",
 "Could not read this file's details": "No se pudieron leer los datos del archivo",
 "Play sound on": "Reproducir en",

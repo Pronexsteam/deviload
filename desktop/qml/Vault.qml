@@ -1,6 +1,7 @@
 pragma Singleton
 import QtQuick
 import "vault.mjs" as Sums
+import "loads.mjs" as Links
 import "fast.mjs" as Fast
 // The file library: everything downloaded or added here, and Deviload's files beside it. Deviload's records are never changed.
 Item {
@@ -11,6 +12,7 @@ Item {
     property var own: Store.get("vaultMarks") ?? ({})          // by the file's place
     property var theirs: ({})
     property var hidden: Array.from(Store.get("vaultHidden") ?? [])
+    property var tied: Store.get("vaultLinks") ?? ({})          // collection -> { url, options }: the playlist it is filled from
     property var away: []                                       // what was taken out of sight
     property bool opened: false
     property bool loading: false
@@ -123,6 +125,27 @@ Item {
         const a = Sums.place(from), b = Sums.place(to), next = Object.assign({}, own), other = theirs[a]
         if (!next[a] && other) next[b] = Sums.mark({ file: from }, {}, theirs); else if (next[a]) { next[b] = next[a]; delete next[a] } else return
         own = next; Store.set("vaultMarks", own)
+    }
+
+    // ---- A collection and its playlist: what is missing comes with the same choices as the first time
+    property string renewing: ""
+    function tie(name, url, options) { const next = Object.assign({}, tied); next[name] = { url: url, options: Object.assign({}, options, { collection: name, archive: true, playlist: true }) }; tied = next; Store.set("vaultLinks", next) }
+    function untie(name) { const next = Object.assign({}, tied); delete next[name]; tied = next; Store.set("vaultLinks", next) }
+    function attach(name, text) {
+        const url = Links.links(text)[0]
+        if (!url || !Links.lasting(url)) { Music.said(qsTr("Нужна ссылка на плейлист или канал")); return false }
+        const mine = items.filter(item => marks.get(item.key)?.group === name), sound = mine.filter(item => item.kind === "audio").length * 2 > mine.length
+        tie(name, url, { folder: Loads.place, quality: sound ? Loads.song : Loads.film, container: Loads.container, subtitles: Loads.subtitles && !sound, sponsorblock: Loads.clean, rateMbps: Loads.rate, playlistItems: "", splitChapters: false, nameRule: "title", folderRule: "playlist" })
+        renew(name); return true
+    }
+    function renew(name) {
+        const one = tied[name]
+        if (!one || renewing) return
+        renewing = name
+        Core.call("loadsAdd", { text: one.url, options: one.options, parallel: Loads.together, at: null, limit: null, daily: false }, (added, error) => {
+            renewing = ""
+            Music.said(added === null ? qsTr("Не получилось: ") + error : added ? qsTr("Смотрю, чего не хватает. Новое скачается сюда") : qsTr("Уже синхронизируется"))
+        })
     }
 
     // ---- What can be done with files

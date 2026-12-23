@@ -149,6 +149,17 @@ GridView {
                 Repeater { model: [["", qsTr("Все файлы"), ""]].concat(Vault.groups.map(one => ["=" + one[0], one[0] + " " + one[1], "tag"]), Vault.lost ? [["gone", qsTr("Нет на месте ") + Vault.lost, "hide"]] : [])
                     Pill { required property var modelData; implicitHeight: 36; name: modelData[2]; label: modelData[1]; main: Vault.only === modelData[0]; onClicked: Vault.only = modelData[0] } }
             }
+            // The chosen collection's playlist: what is new there comes here by one press.
+            Row {
+                id: source
+                readonly property string group: Vault.only.startsWith("=") ? Vault.only.slice(1) : ""
+                readonly property string url: Vault.tied[group]?.url ?? ""
+                visible: !!group && !Vault.twins; spacing: 10; height: 40
+                Pill { visible: !!source.url; main: true; name: "loop"; label: qsTr("Синхронизировать"); enabled: !Vault.renewing; onClicked: Vault.renew(source.group) }
+                Pill { id: about_; visible: !!source.url; name: "link"; label: source.url.replace(/^https?:\/\/(www\.)?/, "").replace(/^(.{34}).+$/, "$1…"); onClicked: Ui.menu(null, { choices: () => [["link", qsTr("Скопировать ссылку"), () => { System.copyText(source.url); Music.said(qsTr("Ссылка скопирована")) }], ["globe", qsTr("Открыть страницу"), () => Qt.openUrlExternally(source.url)], ["close", qsTr("Отвязать"), () => Vault.untie(source.group)]] }, about_.mapToItem(null, 0, 46)) }
+                Entry { id: playlist; visible: !source.url; width: 340; hint: qsTr("Ссылка на плейлист этой коллекции"); limit: 500; onAccepted: if (Vault.attach(source.group, text)) clear() }
+                Pill { visible: !source.url; name: "link"; label: qsTr("Привязать"); onClicked: playlist.accepted() }
+            }
             // Equal files stand side by side until the search is closed.
             Item { visible: !!Vault.twins; width: parent.width; height: 40
                 Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Одинаковые файлы стоят рядом. Лишние занимают ") + (Sums.bytes(Vault.twins?.spare ?? 0) || qsTr("0 Б")); color: Ui.ink; font.pixelSize: 14 }

@@ -45,14 +45,20 @@ Page {
     onMoved: (a, b) => Music.arrange(which === "liked" ? "liked" : list, a, b)
     onNamed: text => Music.rename(list, text)
     extra: which === "own" || which === "liked" && from.length ? tools : which === "history" && from.length ? forget : null
+    // The playlist on YouTube or Spotify this one follows.
+    readonly property var source: which === "own" ? Bring.sources[list] : undefined
+    property bool linking: false
     readonly property bool missing: from.some(item => !Files.has(item))
     function deeds() {
         const paper = kind => ["list", qsTr("Выгрузить ") + kind.toUpperCase(), () => Ui.keep(title + "." + kind, Papers.exportLibrary({ favorites: [], playlists: [{ name: title, items: from }] }, kind))]
-        return [].concat(which === "own" ? [["pen", qsTr("Переименовать"), () => { naming = true }]] : [], from.length ? [paper("csv"), paper("m3u"), paper("json")] : [],
+        return [].concat(which === "own" ? [["pen", qsTr("Переименовать"), () => { naming = true }]].concat(source ? [["link", qsTr("Скопировать ссылку"), () => { System.copyText(source.url); Music.said(qsTr("Ссылка скопирована")) }], ["close", qsTr("Отвязать плейлист"), () => Bring.untie(list)]] : [["link", qsTr("Привязать плейлист по ссылке"), () => { linking = true }]]) : [], from.length ? [paper("csv"), paper("m3u"), paper("json")] : [],
             which === "own" ? [["trash", qsTr("Удалить плейлист"), () => { const gone = own; Music.dropList(list); Ui.back(); Music.undo(qsTr("Плейлист «") + gone.title + qsTr("» удалён"), () => Music.putList(gone)) }]] : [])
     }
     Component { id: tools; Row { spacing: 10
-        Pill { visible: root.from.length > 0; enabled: root.missing; name: root.missing ? "load" : "check"; label: Perks.saving.length ? qsTr("Осталось скачать: ") + Perks.saving.length : root.missing ? qsTr("Скачать") : qsTr("Скачано"); onClicked: Perks.saving.length ? Perks.stopSaving() : Perks.saveAll(root.from) }
-        Pill { id: rest; name: "dots"; label: qsTr("Ещё"); onClicked: Ui.menu(null, { choices: () => root.deeds() }, rest.mapToItem(null, 0, rest.height + 6)) } } }
+        Entry { id: address; visible: root.linking; width: 300; hint: qsTr("Ссылка на плейлист YouTube или Spotify"); limit: 500; onVisibleChanged: if (visible) focus_(); onAccepted: if (!text.trim() || Bring.tie(root.list, text)) { clear(); root.linking = false } }
+        Pill { visible: root.linking; main: true; name: "check"; label: qsTr("Привязать"); onClicked: address.accepted() }
+        Pill { visible: !!root.source && !root.linking; enabled: !Bring.running && !Bring.reading; name: "loop"; label: Bring.renewing === root.list ? qsTr("Синхронизирую…") : qsTr("Синхронизировать"); onClicked: Bring.renew(root.list) }
+        Pill { visible: root.from.length > 0 && !root.linking; enabled: root.missing; name: root.missing ? "load" : "check"; label: Perks.saving.length ? qsTr("Осталось скачать: ") + Perks.saving.length : root.missing ? qsTr("Скачать") : qsTr("Скачано"); onClicked: Perks.saving.length ? Perks.stopSaving() : Perks.saveAll(root.from) }
+        Pill { id: rest; visible: !root.linking; name: "dots"; label: qsTr("Ещё"); onClicked: Ui.menu(null, { choices: () => root.deeds() }, rest.mapToItem(null, 0, rest.height + 6)) } } }
     Component { id: forget; Pill { name: "trash"; label: qsTr("Очистить"); property bool sure: false; onClicked: { if (!sure) { sure = true; label = qsTr("Точно очистить?"); return } Music.forgetHistory() } } }
 }

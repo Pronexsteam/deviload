@@ -779,6 +779,9 @@ Window {
             else if (name === "link") loads.item.put(value)
             else if (name === "vault") { const [key, to] = value.split("="); Vault[key] = to === "null" ? null : to }
             else if (name === "vaultadd") Vault.add([value])
+            else if (name === "tie") { const [where, n, url] = value.split("|"); if (where === "files") Vault.attach(n, url); else Bring.tie(Music.lists[Number(n)].id, url) }
+            else if (name === "renew") { const [where, n] = value.split("|"); if (where === "files") Vault.renew(n); else Bring.renew(Music.lists[Number(n)].id) }
+            else if (name === "tiesay") console.warn("TIE", value, JSON.stringify({ files: Vault.tied, groups: Vault.groups, bunch: Loads.bunch, busy: Vault.renewing + Bring.renewing, lists: Music.lists.map(one => [one.title, one.songs.length, Bring.sources[one.id]?.url ?? ""]) }))
             else if (name === "vaultcall") { const [what, n, more] = value.split(","); const key = Vault.shown[Number(n)]?.key; if (what === "start") Vault.start(key); else if (what === "put") Vault.put([key], { group: more, tags: [qsTr("проба")] }); else if (what === "love") Vault.love(key); else if (what === "sheet") vault.item.organise([key]); else if (what === "move") { Vault.moving = [key]; Vault.moveTo(more) } else if (what === "pick") Vault.pick(key); else if (what === "ask") vault.item.ask(key, Qt.point(500, 420)); else if (what === "locate") { Vault.seeking = key; Vault.locate(more) } else if (what === "answer") Vault.answer(Vault.phone.offers[0].id, true); else Vault[what]([key]) }
             else if (name === "vaultdo") { const at = Date.now(); Vault[value](); console.warn("TOOK", value, Date.now() - at) }
             else if (name === "vaultpeek") { vault.item.wished = vault.item.peeked = ""; vault.item.hover({ item: Vault.shown[Number(value)], key: Vault.shown[Number(value)].key, gone: false }, true) }
@@ -800,7 +803,7 @@ Window {
             else if (name === "vaultsay") console.warn("VAULT", JSON.stringify({ rows: Vault.rows.count, items: Vault.items.length, away: Vault.away.length, lost: Vault.lost, sums: Vault.sums, groups: Vault.groups, twins: Vault.twins, link: !!Vault.link, faces: Object.values(Vault.faces).filter(one => one).length, shown: Vault.shown.slice(0, 12).map(item => [item.key, item.title, item.kind, item.gone, Math.round(item.duration)]) }))
             else if (name === "more") loads.item.more = value === "1"
             else if (name === "load") Loads.add()
-            else if (name === "loadset") { const [key, to] = value.split("="); Loads[key] = to === "true" ? true : to === "false" ? false : /^\d+$/.test(to) && typeof Loads[key] === "number" ? Number(to) : to }
+            else if (name === "loadset") { const [key, ...rest] = value.split("="), to = rest.join("="); Loads[key] = to === "true" ? true : to === "false" ? false : /^\d+$/.test(to) && typeof Loads[key] === "number" ? Number(to) : to }
             else if (name === "loadact") Loads.act(Loads.jobs[0].id, value)
             else if (name === "loadplay") Loads.play(Loads.flat(Loads.jobs[0]))
             else if (name === "loadclear") Loads.clear()

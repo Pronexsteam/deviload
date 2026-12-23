@@ -21,4 +21,5 @@ assert.equal(V.change(["a", "b", "c"], ["a", "x", "c"]), "same"); assert.equal(V
 const lines = V.cues("WEBVTT\n\n1\n00:01.500 --> 00:03.000 align:start\n<b>При</b>вет\nмир\n\n00:00:04,000 --> 00:00:05,000\nкот &amp; пёс\n");
 assert.deepEqual(lines, [[1.5, 3, "Привет\nмир"], [4, 5, "кот & пёс"]]); assert.equal(V.said(lines, 2), "Привет\nмир"); assert.equal(V.said(lines, 3.5), ""); assert.equal(V.said([], 1), "");
 assert.equal(V.beside("D:\\a.b\\film.mp4")[0][0], "D:\\a.b\\film.ru.srt");
+const came = { file: "D:\\a.mp4", collection: "Trips" }; assert.equal(V.mark(came, {}, {}).group, "Trips"); assert.equal(V.mark(came, { "d:/a.mp4": { fav: true, group: "", tags: [] } }, {}).group, "");
 console.log("vault ok");

@@ -72,7 +72,7 @@ Item {
             KeysRow { ink: "white";
                 y: 26; spacing: 3
                 Press { name: root.deck.over ? "turn" : root.deck.wanted ? "pause" : "play"; ink: "white"; side: 30; tip: root.deck.wanted ? qsTr("Пауза (пробел)") : qsTr("Смотреть (пробел)"); onClicked: root.deck.toggle() }
-                Press { visible: !!Kino.list; enabled: (Kino.list?.at ?? 0) > 0; opacity: enabled ? 1 : 0.35; name: "back"; ink: "white"; side: 24; anchors.verticalCenter: parent.verticalCenter; tip: qsTr("Прошлое видео"); onClicked: Kino.before() }
+                Press { visible: !!Kino.list; enabled: (Kino.list?.at ?? 0) > 0; opacity: enabled || Ui.covered ? 1 : 0.35; name: "back"; ink: "white"; side: 24; anchors.verticalCenter: parent.verticalCenter; tip: qsTr("Прошлое видео"); onClicked: Kino.before() }
                 Press { visible: !!Kino.upnext; name: "next"; ink: "white"; side: 24; anchors.verticalCenter: parent.verticalCenter; tip: qsTr("Дальше: ") + (Kino.upnext?.title ?? "").slice(0, 60) + " (N)"; onClicked: Kino.next() }
                 Press { name: Music.muted || !Music.volume ? "silent" : "sound"; ink: "white"; side: 24; anchors.verticalCenter: parent.verticalCenter; tip: qsTr("Звук (M)"); onClicked: Music.muted = !Music.muted }
                 Slide { id: loud; visible: !root.small; width: 80; clear: true; anchors.verticalCenter: parent.verticalCenter; value: Music.muted ? 0 : Music.volume

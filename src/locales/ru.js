@@ -2527,7 +2527,7 @@ export default {
 "Collection: {name}": "Коллекция: {name}",
 "Collection (optional)": "Коллекция (необязательно)",
 "None · pick or name a new one": "Нет · выберите или назовите новую",
-"A collection name is up to 40 characters": "Название коллекции: до 40 символов",
+"A collection name is up to 60 characters": "Название коллекции: до 60 символов",
 "Only a playlist can be synced as a whole": "Целиком синхронизируются только плейлисты",
 "Could not read this file's details": "Не удалось прочитать данные файла",
 "Play sound on": "Воспроизводить на",

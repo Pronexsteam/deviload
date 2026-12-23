@@ -1931,5 +1931,20 @@
  "Проверьте, что микрофон подключён и разрешён в настройках системы": "Comprueba que el micrófono está conectado y permitido en los ajustes del sistema",
  "Файл в корзине": "El archivo está en la papelera",
  "Файлы в корзине": "Los archivos están en la papelera",
- "Вернуть размер": "Restaurar tamaño"
+ "Вернуть размер": "Restaurar tamaño",
+ "Синхронизировать": "Sincronizar",
+ "Синхронизирую…": "Sincronizando…",
+ "Файлы соберутся вместе, а новое докачается одной кнопкой": "Los archivos quedan juntos y un botón trae lo nuevo",
+ "Выбрать из своих": "Elegir una tuya",
+ "Ссылка на плейлист этой коллекции": "Enlace a la lista de esta colección",
+ "Привязать": "Vincular",
+ "Отвязать": "Desvincular",
+ "Отвязать плейлист": "Desvincular la lista",
+ "Привязать плейлист по ссылке": "Vincular una lista",
+ "Ссылка на плейлист YouTube или Spotify": "Enlace a una lista de YouTube o Spotify",
+ "Нужна ссылка на плейлист или канал": "Hace falta el enlace de una lista o un canal",
+ "Смотрю, чего не хватает. Новое скачается сюда": "Miro qué falta. Lo nuevo se descargará aquí",
+ "Уже синхронизируется": "Ya se está sincronizando",
+ "Новых песен: ": "Canciones nuevas: ",
+ "Всё на месте": "Ya está todo aquí"
 }

@@ -79,11 +79,13 @@ QtObject {
     function one(path) { return all(home.contentItem, path)[0] ?? null }
     // The planet is asked after on every page, seen or not: it keeps moving behind the others.
     function deep(item, name) { if (type(item) === name) return item; for (const one of kids(item)) { const got = deep(one, name); if (got) return got } return null }
+    // In sight, whether or not it can be pressed: what lies under a menu is out of reach and still has to be there.
+    function drawn(item, name) { if (!item.visible || item.opacity < 0.05) return false; if (type(item) === name) return true; for (const one of kids(item)) if (drawn(one, name)) return true; return false }
     function state() {
         const planet = deep(home.contentItem, "Scene"), word = item => item ? item.id : "", titles = items => Array.from(items ?? []).map(item => item.id)
         return {
             section: Ui.section, host: Ui.host, page: Ui.page.name, view: Ui.view, side: Ui.side, theme: Ui.themeId, language: Ui.language, tucked: Ui.tucked, stowed: Ui.stowed,
-            glass: Ui.glass, coverlight: Ui.coverlight, wide: Ui.wide, living: Ui.living, tray: Ui.tray, covered: Ui.covered, floating: Ui.floating, width: home.width, height: home.height,
+            glass: Ui.glass, coverlight: Ui.coverlight, wide: Ui.wide, living: Ui.living, tray: Ui.tray, covered: Ui.covered, rowsSeen: drawn(home.contentItem, "TrackRow"), floating: Ui.floating, width: home.width, height: home.height,
             song: word(Music.song), title: Music.song?.title ?? "", index: Music.index, queue: titles(Music.queue), playing: Music.playing, wanted: Music.wanted, loading: Music.loading,
             trouble: Music.trouble, position: +Music.position.toFixed(2), duration: +Music.duration.toFixed(2), volume: +Music.volume.toFixed(2), muted: Music.muted, rate: Music.rate,
             shuffled: Music.shuffled, smart: Music.smart, repeat: Music.repeat, endless: Music.endless, share: Music.share, cross: Music.cross, seamless: Music.seamless, mixing: Music.mixing,

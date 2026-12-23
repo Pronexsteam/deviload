@@ -75,8 +75,8 @@ Item {
         Row {
             anchors.verticalCenter: parent.verticalCenter; spacing: 2
             Press { name: "cut"; tip: qsTr("Разрезать (S)"); onClicked: Cut.split() }
-            Press { name: "twins"; tip: qsTr("Повторить (Ctrl+D)"); enabled: Cut.picked.length > 0 || !!Cut.sound; opacity: enabled ? 1 : 0.4; onClicked: Cut.copy() }
-            Press { name: "trash"; tip: qsTr("Убрать (Delete)"); enabled: Cut.picked.length > 0 || !!Cut.sound || Cut.pickedMusic; opacity: enabled ? 1 : 0.4; onClicked: Cut.remove() }
+            Press { name: "twins"; tip: qsTr("Повторить (Ctrl+D)"); enabled: Cut.picked.length > 0 || !!Cut.sound; opacity: enabled || Ui.covered ? 1 : 0.4; onClicked: Cut.copy() }
+            Press { name: "trash"; tip: qsTr("Убрать (Delete)"); enabled: Cut.picked.length > 0 || !!Cut.sound || Cut.pickedMusic; opacity: enabled || Ui.covered ? 1 : 0.4; onClicked: Cut.remove() }
             Item { width: 10; height: 1 }
             Pill { id: dance; implicitHeight: 34; name: "bolt"; label: Cut.project.music && Cut.pace ? qsTr("В ритм · ") + Cut.pace : qsTr("В ритм"); main: false; onClicked: Cut.project.music ? Ui.menu(null, { choices: () => [[1, qsTr("Каждый удар")], [2, qsTr("Каждые два удара")], [4, qsTr("Каждый такт")], [8, qsTr("Каждые два такта")]].map(one => ["bolt", one[1], () => Cut.dance(one[0])]) }, dance.mapToItem(null, 0, -180)) : Music.said(qsTr("Добавьте музыку, и склейки встанут под её удары")) }
             Item { width: 6; height: 1 }

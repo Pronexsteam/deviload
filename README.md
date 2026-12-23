@@ -11,14 +11,14 @@ DevilMusic · DevilCinema · Deviload · DevilFiles · DevilCut · DevilConvert
 Built with Qt and Rust · Windows, macOS and Linux · English, Russian and Spanish
 
 <p>
-<a href="https://github.com/Pronexsteam/deviload/releases/download/v2.20.0/Deviload-2.20.0-setup.exe"><img src="docs/downloads/windows.svg" width="264" alt="Windows download"></a>
-<a href="https://github.com/Pronexsteam/deviload/releases/download/v2.20.0/Deviload-2.20.0-macos.zip"><img src="docs/downloads/macos.svg" width="264" alt="macOS download"></a>
+<a href="https://github.com/Pronexsteam/deviload/releases/download/v2.20.1/Deviload-2.20.1-setup.exe"><img src="docs/downloads/windows.svg" width="264" alt="Windows download"></a>
+<a href="https://github.com/Pronexsteam/deviload/releases/download/v2.20.1/Deviload-2.20.1-macos.zip"><img src="docs/downloads/macos.svg" width="264" alt="macOS download"></a>
 <br>
 <a href="#install-on-linux"><img src="docs/downloads/linux.svg" width="264" alt="Linux download"></a>
 <a href="https://github.com/Pronexsteam/DevilMusic/releases/download/v0.0.18/Devil-Music-0.0.18-android.apk"><img src="docs/downloads/android.svg" width="264" alt="Devil Music for Android"></a>
 </p>
 
-Desktop: **2.20.0** · [iPhone](#install-on-iphone): **1.0.0** · Android: **0.0.18 preview**
+Desktop: **2.20.1** · [iPhone](#install-on-iphone): **1.0.0** · Android: **0.0.18 preview**
 
 <p>
 <a href="https://github.com/Pronexsteam/deviload/releases/latest"><img src="https://img.shields.io/github/v/release/Pronexsteam/deviload?style=for-the-badge&amp;label=Release&amp;logo=github&amp;logoColor=white&amp;color=e8284c&amp;labelColor=161b22" height="48" alt="Latest release"></a>
@@ -77,6 +77,7 @@ Paste a link from YouTube, TikTok, Instagram, VK or thousands of other sites tha
 - Video up to the best quality there is, or only the sound as MP3, FLAC, WAV or Opus.
 - Whole playlists or some of their videos, a piece of a video, chapters as separate files, subtitles, live streams.
 - **Follow** a channel, a playlist or an artist, and new things download by themselves.
+- **Sync a playlist:** it becomes a collection with its own link, and one press brings only what is missing.
 - Pause, resume, a speed limit, and a start at the time you choose.
 - A Sign in button on the task when a site asks for it.
 
@@ -100,7 +101,7 @@ Drop videos, music, photos or a whole folder. Choose what the file is for, or se
 
 ## Latest update
 
-**2.20.0 is a complete rewrite.** Your likes, playlists, downloads and queue come over by themselves at the first start, and the installer replaces the old version. A few parts of the old app are not here yet. The [2.20.0 release notes](.github/release-notes/v2.20.0.md) list them. If you need one of them today, stay on [2.19.0](https://github.com/Pronexsteam/deviload/releases/tag/v2.19.0).
+**2.20 is a complete rewrite.** Your likes, playlists, downloads and queue come over by themselves at the first start, and the installer replaces the old version. A few parts of the old app are not here yet. The [2.20.1 release notes](.github/release-notes/v2.20.1.md) list them. If you need one of them today, stay on [2.19.0](https://github.com/Pronexsteam/deviload/releases/tag/v2.19.0).
 
 ## Installation
 
@@ -245,7 +246,7 @@ Add `-- --include-ignored` to the first line to run the tests that use FFmpeg an
 
 ### Releases
 
-A tag like `v2.20.0` starts [release.yml](.github/workflows/release.yml). It builds the three systems, starts each build, signs the updates with the updater key and publishes the release with its update feed. Installed copies check the signature before they install anything.
+A tag like `v2.20.1` starts [release.yml](.github/workflows/release.yml). It builds the three systems, starts each build, signs the updates with the updater key and publishes the release with its update feed. Installed copies check the signature before they install anything.
 
 ## Translations
 

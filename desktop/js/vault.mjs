@@ -10,12 +10,12 @@ export function title(item) { return named(item.name) || item.name; }
 export function ending(name) { const found = /\.([^.]+)$/.exec(name); return found ? found[1].toUpperCase() : ""; }
 export function moving(item) { return ending(item.name) === "GIF"; }
 const NOTHING = { fav: false, group: "", tags: [] };
-/// The listener's own marks win over the ones made in Deviload.
+/// The listener's own marks win over the ones made in Deviload, and both over the collection the file was downloaded into.
 export function mark(item, own, theirs) {
   const spot = item.spot ?? place(item.file), mine = own[spot];
   if (mine) return mine;
   const other = theirs[spot];
-  return other ? { fav: other.favorite === true, group: String(other.collection ?? ""), tags: Array.from(other.tags ?? [], String) } : NOTHING;
+  return other ? { fav: other.favorite === true, group: String(other.collection ?? ""), tags: Array.from(other.tags ?? [], String) } : item.collection ? { fav: false, group: item.collection, tags: [] } : NOTHING;
 }
 export function placed(marks) { const out = {}; for (const file in marks ?? {}) out[place(file)] = marks[file]; return out; }
 export function tags(text) { return Array.from(new Set(String(text).split(/[,#\n]/).map(one => one.trim().replace(/\s+/g, " ").slice(0, 40)).filter(one => one))).slice(0, 20); }

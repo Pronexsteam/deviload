@@ -128,7 +128,7 @@ impl Options {
             return Err("Unknown format".into());
         }
         if !["", "custom", "music", "archive", "mobile", "maximum"].contains(&self.profile.as_str()) { return Err("Unknown download profile".into()); }
-        if self.collection.chars().count() > 40 || self.collection.chars().any(char::is_control) { return Err("A collection name is up to 40 characters".into()); }
+        if self.collection.chars().count() > 60 || self.collection.chars().any(char::is_control) { return Err("A collection name is up to 60 characters".into()); }
         if !PathBuf::from(&self.folder).is_absolute() {
             return Err("Enter the full path to the save folder".into());
         }

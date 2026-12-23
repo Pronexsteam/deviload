@@ -158,6 +158,7 @@ Item {
     function finish(mine) {
         if (mine !== job || !running) return
         running = false; slow = false; over = true
+        if (renewing) return renewed(renewing)
         if (Ui.page.name !== "bring") Music.said(qsTr("Перенесено песен: ") + taken + (doubts.length + losses.length ? qsTr(". Не всё нашлось, посмотрите в «Переносе»") : ""))
     }
     /// The listener's word on a song in doubt; no song means leave it.
@@ -176,12 +177,47 @@ Item {
         })
     }
 
+    // ---- A playlist here and the one it came from
+    readonly property var sources: { const out = {}; for (const key in memory) { const url = memory[key].list ? Sums.address(key) : ""; if (url) out[memory[key].list] = { key: key, url: url } } return out }
+    property string renewing: ""                         // the playlist that is being renewed, away from the page of carrying
+    property var before: ({})                            // what it was like: { ids, kept }
+    onTroubleChanged: if (trouble && renewing) { renewing = ""; Music.said(trouble) }
+    function remember(next) { memory = next; Store.set("brought", next) }
+    /// Songs that stand here already under their own names: an album or a playlist put into the library from its page.
+    function adopt(id, key, songs) { if (memory[key] && Music.lists.some(one => one.id === memory[key].list)) return; const by = {}; for (const song of songs) by[song.id] = song.id; const next = Object.assign({}, memory); next[key] = { list: id, by: by }; remember(next) }
+    function untie(id) { const next = Object.assign({}, memory); for (const key in next) if (next[key].list === id && Sums.address(key)) delete next[key]; remember(next) }
+    function tie(id, text) {
+        const what = Sums.link(text)
+        if (!what) { Music.said(qsTr("Нужна ссылка на плейлист YouTube или Spotify")); return false }
+        if (running || reading) { Music.said(qsTr("Сначала закончу начатое")); return false }
+        untie(id); const next = Object.assign({}, memory); next[what.list ? "list:" + what.list : what.link] = { list: id, by: {} }; remember(next)
+        renew(id); return true
+    }
+    function renew(id) {
+        const what = Sums.link(sources[id]?.url), list = Music.lists.find(one => one.id === id)
+        if (!what || !list) return
+        if (running || reading) return Music.said(qsTr("Сначала закончу начатое"))
+        trouble = ""; shelf = null; over = false; renewing = id
+        before = { ids: new Fast.Set(list.songs.map(one => one.id)), kept: list.songs.length > 0 && list.songs.every(one => Files.has(one)) }
+        fetch(what)
+    }
+    function renewed(id) {
+        renewing = ""; const fresh = (Music.lists.find(one => one.id === id)?.songs ?? []).filter(one => !before.ids.has(one.id)), whole = !doubts.length && !losses.length
+        if (whole) { shelf = null; over = false }
+        Music.said((fresh.length ? qsTr("Новых песен: ") + fresh.length : qsTr("Всё на месте")) + (whole ? "" : qsTr(". Не всё нашлось, посмотрите в «Переносе»")))
+        // A playlist kept for listening without the internet stays whole.
+        if (before.kept && fresh.length) Perks.saveAll(fresh)
+    }
+
     // ---- By a link, without signing in
     function link(text) {
         const what = Sums.link(text)
         if (!what) return Music.said(qsTr("Нужна ссылка на плейлист YouTube или Spotify"))
         if (running || reading) return Music.said(qsTr("Сначала закончу начатое"))
-        Ui.open("bring"); trouble = ""; shelf = null; over = false; reading = "link"
+        Ui.open("bring"); trouble = ""; shelf = null; over = false; fetch(what)
+    }
+    function fetch(what) {
+        reading = "link"
         if (what.list) return gather(what.list, "", [], "")
         Core.call("playlist", { link: what.link }, (data, error) => {
             reading = ""; const songs = Array.from(data?.entries ?? [])

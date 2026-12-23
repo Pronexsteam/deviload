@@ -484,7 +484,7 @@ mod tests {
         assert_eq!((synced.quality.as_str(), synced.collection.as_str()), ("opus", "Road"));
         assert_eq!(synced.archive_path(Path::new(".")), first.archive_path(Path::new(".")), "one archive for both");
         assert_eq!(first.archive_path(Path::new(".")), Options { collection: String::new(), ..first.clone() }.archive_path(Path::new(".")));
-        assert!(Options { collection: "x".repeat(41), ..first }.validate().is_err());
+        assert!(Options { collection: "x".repeat(61), ..first }.validate().is_err());
     }
 
     #[test]

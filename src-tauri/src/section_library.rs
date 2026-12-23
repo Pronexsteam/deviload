@@ -51,7 +51,7 @@ fn items(jobs: &[Job], whose: char, seen: &mut HashSet<String>, drives: &mut Dri
         let url = item_url(jobs, job);
         Some(json!({"key": format!("{whose}{}", job.id), "file": job.file, "name": file.file_name().unwrap_or_default().to_string_lossy(), "kind": kind,
             "bytes": meta.as_ref().map_or(if job.bytes > 1 { job.bytes } else { 0 }, |meta| meta.len()), "duration": job.duration, "channel": job.channel, "url": url.as_deref().unwrap_or(&job.url), "again": url.is_some(),
-            "at": if job.completed_at > 0 { job.completed_at } else { made }, "list": list.map(|id| format!("{whose}{id}")), "gone": meta.is_none(), "measured": job.bytes > 0}))
+            "at": if job.completed_at > 0 { job.completed_at } else { made }, "list": list.map(|id| format!("{whose}{id}")), "gone": meta.is_none(), "measured": job.bytes > 0, "collection": job.options.collection}))
     }).collect()
 }
 

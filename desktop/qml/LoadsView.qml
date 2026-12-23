@@ -147,6 +147,9 @@ Item {
                     Pill { visible: Loads.lasting; implicitHeight: 40; name: "bell"; label: Loads.watching ? qsTr("Смотрю список…") : qsTr("Следить за новым"); onClicked: Loads.watch() }
                     Pill { implicitHeight: 40; name: "tone"; label: root.more ? qsTr("Меньше") : qsTr("Ещё"); main: root.more; onClicked: root.more = !root.more }
                 }
+                SettingRow { visible: root.fresh && Loads.whole && head.one; icon: "tag"; label: qsTr("Коллекция"); note: qsTr("Файлы соберутся вместе, а новое докачается одной кнопкой"); plain: true
+                    Entry { width: 260; height: 36; hint: qsTr("Без коллекции"); limit: 60; text: Loads.bunch; onAccepted: Loads.add(); Component.onCompleted: typed.connect(value => Loads.bunch = value) }
+                    Press { id: ready_; visible: Vault.groups.length > 0; anchors.verticalCenter: parent.verticalCenter; name: "tag"; side: 20; tip: qsTr("Выбрать из своих"); onClicked: Ui.menu(null, { choices: () => Vault.groups.slice(0, 14).map(one => [one[0] === Loads.bunch ? "check" : "", one[0], () => Loads.bunch = one[0]]) }, ready_.mapToItem(null, 0, 40)) } }
                 // From which minute to which: at hand when a piece is wanted, and among the finer choices otherwise.
                 SettingRow { id: piece; visible: root.fresh && !Loads.whole && (root.more || Loads.gif || Loads.wish === "piece" && head.any); icon: "cut"; label: Loads.gif ? qsTr("Кусок для GIF") : qsTr("Только кусок"); plain: true
                     note: Loads.piece?.error ?? (Loads.piece ? qsTr("Длина ") + Sums.clock(Loads.piece.end - Loads.piece.start) : qsTr("С какой по какую минуту. Пусто: целиком"))

@@ -1931,5 +1931,20 @@
  "Проверьте, что микрофон подключён и разрешён в настройках системы": "Check that the microphone is plugged in and allowed in the system settings",
  "Файл в корзине": "The file is in the trash",
  "Файлы в корзине": "The files are in the trash",
- "Вернуть размер": "Restore size"
+ "Вернуть размер": "Restore size",
+ "Синхронизировать": "Sync",
+ "Синхронизирую…": "Syncing…",
+ "Файлы соберутся вместе, а новое докачается одной кнопкой": "The files stay together, and one button brings what is new",
+ "Выбрать из своих": "Choose one of yours",
+ "Ссылка на плейлист этой коллекции": "Link to this collection's playlist",
+ "Привязать": "Link",
+ "Отвязать": "Unlink",
+ "Отвязать плейлист": "Unlink the playlist",
+ "Привязать плейлист по ссылке": "Link a playlist",
+ "Ссылка на плейлист YouTube или Spotify": "Link to a YouTube or Spotify playlist",
+ "Нужна ссылка на плейлист или канал": "A link to a playlist or a channel is needed",
+ "Смотрю, чего не хватает. Новое скачается сюда": "Checking what is missing. New files will land here",
+ "Уже синхронизируется": "Already syncing",
+ "Новых песен: ": "New songs: ",
+ "Всё на месте": "Everything is already here"
 }

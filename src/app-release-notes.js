@@ -79,7 +79,7 @@ export function wireReleaseNotes(workspace) {
     // Every release with its notes, newest first.
     const releases = [
       {
-        version: "2.20.0",
+        version: "2.20.1",
         changes: [
           t(
             "Deviload is now code-signed through the SignPath Foundation: Windows shows a verified publisher instead of an unknown app. Thank you for being with us!",

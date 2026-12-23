@@ -15,7 +15,7 @@ Page {
     extra: artist ? following : whole ? taking : null
     Component { id: following; Pill { readonly property bool on: Follow.follows(root.where.value); name: on ? "check" : "bell"; label: on ? qsTr("Вы следите") : qsTr("Следить за новым"); onClicked: Follow.turn({ id: root.where.value, title: root.title, image: root.image }) } }
     Component { id: taking; Row { spacing: 10
-        Pill { readonly property var mine: Music.lists.find(one => one.title === root.title); name: mine ? "check" : "plus"; label: mine ? qsTr("В библиотеке") : qsTr("В библиотеку"); onClicked: { if (mine) return Ui.open("own", { id: mine.id }); Music.newList(root.title, root.songs.map(Music.plain)); Music.said("«" + root.title + qsTr("» теперь в ваших плейлистах")) } }
+        Pill { readonly property var mine: Music.lists.find(one => one.title === root.title); name: mine ? "check" : "plus"; label: mine ? qsTr("В библиотеке") : qsTr("В библиотеку"); onClicked: { if (mine) return Ui.open("own", { id: mine.id }); const id = Music.newList(root.title, root.songs.map(Music.plain)); if (/^VL/.test(root.where.value)) Bring.adopt(id, "list:" + root.where.value.slice(2), root.songs); Music.said("«" + root.title + qsTr("» теперь в ваших плейлистах")) } }
         Pill { name: "load"; label: Perks.saving.length ? qsTr("Осталось скачать: ") + Perks.saving.length : qsTr("Скачать"); onClicked: Perks.saving.length ? Perks.stopSaving() : Perks.saveAll(root.songs) } } }
     Component.onCompleted: read()
     onRetry: { asked = false; broken = false; read() }

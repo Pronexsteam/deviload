@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(DevilMusic VERSION 2.20.0 LANGUAGES CXX)
+project(DevilMusic VERSION 2.20.1 LANGUAGES CXX)
 find_package(Qt6 6.9 REQUIRED COMPONENTS Quick QuickControls2 Multimedia ShaderTools Svg Network)
 qt_standard_project_setup(REQUIRES 6.8)
 include(icons.cmake)

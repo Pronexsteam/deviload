@@ -47,5 +47,7 @@ export function link(text) {
     const tube = /^https:\/\/([\w-]+\.)*(youtube\.com|youtu\.be)\/.*[?&]list=([\w-]+)/.exec(line);
     return tube ? { service: "youtube", list: tube[3] } : null;
 }
+/// Where a list came from, by the name it is remembered under; lists of an account have no link.
+export function address(key) { const tube = /^list:([\w-]+)$/.exec(key); return tube ? "https://www.youtube.com/playlist?list=" + tube[1] : /^https:\/\/open\.spotify\.com\/playlist\/[A-Za-z0-9]{22}$/.test(key) ? key : ""; }
 /// What to put in a list that was brought before: its songs in the service's order, then those added here by hand.
 export function renew(old, brought, before) { const ids = new Set(brought.map(one => one.id)), came = new Set(before); return brought.concat(old.filter(one => !ids.has(one.id) && !came.has(one.id))) }

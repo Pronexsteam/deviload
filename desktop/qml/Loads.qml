@@ -27,6 +27,7 @@ Item {
     property string trouble: ""
     property bool whole: false         // the whole list, not one video
     property string only: ""           // which of the list: "1-10,15"
+    property string bunch: ""          // the collection in Files the whole list goes to, with its link kept for later
     property string from: ""           // a piece: from and to
     property string to: ""
     property bool gif: false
@@ -37,7 +38,7 @@ Item {
     property real later: 0             // when to start, in seconds since 1970
     readonly property var sizes: info ? Sums.sizes(info.formats, info.duration ?? 0, container) : ({})
     property int turn: 0
-    onLinksChanged: { turn++; info = null; trouble = ""; whole = false; only = from = to = ""; gif = chapters = again = daily = false; later = limit = 0; looking = links.length === 1; if (looking) soon.restart(); else soon.stop(); grant() }
+    onLinksChanged: { turn++; info = null; trouble = ""; whole = false; only = from = to = bunch = ""; gif = chapters = again = daily = false; later = limit = 0; looking = links.length === 1; if (looking) soon.restart(); else soon.stop(); grant() }
     Timer { id: soon; interval: 220; onTriggered: root.look() }
     function look() {
         const mine = ++turn, url = links[0]
@@ -45,7 +46,7 @@ Item {
         const done = (data, error) => {
             if (mine !== turn) return
             looking = false; info = data; trouble = data ? "" : Sums.trouble(/sign in|logged|login|private/i.test(error) ? "Authentication" : /unsupported url/i.test(error) ? "Unsupported" : /unavailable|removed/i.test(error) ? "Unavailable" : "", error.replace(/^Could not check the link:\s*/, ""))
-            if (data) { if (data.isList) whole = true; know(url, data) }
+            if (data) { if (data.isList) { whole = true; bunch = Sums.bunch(data.title) } know(url, data) }
             // How many chapters there are is said a little later than the rest.
             if (data && !data.isList && Sums.videoId(url)) Ui.ask("loadsChapters", { text: url }, count => { if (mine === turn && info && count > 0) info = Object.assign({}, info, { chapterCount: count }) })
         }
@@ -118,10 +119,12 @@ Item {
         if (gif && !piece) return Music.said(qsTr("Для GIF нужно начало и конец, не больше минуты"))
         const options = { folder: place, quality: quality, container: container, subtitles: subtitles && !sound, sponsorblock: clean, rateMbps: rate, archive: whole && !again, playlist: whole && links.length === 1, playlistItems: whole ? only.replace(/\s/g, "") : "", splitChapters: chapters, nameRule: "title", folderRule: whole ? "playlist" : "manual" }
         if (piece) { options.clipStart = piece.start; options.clipEnd = piece.end; options.clipFormat = gif ? "gif" : "source"; options.quality = gif ? "480" : options.quality }
-        const count = links.length, at = later
+        const count = links.length, at = later, group = options.playlist ? Sums.bunch(bunch) : "", url = links[0]
+        if (group) options.collection = group
         Core.call("loadsAdd", { text: links.join("\n"), options: options, parallel: together, at: at || null, limit: limit ? limit * 60 : null, daily: daily && limit > 0 }, (added, error) => {
             if (added === null) return Music.said(/Playlist items/.test(error) ? qsTr("Номера пишутся так: 1-10,15") : /folder/i.test(error) ? qsTr("Не получилось открыть папку") : qsTr("Не получилось добавить: ") + error)
             Music.said(!added ? qsTr("Это уже в очереди") : at ? qsTr("Начну в ") + Qt.formatTime(new Date(at * 1000), "HH:mm") : count > 1 ? qsTr("Добавлено: ") + added : qsTr("Скачиваю"))
+            if (group) Vault.tie(group, url, options)
             if (added) { text = ""; wish = "" }
         })
     }

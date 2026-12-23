@@ -7,6 +7,10 @@ export function named(file) {
   const plain = (piece ? text.slice(0, piece.index) : text).replace(/\s*\[[^\]]{6,20}\]$/, "");
   return piece ? plain + " · " + clock(Number(piece[1])) + "–" + clock(Number(piece[2])) : plain;
 }
+/// A collection's name out of a playlist's title, as long as the queue takes it.
+export function bunch(text) { return Array.from(String(text ?? "").replace(/[\u0000-\u001f\u007f-\u009f\s]+/g, " ").trim()).slice(0, 60).join("").trim(); }
+/// A link to something that can grow: a playlist, a set or a channel.
+export const lasting = url => /[?&]list=[\w-]+|\/sets\/|youtube\.com\/(@|channel\/|c\/|user\/)/.test(url);
 export const isAudio = quality => AUDIO.some(one => one[0] === quality);
 export function links(text) {
   // An address copied without its beginning is one too: youtu.be/abc, but not two words with a dot.

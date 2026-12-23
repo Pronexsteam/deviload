@@ -32,10 +32,11 @@ Item {
     // What has been left is taken apart when the movement is over.
     Timer { id: idle; interval: 420; onTriggered: root.clear() }
     function clear() { for (const place of [one, two]) if (place !== now && place !== next) { place.active = false; place.sourceComponent = null } }
+    // "Here" and not "enabled": a menu puts everything under it out of reach, and that must not take it out of sight.
     component Place: Loader {
-        anchors.fill: parent; active: false; opacity: root.now === this ? 1 : 0; enabled: root.now === this; visible: enabled || root.next === this
+        anchors.fill: parent; active: false; readonly property bool here: root.now === this; opacity: here ? 1 : 0; enabled: here; visible: here || root.next === this
         onStatusChanged: if (status === Loader.Ready) root.turn(this)
-        layer.enabled: !!root.dress && enabled && (item?.contentY ?? 0) - (item?.originY ?? 0) > 1; layer.effect: root.dress
+        layer.enabled: !!root.dress && here && (item?.contentY ?? 0) - (item?.originY ?? 0) > 1; layer.effect: root.dress
         Component.onCompleted: if (root.dress) System.calm(this)
     }
     Place { id: one }
