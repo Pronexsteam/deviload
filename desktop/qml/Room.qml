@@ -1,13 +1,14 @@
 pragma Singleton
 import QtQuick
 import "room.mjs" as Clock
-// Listening together: one leads, the others hear the same second of the same song. Only the name of the song and its
-// place travel; everybody's sound is their own.
+// Listening together: one leads, the others hear the same second of the same song. Only the name of the song, its
+// place and the way it is played (slowed, 8D, the speed) travel; everybody's sound is their own.
 Item {
     id: root
     property string mode: ""           // "", "host", "guest"
     property string link: ""
     property int listeners: 0
+    property int plain: 0              // those among them whose program does not know the word "speed" yet
     property bool busy: false
     property string note: ""
     property bool helper: true         // the part that opens a way in from outside is already here
@@ -15,7 +16,16 @@ Item {
     property var kept: null            // the guest's own queue, for afterwards
     property real lostAt: 0
     property bool asking: false
-    onModeChanged: { Tone.steady = mode !== ""; Music.led = Music.visiting = mode === "guest"; if (!mode) Music.deck.bend = 1 }
+    onModeChanged: { Tone.together = mode !== ""; Music.led = Music.visiting = mode === "guest"; plain = 0; Tone.lent = mode === "guest" ? "" : null; Music.lentRate = mode === "guest" ? 1 : 0; if (!mode) Music.deck.bend = 1 }
+    Binding { target: Tone; property: "steady"; value: root.mode === "host" && root.plain > 0 }
+    // How the leader hears the song: slowed, faster, round the head. The guest hears it the same way until they leave.
+    function wear(now) {
+        const mood = Tone.moods.some(one => one[0] === now.mood) ? now.mood : "", rate = now.rate >= 0.5 && now.rate <= 2 ? now.rate : 1, was = Tone.lent, ran = Music.lentRate
+        if (mood === was && rate === ran) return
+        Tone.lent = mood; Music.lentRate = rate
+        Music.said(mood !== was ? mood ? qsTr("Хозяин комнаты включил ") + Tone.feel[1] : qsTr("Хозяин комнаты вернул обычный звук") : rate === 1 ? qsTr("Хозяин комнаты вернул обычную скорость") : qsTr("Хозяин комнаты поставил скорость ") + String(rate).replace(".", qsTr(",")) + "×")
+    }
+    onPlainChanged: if (plain && mode === "host" && Music.rate * Tone.feel[3] !== 1) Music.said(qsTr("У друга старая версия Deviload, поэтому скорость пока обычная"))
     // ---- A film in the same room: whoever leads and opens one takes the others along into the hall.
     readonly property bool filming: mode === "guest" ? led : !!Kino.film && !!Kino.deck && !Music.wanted
     property bool led: false           // the leader shows a film just now
@@ -42,7 +52,7 @@ Item {
     function state_() {
         const deck = Kino.deck, film = Kino.film
         if (filming) return { film: true, id: film.id, title: film.title ?? "", artists: film.channel ? [film.channel] : [], image: "https://i.ytimg.com/vi/" + film.id + "/hqdefault.jpg", position: deck.place, duration: deck.duration, playing: deck.playing }
-        const song = Music.song; return { id: Files.own(song) ? "" : song?.id ?? "", title: song?.title ?? "", artists: Array.from(song?.artists ?? []), image: song?.image ?? "", position: Music.position, duration: Music.duration, playing: Music.playing }
+        const song = Music.song, usual = Tone.steady || Music.away; return { mood: usual || Tone.bypass ? "" : Tone.mood, rate: usual ? 1 : Music.rate, id: Files.own(song) ? "" : song?.id ?? "", title: song?.title ?? "", artists: Array.from(song?.artists ?? []), image: song?.image ?? "", position: Music.position, duration: Music.duration, playing: Music.playing }
     }
     // Cloudflare sometimes gives no address the first time: one more try is made before saying so.
     Timer { id: again; interval: 1500; onTriggered: { root.busy = false; root.host(true) } }
@@ -120,7 +130,8 @@ Item {
         if (Kino.deck?.wanted) Kino.deck.pause()
         const now = packet.state, act = what => { Music.led = false; what(); Music.led = true }
         if (!now.id) { if (Music.wanted) act(() => Music.toggle()); return }
-        const place = Clock.roomPosition(packet, Date.now() - came)
+        wear(now)
+        const place = Clock.roomPosition(packet, Date.now() - came, Music.pace)
         if (Music.song?.id !== now.id) { act(() => Music.play([{ id: now.id, kind: "song", title: now.title, artists: now.artists, image: now.image, duration: now.duration }], 0)); return }
         if (Music.loading || Music.trouble) return
         if (now.playing !== Music.wanted) act(() => Music.toggle())
@@ -134,7 +145,7 @@ Item {
             if (root.asking) return
             root.asking = true
             const mine = root.turn
-            if (root.mode === "host") Core.call("roomTell", root.state_(), data => { root.asking = false; if (mine === root.turn && data) { root.hear(data.waves); if (data.listeners > root.listeners) Music.said(root.filming ? qsTr("К вам зашли смотреть") : qsTr("К вам зашли слушать")); root.listeners = data.listeners } else if (mine === root.turn) root.leave(qsTr("Комната закрылась")) })
+            if (root.mode === "host") Core.call("roomTell", root.state_(), data => { root.asking = false; if (mine === root.turn && data) { root.hear(data.waves); if (data.listeners > root.listeners) Music.said(root.filming ? qsTr("К вам зашли смотреть") : qsTr("К вам зашли слушать")); root.listeners = data.listeners; root.plain = data.plain ?? 0 } else if (mine === root.turn) root.leave(qsTr("Комната закрылась")) })
             else Core.call("roomRead", { link: root.link }, (data, error) => {
                 root.asking = false
                 if (mine !== root.turn) return

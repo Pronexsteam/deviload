@@ -20,15 +20,19 @@ const ENDED: &str = "The host closed the listening room.";
 #[derive(Clone,Default,Serialize,Deserialize)]
 pub struct RoomState{#[serde(default)]pub id:String,#[serde(default)]pub title:String,#[serde(default)]pub artists:Vec<String>,#[serde(default)]pub image:String,#[serde(default)]pub position:f64,#[serde(default)]pub duration:f64,#[serde(default)]pub playing:bool,
  /// The id is a film to watch, not a song. An older guest does not know the word and simply hears it.
- #[serde(default)]pub film:bool}
+ #[serde(default)]pub film:bool,
+ /// How the leader hears the song: the name of a mood such as "slowed", and the speed. An older guest knows neither word.
+ #[serde(default)]pub mood:String,#[serde(default)]pub rate:f64}
 fn checked(mut s:RoomState)->Result<RoomState,String>{
  if (!s.id.is_empty()&&(s.id.len()!=11||!s.id.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'_'||b==b'-')))||!s.position.is_finite()||!s.duration.is_finite(){return Err(FAILURE.into());}
  s.title=s.title.chars().take(240).collect();s.artists=s.artists.into_iter().take(4).map(|a|a.chars().take(80).collect()).collect();
  s.image=if s.image.len()<=256&&url::Url::parse(&s.image).is_ok_and(|u|u.scheme()=="https"&&matches!(u.host_str(),Some("i.ytimg.com"|"lh3.googleusercontent.com"|"yt3.googleusercontent.com"))){s.image}else{String::new()};
- s.position=s.position.clamp(0.,86400.);s.duration=s.duration.clamp(0.,86400.);if s.id.is_empty(){s.playing=false;}Ok(s)
+ s.position=s.position.clamp(0.,86400.);s.duration=s.duration.clamp(0.,86400.);if s.id.is_empty(){s.playing=false;}
+ if s.mood.len()>12||!s.mood.bytes().all(|b|b.is_ascii_lowercase()||b.is_ascii_digit()){s.mood.clear();}if !(0.5..=2.).contains(&s.rate){s.rate=1.;}Ok(s)
 }
-// Each guest app names itself with a random id per run, so the host can count who is listening.
-struct Clock{state:RoomState,updated:Instant,guests:std::collections::HashMap<String,Instant>,waves:Vec<Wave>,waved:u64}
+// Each guest app names itself with a random id per run, so the host can count who is listening. It also says whether it can take over
+// the leader's speed: with one in the room that cannot, everybody stays at the usual speed.
+struct Clock{state:RoomState,updated:Instant,guests:std::collections::HashMap<String,(Instant,bool)>,waves:Vec<Wave>,waved:u64}
 /// A reaction of somebody in the room: only the number of a sign, so nothing but these signs can ever be sent.
 #[derive(Clone,Serialize,Deserialize)]
 pub struct Wave{pub n:u64,pub sign:u8,#[serde(default)]pub who:String}
@@ -46,7 +50,7 @@ pub(crate) fn wave(sign:u8){
  if let Some(host)=slot().lock().unwrap().as_ref(){host.clock.lock().unwrap().wave(sign,"host");return;}
  *WAVING.lock().unwrap()=Some(sign);
 }
-fn listeners(clock:&mut Clock)->usize{clock.guests.retain(|_,at|at.elapsed()<Duration::from_secs(5));clock.guests.len()}
+fn listeners(clock:&mut Clock)->usize{clock.guests.retain(|_,(at,_)|at.elapsed()<Duration::from_secs(5));clock.guests.len()}
 fn guest_id()->&'static str{static ID:OnceLock<String>=OnceLock::new();ID.get_or_init(||{let mut bytes=[0u8;8];rand::rng().fill_bytes(&mut bytes);bytes.iter().map(|b|format!("{b:02x}")).collect()})}
 struct Host{clock:Mutex<Clock>,token:String,stopped:AtomicBool,child:Mutex<Option<Child>>}
 impl Host{fn stop(&self){self.stopped.store(true,Ordering::Relaxed);if let Some(mut child)=self.child.lock().unwrap().take(){let _=child.kill();let _=child.wait();}}}
@@ -73,6 +77,7 @@ fn room_request(url:&str,token:&str,wave:Option<u8>)->Result<reqwest::blocking::
   let mut builder=reqwest::blocking::Client::builder().timeout(Duration::from_secs(8)).redirect(reqwest::redirect::Policy::none());
   if let Some(addresses)=addresses{builder=builder.resolve_to_addrs(hostname,addresses);}
   let mut ask=builder.build()?.get(url).header("X-Room-Token",token).header("X-Room-Guest",guest_id());
+  if cfg!(feature="music-core"){ask=ask.header("X-Room-Sound","1");}
   if let Some(sign)=wave{ask=ask.header("X-Room-Wave",sign.to_string());}
   ask.send()
  };
@@ -129,7 +134,7 @@ fn unpacked(archive:&[u8])->Option<Vec<u8>>{
 #[derive(Serialize,Deserialize)]
 pub struct Packet{pub state:RoomState,pub age_ms:u64,#[serde(default)]pub transport_ms:u64,#[serde(default)]pub waves:Vec<Wave>}
 #[derive(Serialize)]
-pub struct HostStatus{connected:bool,listeners:usize,waves:Vec<Wave>}
+pub struct HostStatus{connected:bool,listeners:usize,/** Those who cannot take over the leader's speed. */plain:usize,waves:Vec<Wave>}
 fn response(stream:&mut TcpStream,code:u16,body:&[u8])->std::io::Result<()>{write!(stream,"HTTP/1.1 {code} Response\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\n\r\n",body.len())?;stream.write_all(body)}
 fn serve(mut stream:TcpStream,host:&Host)->std::io::Result<()>{
  // Windows hands the listener's non-blocking mode down: without this a request still on its way is cut off.
@@ -138,10 +143,10 @@ fn serve(mut stream:TcpStream,host:&Host)->std::io::Result<()>{
  let mut bytes=Vec::new();let mut byte=[0];let started=Instant::now();
  while !bytes.ends_with(b"\r\n\r\n"){if bytes.len()>=8192||started.elapsed()>Duration::from_secs(2){return response(&mut stream,400,b"{}");}stream.read_exact(&mut byte)?;bytes.push(byte[0]);}
  let text=String::from_utf8_lossy(&bytes);let mut lines=text.split("\r\n");if lines.next()!=Some("GET /state HTTP/1.1"){return response(&mut stream,404,b"{}");}
- let mut token=None;let mut guest="anonymous".to_string();let mut sign=None;for line in lines{if let Some((key,value))=line.split_once(':'){if key.eq_ignore_ascii_case("x-room-token"){if token.is_some(){return response(&mut stream,403,b"{}");}token=Some(value.trim());}else if key.eq_ignore_ascii_case("x-room-guest"){let value=value.trim();if !value.is_empty()&&value.len()<=32&&value.bytes().all(|b|b.is_ascii_hexdigit()){guest=value.to_string();}}else if key.eq_ignore_ascii_case("x-room-wave"){sign=value.trim().parse::<u8>().ok();}}}
+ let mut token=None;let mut guest="anonymous".to_string();let mut sign=None;let mut sound=false;for line in lines{if let Some((key,value))=line.split_once(':'){if key.eq_ignore_ascii_case("x-room-token"){if token.is_some(){return response(&mut stream,403,b"{}");}token=Some(value.trim());}else if key.eq_ignore_ascii_case("x-room-guest"){let value=value.trim();if !value.is_empty()&&value.len()<=32&&value.bytes().all(|b|b.is_ascii_hexdigit()){guest=value.to_string();}}else if key.eq_ignore_ascii_case("x-room-wave"){sign=value.trim().parse::<u8>().ok();}else if key.eq_ignore_ascii_case("x-room-sound"){sound=value.trim()=="1";}}}
  if token!=Some(host.token.as_str()){return response(&mut stream,403,b"{}");}
  let mut clock=host.clock.lock().unwrap();if host.stopped.load(Ordering::Relaxed)||clock.updated.elapsed()>Duration::from_secs(30){return response(&mut stream,410,b"{}");}
- listeners(&mut clock);if clock.guests.len()<32||clock.guests.contains_key(&guest){if let Some(sign)=sign{clock.wave(sign,&guest);}clock.guests.insert(guest,Instant::now());}let packet=Packet{state:clock.state.clone(),age_ms:clock.updated.elapsed().as_millis() as u64,transport_ms:0,waves:clock.waves.clone()};
+ listeners(&mut clock);if clock.guests.len()<32||clock.guests.contains_key(&guest){if let Some(sign)=sign{clock.wave(sign,&guest);}clock.guests.insert(guest,(Instant::now(),sound));}let packet=Packet{state:clock.state.clone(),age_ms:clock.updated.elapsed().as_millis() as u64,transport_ms:0,waves:clock.waves.clone()};
  response(&mut stream,200,&serde_json::to_vec(&packet)?)
 }
 fn connection(link:&str)->Result<(String,String),String>{
@@ -205,7 +210,7 @@ pub fn music_room_update(window:tauri::WebviewWindow,state:RoomState)->Result<Ho
  allowed(&window)?;refresh(state)
 }
 pub(crate) fn refresh(state:RoomState)->Result<HostStatus,String>{
- let state=checked(state)?;let stored=slot().lock().unwrap();let host=stored.as_ref().filter(|h|!h.stopped.load(Ordering::Relaxed)).ok_or(FAILURE)?;let mut clock=host.clock.lock().unwrap();clock.state=state;clock.updated=Instant::now();let count=listeners(&mut clock);Ok(HostStatus{connected:count>0,listeners:count,waves:clock.waves.iter().filter(|one|one.who!="host").cloned().collect()})
+ let state=checked(state)?;let stored=slot().lock().unwrap();let host=stored.as_ref().filter(|h|!h.stopped.load(Ordering::Relaxed)).ok_or(FAILURE)?;let mut clock=host.clock.lock().unwrap();clock.state=state;clock.updated=Instant::now();let count=listeners(&mut clock);Ok(HostStatus{connected:count>0,listeners:count,plain:clock.guests.values().filter(|(_,sound)|!sound).count(),waves:clock.waves.iter().filter(|one|one.who!="host").cloned().collect()})
 }
 #[tauri::command]
 pub fn music_room_stop(window:tauri::WebviewWindow)->Result<(),String>{allowed(&window)?;stop();Ok(())}
@@ -272,6 +277,23 @@ pub(crate) fn host(dir:&Path,state:RoomState)->Result<String,String>{start_host(
  }
  #[test]fn an_older_host_without_films_or_reactions_is_still_understood(){
   let packet:Packet=serde_json::from_str(r#"{"state":{"id":"fixture0001","title":"x","position":3.5,"playing":true},"age_ms":10}"#).unwrap();assert!(!packet.state.film);assert!(packet.waves.is_empty());
+ }
+
+ #[test]fn the_sound_of_the_leader_is_one_word_and_a_sane_speed(){
+  let of=|mood:&str,rate:f64|{let s=checked(RoomState{mood:mood.into(),rate,..Default::default()}).unwrap();(s.mood,s.rate)};
+  assert_eq!(of("slowed",1.25),("slowed".into(),1.25));assert_eq!(of("8d",0.5),("8d".into(),0.5));
+  assert_eq!(of("<script>",9.),(String::new(),1.));assert_eq!(of("averyverylongword",f64::NAN),(String::new(),1.));
+  let old:Packet=serde_json::from_str(r#"{"state":{"id":"fixture0001","position":3.5,"playing":true},"age_ms":10}"#).unwrap();let old=checked(old.state).unwrap();assert_eq!((old.mood.as_str(),old.rate),("",1.));
+ }
+ #[test]fn the_host_knows_who_cannot_take_over_the_speed(){
+  let host=Arc::new(Host{clock:Mutex::new(Clock::new(checked(RoomState{id:"fixture0001".into(),mood:"slowed".into(),..Default::default()}).unwrap())),token:"private".into(),stopped:AtomicBool::new(false),child:Mutex::new(None)});
+  let mut last=String::new();
+  for (guest,sound) in [("aa11","X-Room-Sound: 1\r\n"),("bb22","")]{
+   let listener=TcpListener::bind("127.0.0.1:0").unwrap();let mut client=TcpStream::connect(listener.local_addr().unwrap()).unwrap();let h=host.clone();let thread=thread::spawn(move||serve(listener.accept().unwrap().0,&h).unwrap());
+   client.write_all(format!("GET /state HTTP/1.1\r\nX-Room-Token: private\r\nX-Room-Guest: {guest}\r\n{sound}\r\n").as_bytes()).unwrap();last.clear();client.read_to_string(&mut last).unwrap();thread.join().unwrap();
+  }
+  let packet:Packet=serde_json::from_str(last.split("\r\n\r\n").nth(1).unwrap()).unwrap();assert_eq!((packet.state.mood.as_str(),packet.state.rate),("slowed",1.));
+  let mut clock=host.clock.lock().unwrap();assert_eq!(listeners(&mut clock),2);assert_eq!(clock.guests.values().filter(|(_,sound)|!sound).count(),1);
  }
 
  // Opt-in network smoke check: never contacts Cloudflare in the normal suite.

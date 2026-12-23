@@ -71,13 +71,26 @@ Panel {
             TapHandler { acceptedButtons: Qt.RightButton; onTapped: point => Ui.menu(null, { choices: () => [["trash", qsTr("Удалить «") + mine.modelData.name + "»", () => Tone.drop(mine.modelData.name)]] }, mine.mapToItem(null, point.position)) } } }
     }
     Pill { visible: !Tone.flat && !Tone.now; name: "plus"; label: qsTr("Сохранить этот звук"); onClicked: Tone.save() }
+    Panel.Head { text: qsTr("Диджей") }
+    Grid {
+        id: booth
+        columns: 2; spacing: 8; width: parent.width
+        Panel.Tile { width: (booth.width - 8) / 2; name: qsTr("Диджей в эфире"); note: qsTr("Голос между песнями"); on: Dj.on; Accessible.role: Accessible.CheckBox; onClicked: Dj.toggle() }
+        Panel.Tile { width: (booth.width - 8) / 2; name: qsTr("Диджей-микс"); note: qsTr("Песни сходятся в такт"); on: Music.mixing; Accessible.role: Accessible.CheckBox; onClicked: Music.mixing = !Music.mixing }
+    }
+    Panel.Head { visible: Dj.on; text: qsTr("Как часто говорить") }
+    Chips { visible: Dj.on; readonly property var all: ["rare", "sometimes", "often"]; side: 36; labels: [qsTr("Редко"), qsTr("Иногда"), qsTr("Часто")]; at: all.indexOf(Dj.often); onPicked: index => Dj.often = all[index] }
     Panel.Head { text: qsTr("Настроение") }
     Grid {
         id: feels
         columns: 2; spacing: 8; width: parent.width
-        Repeater { model: Tone.moods; Panel.Tile { required property var modelData; width: (feels.width - 8) / 2; name: modelData[1]; note: modelData[2]; on: Tone.mood === modelData[0]; onClicked: Tone.feelAs(modelData[0]) } }
+        Repeater { model: Tone.moods; Panel.Tile { required property var modelData; width: (feels.width - 8) / 2; name: modelData[1]; note: modelData[2]; on: Tone.worn === modelData[0]; onClicked: Tone.feelAs(modelData[0]) } }
     }
+    component Aside: Text { width: parent.width; wrapMode: Text.Wrap; color: Ui.soft; font.pixelSize: 12 }
+    Aside { visible: Tone.visiting; text: qsTr("Настроение и скорость сейчас выбирает хозяин комнаты. Ваши вернутся, когда вы выйдете.") }
+    Aside { visible: Room.mode === "host" && !Tone.steady; text: qsTr("Все в комнате слышат это настроение и эту скорость вместе с вами.") }
+    Aside { visible: Tone.steady; text: qsTr("В комнате есть друг со старой версией Deviload. Пока он не обновится, скорость у всех обычная.") }
     Panel.Head { text: qsTr("Скорость, голос остаётся своим") }
-    Chips { readonly property var all: [0.75, 1, 1.25, 1.5]; side: 36; labels: all.map(one => String(one).replace(".", qsTr(",")) + "×"); at: all.indexOf(Music.rate); onPicked: index => Music.rate = all[index] }
+    Chips { readonly property var all: [0.75, 1, 1.25, 1.5]; side: 36; labels: all.map(one => String(one).replace(".", qsTr(",")) + "×"); at: all.indexOf(Music.speed); onPicked: index => Music.hurry(all[index]) }
     Panel.Turn { name: qsTr("Проматывать тишину"); note: qsTr("Долгие паузы в песне проходят быстро"); on: Tone.quick; onFlipped: Tone.quick = !Tone.quick }
 }

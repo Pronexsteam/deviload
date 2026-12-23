@@ -13,21 +13,27 @@ Item {
     property bool quick: Store.get("quick") === true
     onQuickChanged: Store.set("quick", quick)
     readonly property bool flat: bands.every(one => !one)
-    readonly property var feel: moods.find(one => one[0] === mood) ?? moods[0]
-    // In a room everybody hears the song at one speed; a TV takes the song as it is.
+    // In a friend's room the mood is the leader's; one's own stays kept and comes back afterwards. The bands are always one's own.
+    property var lent: null
+    readonly property bool visiting: lent !== null
+    readonly property string worn: visiting ? lent : mood
+    readonly property var feel: moods.find(one => one[0] === worn) ?? moods[0]
+    // In a room nobody hurries through silence, and with somebody there who cannot take over a speed the song goes at its own.
+    property bool together: false
     property bool steady: false
-    readonly property real shift: steady || bypass || Music.away ? 1 : feel[3]
-    readonly property bool active: !flat || !!mood
+    // A TV takes the song as it is.
+    readonly property real shift: steady || !visiting && (bypass || Music.away) ? 1 : feel[3]
+    readonly property bool active: !flat || !!worn
     readonly property string now: { const same = one => one[2].every((value, n) => value === bands[n]), found = presets.find(same); return found ? found[0] : own.find(one => one.bands.every((value, n) => value === bands[n]))?.name ?? "" }
-    readonly property string name: { const parts = []; if (!flat) parts.push(presets.find(one => one[0] === now)?.[1] ?? (now || qsTr("Свой звук"))); if (mood) parts.push(feel[1]); return parts.join(" + ") || qsTr("Как есть") }
+    readonly property string name: { const parts = []; if (!flat) parts.push(presets.find(one => one[0] === now)?.[1] ?? (now || qsTr("Свой звук"))); if (worn) parts.push(feel[1]); return parts.join(" + ") || qsTr("Как есть") }
     function set_(values) { bands = values; keep.restart(); bypass = false }
     function lift(n, value) { const next = bands.slice(); next[n] = Math.max(-12, Math.min(12, Math.round(value * 2) / 2)); set_(next) }
-    function feelAs(id) { mood = id; bypass = false; Store.set("mood", id) }
+    function feelAs(id) { if (visiting) return Music.lead_(); mood = id; bypass = false; Store.set("mood", id) }
     function save() { if (flat || now) return; let n = 1; while (own.some(one => one.name === "Мой звук " + n)) n++; own = own.concat([{ name: qsTr("Мой звук ") + n, bands: bands.slice() }]).slice(-12); Store.set("sounds", own); Music.said(qsTr("Сохранено: «Мой звук ") + n + "»") }
     function drop(name) { own = own.filter(one => one.name !== name); Store.set("sounds", own) }
     Timer { id: keep; interval: 400; onTriggered: Store.set("bands", root.bands) }
-    readonly property var whole: [bands, bypass, mood]
+    readonly property var whole: [bands, bypass, worn]
     onWholeChanged: tell()
     Component.onCompleted: tell()
-    function tell() { Sound.shape(bypass ? [] : bands, bypass ? 0 : feel[4], bypass ? 0 : feel[5]) }
+    function tell() { const plain = bypass && !visiting; Sound.shape(bypass ? [] : bands, plain ? 0 : feel[4], plain ? 0 : feel[5]) }
 }

@@ -90,7 +90,7 @@ Window {
         if (leaning) sway(h); else if (lean.x !== want.x || lean.y !== want.y) { lean = want; pull = Qt.point(0, 0) }
         if (front.scene.flying) front.scene.step(h, 8)
         // One turn in ten seconds: at a record's true 33 a minute the picture on it only flickers.
-        whirl += ((Music.playing ? 0.63 * Music.rate : 0) - whirl) * Math.min(1, dt * (Music.playing ? 1.6 : 2.6))
+        whirl += ((Music.playing ? 0.63 * Music.pace : 0) - whirl) * Math.min(1, dt * (Music.playing ? 1.6 : 2.6))
         if (whirl < 0.004) whirl = 0
         spin = (spin + dt * whirl) % (2 * Math.PI)
         if (Music.playing) {
@@ -603,7 +603,7 @@ Window {
     FrameAnimation { id: probe; property var times: []; running: false; onTriggered: times.push(frameTime * 1000) }
     component Pick: Shortcut { required property int n; context: Qt.ApplicationShortcut; sequence: String(n + 1); enabled: Ui.view === "game"; onActivated: quiz.item?.answer(n) }
     Pick { n: 0 } Pick { n: 1 } Pick { n: 2 } Pick { n: 3 }
-    function hurry(way) { const all = [0.5, 0.75, 1, 1.25, 1.5, 2], n = all.indexOf(Music.rate); Music.rate = all[Math.max(0, Math.min(all.length - 1, (n < 0 ? 2 : n) + way))]; Music.said(qsTr("Скорость ") + Music.rate + "×") }
+    function hurry(way) { const all = [0.5, 0.75, 1, 1.25, 1.5, 2], n = all.indexOf(Music.rate); if (Music.lentRate) return Music.lead_(); Music.rate = all[Math.max(0, Math.min(all.length - 1, (n < 0 ? 2 : n) + way))]; Music.said(qsTr("Скорость ") + Music.rate + "×") }
     Shortcut { context: Qt.ApplicationShortcut; sequences: ["V", qsTr("М")]; enabled: !home.typing && !home.taken; onActivated: Ui.view = Ui.view === "dive" ? "" : "dive" }
     Shortcut { context: Qt.ApplicationShortcut; sequences: ["F", qsTr("А")]; enabled: home.vast && !home.taken; onActivated: home.fill() }
     Shortcut { context: Qt.ApplicationShortcut; sequences: ["C", qsTr("С")]; enabled: home.clip; onActivated: { overlay.words = !overlay.words; Store.set("clipWords", overlay.words) } }
@@ -698,7 +698,7 @@ Window {
             else if (name === "savesay") console.warn("SAVE", JSON.stringify({ now: Perks.saving.map(one => one.title), part: Perks.part, saved: Perks.saved, folder: System.folder() }))
             else if (name === "leave") Room.leave()
             else if (name === "host") Room.host()
-            else if (name === "roomsay") console.warn("ROOM", JSON.stringify({ mode: Room.mode, link: Room.link, listeners: Room.listeners, note: Room.note, busy: Room.busy, song: Music.song?.title, at: Music.exact(Music.deck), when: Date.now(), bend: Music.deck.bend, playing: Music.playing, led: Room.led, head: Room.head, film: Kino.film?.id, place: Kino.deck?.place, goes: Kino.deck?.playing, wanted: Kino.deck?.wanted, rate: Kino.deck?.rate, trouble: Kino.deck?.trouble }))
+            else if (name === "roomsay") console.warn("ROOM", JSON.stringify({ mode: Room.mode, link: Room.link, listeners: Room.listeners, note: Room.note, busy: Room.busy, song: Music.song?.title, at: Music.exact(Music.deck), when: Date.now(), bend: Music.deck.bend, pace: Music.pace, deckRate: Music.deck.playbackRate, mood: Tone.worn, own: Tone.mood, tone: Tone.name, plain: Room.plain, playing: Music.playing, led: Room.led, head: Room.head, film: Kino.film?.id, place: Kino.deck?.place, goes: Kino.deck?.playing, wanted: Kino.deck?.wanted, rate: Kino.deck?.rate, trouble: Kino.deck?.trouble }))
             else if (name === "phone") value ? Phone.stop() : Phone.start()
             else if (name === "phonesay") console.warn("PHONE", Phone.url, Phone.near, Phone.on, Phone.trouble)
             else if (name === "latin") console.warn("LATIN", JSON.stringify(Verse.extras), JSON.stringify(Verse.lines.slice(0, 3).map(line => (Verse.latin[line.text.trim()] ?? "-").length)))

@@ -96,12 +96,12 @@ Item {
             readonly property var names: ({ 2160: "2160p 4K", 1440: "1440p 2K", 1080: "1080p HD", 720: "720p HD" })
             readonly property var list: root.menu === "main" ? [
                     { icon: "gear", name: qsTr("Качество"), value: (root.film.wanted ? "" : qsTr("Авто · ")) + (root.film.height_ ? root.film.height_ + "p" : "…"), run: () => root.menu = "quality" },
-                    { icon: "speed", name: qsTr("Скорость"), value: Music.rate === 1 ? qsTr("Обычная") : Music.rate + "×", run: () => root.menu = "speed" },
+                    { icon: "speed", name: qsTr("Скорость"), value: Music.speed === 1 ? qsTr("Обычная") : Music.speed + "×", run: () => root.menu = "speed" },
                     { icon: "words", name: qsTr("Субтитры"), value: root.words ? qsTr("Вкл") : qsTr("Выкл"), run: () => { root.words = !root.words; Store.set("clipWords", root.words) } }]
                 : root.menu === "quality" ? [{ icon: "left", name: qsTr("Качество"), value: "", run: () => root.menu = "main" }].concat(root.film.heights.concat([0]).map(one =>
                     ({ icon: one === root.film.wanted ? "check" : "", name: one ? names[one] ?? one + "p" : qsTr("Авто"), value: "", run: () => { root.film.choose(one); root.menu = "" } })))
                 : root.menu === "speed" ? [{ icon: "left", name: qsTr("Скорость"), value: "", run: () => root.menu = "main" }].concat([0.5, 0.75, 1, 1.25, 1.5, 2].map(one =>
-                    ({ icon: one === Music.rate ? "check" : "", name: one === 1 ? qsTr("Обычная") : one + "×", value: "", run: () => { Music.rate = one; root.menu = "" } }))) : []
+                    ({ icon: one === Music.speed ? "check" : "", name: one === 1 ? qsTr("Обычная") : one + "×", value: "", run: () => { Music.hurry(one); root.menu = "" } }))) : []
             MouseArea { anchors.fill: parent; hoverEnabled: true; onPositionChanged: root.stir() }
             Column {
                 id: choices

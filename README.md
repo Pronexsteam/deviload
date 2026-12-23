@@ -57,7 +57,7 @@ Search and play the YouTube Music catalog without an account or a subscription.
 - **Dive into a song:** full screen worlds that move with the sound.
 - **Your music comes along:** playlists from Spotify and YouTube by link, or your likes and playlists after you sign in.
 - **Name that song** from a file, and on Windows also from the microphone or from what the computer is playing.
-- **More places to listen:** a mini player you can resize, a remote on your phone, casting to a TV or a speaker, and a room where friends hear the same second of the same song.
+- **More places to listen:** a mini player you can resize, a remote on your phone, casting to a TV or a speaker, and a room where friends hear the same second of the same song, slowed or sped up together if the host wants it.
 - **Offline songs,** your own music folders, an equalizer, a sleep timer, Last.fm, ListenBrainz and Discord.
 - **13 themes** drawn for this version, from a black hole to a snowy forest, and one more for your own photo or video.
 
@@ -210,7 +210,7 @@ Deviload has no telemetry, no account of its own and no server of its own.
 
 **Signing in** opens the site's own page in a separate window. Deviload keeps only the session of that site on your computer and uses it to read your lists, to download, and to open a video or a song that YouTube does not give to guests. It never sees your password.
 
-**The phone remote, file transfer and iPhone sync** work over your local network and only while they are open. **Listen together** sends the name of the song and the position through a temporary Cloudflare tunnel, not the music.
+**The phone remote, file transfer and iPhone sync** work over your local network and only while they are open. **Listen together** sends the name of the song, the position and the sound mode through a temporary Cloudflare tunnel, not the music.
 
 **A private session** in DevilMusic keeps songs out of the history, the counters and Discord. A proxy (HTTP, HTTPS, SOCKS4 or SOCKS5) can be set in Settings.
 

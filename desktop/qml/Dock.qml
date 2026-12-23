@@ -63,7 +63,7 @@ Item {
             onClicked: Ui.menu(null, { choices: () => Perks.naps() }, moon.mapToItem(null, -120, -310)) }
         Key { visible: root.left_ > 108 || !!Cast.device; id: tv; name: "tv"; tip: Cast.device ? qsTr("Играет на «") + Cast.device.name + "»" : qsTr("На телевизор или колонку"); on: !!Cast.device; onClicked: { Cast.search(); Ui.menu(null, { choices: () => Cast.choices }, tv.mapToItem(null, -120, -200)) } }
         Key { visible: root.left_ > 72; name: "mini"; tip: qsTr("Маленький плеер"); onClicked: Ui.small() }
-        Key { visible: root.left_ > 36; name: "tone"; tip: Tone.active ? qsTr("Звук: ") + Tone.name : qsTr("Эквалайзер и настроения"); on: Ui.side === "sound" || Tone.active && !Tone.bypass; onClicked: Ui.aside("sound") }
+        Key { visible: root.left_ > 36; name: "tone"; tip: Tone.active ? qsTr("Звук: ") + Tone.name : qsTr("Эквалайзер, настроения и диджей"); on: Ui.side === "sound" || Tone.active && !Tone.bypass; onClicked: Ui.aside("sound") }
         Gap {}
         Key { name: "words"; tip: qsTr("Текст песни"); on: Ui.view === "words"; onClicked: Ui.view = Ui.view === "words" ? "" : "words" }
         Key { name: "film"; tip: qsTr("Клип"); on: Ui.view === "clip"; onClicked: Ui.view = Ui.view === "clip" ? "" : "clip" }

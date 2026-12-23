@@ -31,8 +31,11 @@ Item {
     property bool visiting: false  // and nothing of theirs is kept as ours
     function lead_() { said(qsTr("Музыку ведёт хозяин комнаты")) }
     property real rate: 1
-    readonly property real pace: (Tone.steady ? 1 : rate) * Tone.shift
-    readonly property bool hurried: Tone.quick && !Tone.steady && Beat.hush && playing && !fading
+    property real lentRate: 0      // the speed of the room's leader while one is a guest there
+    readonly property real speed: lentRate || rate
+    readonly property real pace: (Tone.steady ? 1 : speed) * Tone.shift
+    function hurry(value) { if (lentRate) return lead_(); rate = value }
+    readonly property bool hurried: Tone.quick && !Tone.together && Beat.hush && playing && !fading
     property var skips: []         // parts of the song that are not music, as shares of its length
     function louder(by) { muted = false; volume = Math.max(0, Math.min(1, volume + by)) }
 

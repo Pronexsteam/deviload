@@ -81,7 +81,7 @@ Item {
     function keep(film, jump) {
         const player = film.player
         if (status !== "ready" || !player.duration) return
-        const gap = Music.deck.position - player.position, rate = Music.rate
+        const gap = Music.deck.position - player.position, rate = Music.pace
         if (Math.abs(gap) > (jump ? 80 : 700)) { player.position = Math.min(Music.deck.position + (jump ? 0 : 120), player.duration - 200); player.playbackRate = rate }
         else player.playbackRate = rate * (Math.abs(gap) < 40 ? 1 : 1 + Math.max(-0.12, Math.min(0.12, gap / 2500)))
         if (Music.playing && player.playbackState !== MediaPlayer.PlayingState) player.play()
