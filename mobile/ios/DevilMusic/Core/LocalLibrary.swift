@@ -146,37 +146,41 @@ struct LocalFilesView: View {
 
     var body: some View {
         List {
-            Section {
-                Button { picking = true } label: { Label("Add Files", systemImage: "plus") }
-                    .foregroundStyle(Color.devil)
-                if local.importing > 0 {
-                    HStack { ProgressView(); Text("Adding files\u{2026}").foregroundStyle(.secondary) }
-                }
-            } footer: {
-                Text("FLAC, ALAC, WAV, AIFF, MP3 and M4A from the Files app. They are copied into Devil Music, play without loss and never leave this iPhone.")
-            }
-            if !local.songs.isEmpty {
+            // The rows of a grouped list are our plates, not the system's grey.
+            Group {
                 Section {
-                    ForEach(local.songs) { song in
-                        Button { player.play(local.songs.map(\.item), startAt: song.item) } label: {
-                            HStack(spacing: 12) {
-                                LocalCover(id: song.id, size: 48)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(verbatim: song.title).lineLimit(1)
-                                    Text(verbatim: [song.artists.joined(separator: ", "), song.album ?? ""].filter { !$0.isEmpty }.joined(separator: " \u{00B7} "))
-                                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                                }
-                                Spacer()
-                                Text(verbatim: (song.file as NSString).pathExtension.uppercased())
-                                    .font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
-                            }
-                        }
-                        .foregroundStyle(.primary)
-                        .contextMenu { SongMenu(item: song.item) }
+                    Button { picking = true } label: { Label("Add Files", systemImage: "plus") }
+                        .foregroundStyle(Color.devil)
+                    if local.importing > 0 {
+                        HStack { ProgressView(); Text("Adding files\u{2026}").foregroundStyle(.secondary) }
                     }
-                    .onDelete { offsets in offsets.map { local.songs[$0].id }.forEach { local.delete($0) } }
+                } footer: {
+                    Text("FLAC, ALAC, WAV, AIFF, MP3 and M4A from the Files app. They are copied into Devil Music, play without loss and never leave this iPhone.")
+                }
+                if !local.songs.isEmpty {
+                    Section {
+                        ForEach(local.songs) { song in
+                            Button { player.play(local.songs.map(\.item), startAt: song.item) } label: {
+                                HStack(spacing: 12) {
+                                    LocalCover(id: song.id, size: 48)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(verbatim: song.title).lineLimit(1)
+                                        Text(verbatim: [song.artists.joined(separator: ", "), song.album ?? ""].filter { !$0.isEmpty }.joined(separator: " \u{00B7} "))
+                                            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                    }
+                                    Spacer()
+                                    Text(verbatim: (song.file as NSString).pathExtension.uppercased())
+                                        .font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                                }
+                            }
+                            .foregroundStyle(.primary)
+                            .contextMenu { SongMenu(item: song.item) }
+                        }
+                        .onDelete { offsets in offsets.map { local.songs[$0].id }.forEach { local.delete($0) } }
+                    }
                 }
             }
+            .listRowBackground(Color.plate)
         }
         .listStyle(.insetGrouped)
         .miniPlayerInset()

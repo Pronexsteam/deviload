@@ -14,112 +14,116 @@ struct LinkDownloadsView: View {
     var body: some View {
         NavigationStack {
             List {
-                // An empty page says first what this is, and the field under it is the one thing to do.
-                if store.jobs.isEmpty && store.preview == nil {
-                    Section {
-                        VStack(spacing: 10) {
-                            SignPlate(symbol: "link", side: 64)
-                            Text("Your downloads appear here").font(.title3.weight(.semibold)).multilineTextAlignment(.center)
-                            Text("They are saved in the Files app, On My iPhone, Devil Music, Deviload.")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                                .multilineTextAlignment(.center)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 28)
-                        .padding(.bottom, 4)
-                        .listRowBackground(Color.clear)
-                        .listRowSeparator(.hidden)
-                    }
-                }
-                Section {
-                    linkField
-                        .padding(.vertical, 4)
-                    if store.probing {
-                        HStack(spacing: 10) {
-                            ProgressView()
-                            Text("Reading the link\u{2026}").foregroundStyle(.secondary)
-                        }
-                    }
-                    if let problem = store.probeError {
-                        Label(problem, systemImage: "exclamationmark.triangle.fill")
-                            .font(.subheadline)
-                            .foregroundStyle(.orange)
-                    }
-                } footer: {
-                    if store.preview == nil && !store.probing {
-                        Text("TikTok, Instagram, YouTube, VK, X, SoundCloud and many more. In another app you can also tap Share and choose Deviload.")
-                    }
-                }
-
-                if let preview = store.preview {
-                    Section {
-                        LinkPreviewCard(preview: preview)
-                            .listRowInsets(EdgeInsets(top: 12, leading: 12, bottom: 12, trailing: 12))
-                        if preview.hasVideo {
-                            Picker(selection: $store.quality) {
-                                ForEach(LinkQuality.allCases) { quality in
-                                    Text(verbatim: quality.label).tag(quality)
-                                }
-                            } label: {
-                                Text("Quality")
-                            }
-                            .pickerStyle(.segmented)
-                        }
-                        HStack(spacing: 12) {
-                            Button { store.download(.video) } label: {
-                                Label("Video file", systemImage: "film").frame(maxWidth: .infinity)
-                            }
-                            .buttonStyle(DevilKey(main: true))
-                            .disabled(!preview.hasVideo)
-                            Button { store.download(.audio) } label: {
-                                Label("Audio", systemImage: "music.note").frame(maxWidth: .infinity)
-                            }
-                            .buttonStyle(DevilKey())
-                        }
-                        .listRowSeparator(.hidden)
-                    } footer: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            if preview.hasVideo && !preview.videoCompatible {
-                                Text("This site only offers video formats an iPhone can't play or join; the file is saved as it is.")
-                            }
-                            if !preview.audioCompatible {
-                                Text("The sound is saved in the site's own format, which an iPhone may not play.")
-                            }
-                            if preview.count > 1 {
-                                Text("This post has \(preview.count) videos; the first one is downloaded.")
-                            }
-                        }
-                    }
-                }
-
-                if !store.jobs.isEmpty {
-                    Section {
-                        ForEach(store.jobs) { job in
-                            LinkJobRow(job: job, play: { playing = $0 })
-                                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                                    Button(role: .destructive) { store.delete(job.id) } label: {
-                                        Label("Delete", systemImage: "trash")
-                                    }
-                                }
-                        }
-                    } header: {
-                        HStack {
-                            Text("Downloads")
-                            Spacer()
-                            if store.jobs.contains(where: { !$0.isActive }) {
-                                Button("Clear") { store.clearFinished() }
+                // The rows of a grouped list are our plates, not the system's grey.
+                Group {
+                    // An empty page says first what this is, and the field under it is the one thing to do.
+                    if store.jobs.isEmpty && store.preview == nil {
+                        Section {
+                            VStack(spacing: 10) {
+                                SignPlate(symbol: "link", side: 64)
+                                Text("Your downloads appear here").font(.title3.weight(.semibold)).multilineTextAlignment(.center)
+                                Text("They are saved in the Files app, On My iPhone, Devil Music, Deviload.")
                                     .font(.subheadline)
-                                    .textCase(nil)
+                                    .foregroundStyle(.secondary)
+                                    .multilineTextAlignment(.center)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, 28)
+                            .padding(.bottom, 4)
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
+                        }
+                    }
+                    Section {
+                        linkField
+                            .padding(.vertical, 4)
+                        if store.probing {
+                            HStack(spacing: 10) {
+                                ProgressView()
+                                Text("Reading the link\u{2026}").foregroundStyle(.secondary)
                             }
                         }
+                        if let problem = store.probeError {
+                            Label(problem, systemImage: "exclamationmark.triangle.fill")
+                                .font(.subheadline)
+                                .foregroundStyle(.orange)
+                        }
                     } footer: {
-                        // Which yt-dlp does the work, once the app's Python has answered.
-                        if let versions = store.versions {
-                            Text(verbatim: "yt-dlp \(versions.version) \u{00B7} Python \(versions.python)")
+                        if store.preview == nil && !store.probing {
+                            Text("TikTok, Instagram, YouTube, VK, X, SoundCloud and many more. In another app you can also tap Share and choose Deviload.")
+                        }
+                    }
+
+                    if let preview = store.preview {
+                        Section {
+                            LinkPreviewCard(preview: preview)
+                                .listRowInsets(EdgeInsets(top: 12, leading: 12, bottom: 12, trailing: 12))
+                            if preview.hasVideo {
+                                Picker(selection: $store.quality) {
+                                    ForEach(LinkQuality.allCases) { quality in
+                                        Text(verbatim: quality.label).tag(quality)
+                                    }
+                                } label: {
+                                    Text("Quality")
+                                }
+                                .pickerStyle(.segmented)
+                            }
+                            HStack(spacing: 12) {
+                                Button { store.download(.video) } label: {
+                                    Label("Video file", systemImage: "film").frame(maxWidth: .infinity)
+                                }
+                                .buttonStyle(DevilKey(main: true))
+                                .disabled(!preview.hasVideo)
+                                Button { store.download(.audio) } label: {
+                                    Label("Audio", systemImage: "music.note").frame(maxWidth: .infinity)
+                                }
+                                .buttonStyle(DevilKey())
+                            }
+                            .listRowSeparator(.hidden)
+                        } footer: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                if preview.hasVideo && !preview.videoCompatible {
+                                    Text("This site only offers video formats an iPhone can't play or join; the file is saved as it is.")
+                                }
+                                if !preview.audioCompatible {
+                                    Text("The sound is saved in the site's own format, which an iPhone may not play.")
+                                }
+                                if preview.count > 1 {
+                                    Text("This post has \(preview.count) videos; the first one is downloaded.")
+                                }
+                            }
+                        }
+                    }
+
+                    if !store.jobs.isEmpty {
+                        Section {
+                            ForEach(store.jobs) { job in
+                                LinkJobRow(job: job, play: { playing = $0 })
+                                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                                        Button(role: .destructive) { store.delete(job.id) } label: {
+                                            Label("Delete", systemImage: "trash")
+                                        }
+                                    }
+                            }
+                        } header: {
+                            HStack {
+                                Text("Downloads")
+                                Spacer()
+                                if store.jobs.contains(where: { !$0.isActive }) {
+                                    Button("Clear") { store.clearFinished() }
+                                        .font(.subheadline)
+                                        .textCase(nil)
+                                }
+                            }
+                        } footer: {
+                            // Which yt-dlp does the work, once the app's Python has answered.
+                            if let versions = store.versions {
+                                Text(verbatim: "yt-dlp \(versions.version) \u{00B7} Python \(versions.python)")
+                            }
                         }
                     }
                 }
+                .listRowBackground(Color.plate)
             }
             .listStyle(.insetGrouped)
             .scrollDismissesKeyboard(.immediately)

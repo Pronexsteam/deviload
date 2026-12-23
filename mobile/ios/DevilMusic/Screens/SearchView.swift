@@ -5,6 +5,7 @@ import SwiftUI
 struct SearchView: View {
     @EnvironmentObject private var router: Router
     @EnvironmentObject private var player: PlayerModel
+    @EnvironmentObject private var library: LibraryStore
     @State private var filter: SearchFilter = .all
     @State private var ideas: [String] = []
     @State private var page: CatalogPage?
@@ -94,7 +95,7 @@ struct SearchView: View {
     @ViewBuilder
     private func row(_ item: MediaItem, in shelf: Shelf) -> some View {
         if item.isPlayable {
-            Button { player.play(shelf.items, startAt: item) } label: { SongRow(item: item, artworkSize: 48) }
+            Button { player.play(shelf.items, startAt: item) } label: { SongRow(item: item, artworkSize: 48, liked: library.isLiked(item)) }
                 .buttonStyle(.plain)
                 .itemMenu(item)
         } else {

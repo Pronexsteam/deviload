@@ -221,71 +221,75 @@ struct LooksSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            ForEach(PlayerLook.presets + store.saved) { look in
-                                Button { store.current = look } label: {
-                                    // Preset names are translated; saved looks keep the name they were given.
-                                    Text(LocalizedStringKey(look.name))
-                                        .font(.subheadline.weight(.semibold))
-                                        .padding(.horizontal, 14)
-                                        .padding(.vertical, 8)
-                                        .background(store.current == look ? Color.ink : Color.plate, in: Capsule())
-                                        .foregroundStyle(store.current == look ? Color.page : Color.primary)
-                                }
-                                .buttonStyle(.plain)
-                                .contextMenu {
-                                    if store.saved.contains(look) {
-                                        Button(role: .destructive) { store.remove(look) } label: { Label("Delete", systemImage: "trash") }
+                // The rows of a grouped list are our plates, not the system's grey.
+                Group {
+                    Section {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                ForEach(PlayerLook.presets + store.saved) { look in
+                                    Button { store.current = look } label: {
+                                        // Preset names are translated; saved looks keep the name they were given.
+                                        Text(LocalizedStringKey(look.name))
+                                            .font(.subheadline.weight(.semibold))
+                                            .padding(.horizontal, 14)
+                                            .padding(.vertical, 8)
+                                            .background(store.current == look ? Color.ink : Color.plate, in: Capsule())
+                                            .foregroundStyle(store.current == look ? Color.page : Color.primary)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .contextMenu {
+                                        if store.saved.contains(look) {
+                                            Button(role: .destructive) { store.remove(look) } label: { Label("Delete", systemImage: "trash") }
+                                        }
                                     }
                                 }
                             }
                         }
+                    } header: {
+                        Text("Looks")
                     }
-                } header: {
-                    Text("Looks")
+                    Section {
+                        Picker("Font", selection: $store.current.font) {
+                            Text("Standard").tag(PlayerLook.FontChoice.standard)
+                            Text("Rounded").tag(PlayerLook.FontChoice.rounded)
+                            Text("Serif").tag(PlayerLook.FontChoice.serif)
+                            Text("Monospaced").tag(PlayerLook.FontChoice.mono)
+                        }
+                        Picker("Background", selection: $store.current.background) {
+                            Text("Cover Colours").tag(PlayerLook.Background.ambient)
+                            Text("Blurred Cover").tag(PlayerLook.Background.blurredCover)
+                            Text("Solid").tag(PlayerLook.Background.solid)
+                            Text("Canvas").tag(PlayerLook.Background.canvas)
+                        }
+                        Picker("Layout", selection: $store.current.layout) {
+                            Text("Large Cover").tag(PlayerLook.Layout.large)
+                            Text("Compact with Lyrics").tag(PlayerLook.Layout.compact)
+                        }
+                    } footer: {
+                        Text("Canvas shows a short looping video for songs that have one, from the community Canvas collection.")
+                    }
+                    Section {
+                        VStack(alignment: .leading) {
+                            Text("Lyrics Size")
+                            Slider(value: $store.current.lyricScale, in: 0.8...1.4, step: 0.05)
+                        }
+                        Picker("Lyrics Alignment", selection: $store.current.lyricAlignment) {
+                            Text("Left").tag(PlayerLook.Alignment.leading)
+                            Text("Centre").tag(PlayerLook.Alignment.center)
+                        }
+                        .pickerStyle(.segmented)
+                    } header: {
+                        Text("Lyrics")
+                    }
+                    Section {
+                        Button { name = store.current.name; naming = true } label: { Label("Save Look", systemImage: "square.and.arrow.down") }
+                        ShareLink(item: store.current.exported(), preview: SharePreview(Text(verbatim: store.current.name))) {
+                            Label("Share Look", systemImage: "square.and.arrow.up")
+                        }
+                        Button { importing = true } label: { Label("Import Look", systemImage: "doc.badge.plus") }
+                    }
                 }
-                Section {
-                    Picker("Font", selection: $store.current.font) {
-                        Text("Standard").tag(PlayerLook.FontChoice.standard)
-                        Text("Rounded").tag(PlayerLook.FontChoice.rounded)
-                        Text("Serif").tag(PlayerLook.FontChoice.serif)
-                        Text("Monospaced").tag(PlayerLook.FontChoice.mono)
-                    }
-                    Picker("Background", selection: $store.current.background) {
-                        Text("Cover Colours").tag(PlayerLook.Background.ambient)
-                        Text("Blurred Cover").tag(PlayerLook.Background.blurredCover)
-                        Text("Solid").tag(PlayerLook.Background.solid)
-                        Text("Canvas").tag(PlayerLook.Background.canvas)
-                    }
-                    Picker("Layout", selection: $store.current.layout) {
-                        Text("Large Cover").tag(PlayerLook.Layout.large)
-                        Text("Compact with Lyrics").tag(PlayerLook.Layout.compact)
-                    }
-                } footer: {
-                    Text("Canvas shows a short looping video for songs that have one, from the community Canvas collection.")
-                }
-                Section {
-                    VStack(alignment: .leading) {
-                        Text("Lyrics Size")
-                        Slider(value: $store.current.lyricScale, in: 0.8...1.4, step: 0.05)
-                    }
-                    Picker("Lyrics Alignment", selection: $store.current.lyricAlignment) {
-                        Text("Left").tag(PlayerLook.Alignment.leading)
-                        Text("Centre").tag(PlayerLook.Alignment.center)
-                    }
-                    .pickerStyle(.segmented)
-                } header: {
-                    Text("Lyrics")
-                }
-                Section {
-                    Button { name = store.current.name; naming = true } label: { Label("Save Look", systemImage: "square.and.arrow.down") }
-                    ShareLink(item: store.current.exported(), preview: SharePreview(Text(verbatim: store.current.name))) {
-                        Label("Share Look", systemImage: "square.and.arrow.up")
-                    }
-                    Button { importing = true } label: { Label("Import Look", systemImage: "doc.badge.plus") }
-                }
+                .listRowBackground(Color.plate)
             }
             .devilPage()
             .navigationTitle(Text("Looks"))

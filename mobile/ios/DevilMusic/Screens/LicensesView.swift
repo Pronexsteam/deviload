@@ -23,16 +23,20 @@ struct LicensesView: View {
 
     var body: some View {
         List {
-            ForEach(entries) { entry in
-                NavigationLink {
-                    LicenseTextView(title: entry.name, file: entry.file)
-                } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(verbatim: entry.name)
-                        Text(verbatim: entry.license).font(.caption).foregroundStyle(.secondary)
+            // The rows of a grouped list are our plates, not the system's grey.
+            Group {
+                ForEach(entries) { entry in
+                    NavigationLink {
+                        LicenseTextView(title: entry.name, file: entry.file)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(verbatim: entry.name)
+                            Text(verbatim: entry.license).font(.caption).foregroundStyle(.secondary)
+                        }
                     }
                 }
             }
+            .listRowBackground(Color.plate)
         }
         .devilPage()
         .navigationTitle(Text("Licenses"))

@@ -19,69 +19,73 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    account(.youTube, signedIn: library.accounts.youtube)
-                    account(.spotify, signedIn: library.accounts.spotify)
-                } header: {
-                    Text("Accounts")
-                } footer: {
-                    Text("Sign in to see your own YouTube Music home and to bring your liked songs and playlists into the library. The sign-in stays on this iPhone.")
-                }
-
-                Section {
-                    Button { syncing = true } label: { Label("Sync with Computer", systemImage: "qrcode.viewfinder") }
-                    Button { importing = true } label: { Label("Import Desktop Library", systemImage: "square.and.arrow.down") }
-                    Button {
-                        if let text = library.exportProfile() {
-                            exportDocument = ProfileDocument(text: text)
-                            exporting = true
-                        }
-                    } label: { Label("Export Library", systemImage: "square.and.arrow.up") }
-                } header: {
-                    Text("Library")
-                } footer: {
-                    Text("Moves liked songs, playlists and saved albums to and from Devil Music on the computer (Settings, Music profile).")
-                }
-
-                Section {
-                    HStack {
-                        Text("Downloaded songs")
-                        Spacer()
-                        Text(verbatim: "\(downloads.saved.count) \u{00B7} \(byteCount(downloads.totalBytes))").foregroundStyle(.secondary)
+                // The rows of a grouped list are our plates, not the system's grey.
+                Group {
+                    Section {
+                        account(.youTube, signedIn: library.accounts.youtube)
+                        account(.spotify, signedIn: library.accounts.spotify)
+                    } header: {
+                        Text("Accounts")
+                    } footer: {
+                        Text("Sign in to see your own YouTube Music home and to bring your liked songs and playlists into the library. The sign-in stays on this iPhone.")
                     }
-                    Button {
-                        Task {
-                            await clearAudioCache()
-                            URLCache.shared.removeAllCachedResponses()
-                            cacheCleared = true
-                        }
-                    } label: {
+
+                    Section {
+                        Button { syncing = true } label: { Label("Sync with Computer", systemImage: "qrcode.viewfinder") }
+                        Button { importing = true } label: { Label("Import Desktop Library", systemImage: "square.and.arrow.down") }
+                        Button {
+                            if let text = library.exportProfile() {
+                                exportDocument = ProfileDocument(text: text)
+                                exporting = true
+                            }
+                        } label: { Label("Export Library", systemImage: "square.and.arrow.up") }
+                    } header: {
+                        Text("Library")
+                    } footer: {
+                        Text("Moves liked songs, playlists and saved albums to and from Devil Music on the computer (Settings, Music profile).")
+                    }
+
+                    Section {
                         HStack {
-                            Text("Clear Playback Cache")
+                            Text("Downloaded songs")
                             Spacer()
-                            if cacheCleared { Image(systemName: "checkmark").foregroundStyle(.secondary) }
+                            Text(verbatim: "\(downloads.saved.count) \u{00B7} \(byteCount(downloads.totalBytes))").foregroundStyle(.secondary)
                         }
+                        Button {
+                            Task {
+                                await clearAudioCache()
+                                URLCache.shared.removeAllCachedResponses()
+                                cacheCleared = true
+                            }
+                        } label: {
+                            HStack {
+                                Text("Clear Playback Cache")
+                                Spacer()
+                                if cacheCleared { Image(systemName: "checkmark").foregroundStyle(.secondary) }
+                            }
+                        }
+                        Button(role: .destructive) { library.clearRecent() } label: { Text("Clear Recently Played") }
+                        Button(role: .destructive) { try? clearListeningStats() } label: { Text("Clear Listening Stats") }
+                    } header: {
+                        Text("Playback")
                     }
-                    Button(role: .destructive) { library.clearRecent() } label: { Text("Clear Recently Played") }
-                    Button(role: .destructive) { try? clearListeningStats() } label: { Text("Clear Listening Stats") }
-                } header: {
-                    Text("Playback")
-                }
 
-                DownloaderSettingsSection()
+                    DownloaderSettingsSection()
 
-                Section {
-                    HStack { Text("Version"); Spacer(); Text(verbatim: appVersion).foregroundStyle(.secondary) }
-                    HStack { Text("Music core"); Spacer(); Text(verbatim: coreVersion()).foregroundStyle(.secondary) }
-                    Link(destination: URL(string: "https://github.com/Pronexsteam/deviload")!) {
-                        Label("Deviload on GitHub", systemImage: "link")
+                    Section {
+                        HStack { Text("Version"); Spacer(); Text(verbatim: appVersion).foregroundStyle(.secondary) }
+                        HStack { Text("Music core"); Spacer(); Text(verbatim: coreVersion()).foregroundStyle(.secondary) }
+                        Link(destination: URL(string: "https://github.com/Pronexsteam/deviload")!) {
+                            Label("Deviload on GitHub", systemImage: "link")
+                        }
+                        NavigationLink { LicensesView() } label: { Label("Licenses", systemImage: "doc.text") }
+                    } header: {
+                        Text("About")
+                    } footer: {
+                        Text("Devil Music plays YouTube Music. When YouTube asks to slow down, the app waits instead of trying again.")
                     }
-                    NavigationLink { LicensesView() } label: { Label("Licenses", systemImage: "doc.text") }
-                } header: {
-                    Text("About")
-                } footer: {
-                    Text("Devil Music plays YouTube Music. When YouTube asks to slow down, the app waits instead of trying again.")
                 }
+                .listRowBackground(Color.plate)
             }
             .devilPage()
             .navigationTitle("Settings")

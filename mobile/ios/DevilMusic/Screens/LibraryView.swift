@@ -12,24 +12,28 @@ struct LibraryView: View {
     var body: some View {
         NavigationStack(path: $router.libraryPath) {
             List {
-                Section {
-                    row(.liked, "Liked Songs", "heart.fill", snapshot.liked.count)
-                    row(.playlists, "Playlists", "music.note.list", snapshot.playlists.count + snapshot.synced.count)
-                    row(.collections(.album), "Albums", "square.stack.fill", snapshot.collections.filter { $0.kind == .album }.count)
-                    row(.collections(.artist), "Artists", "music.mic", snapshot.collections.filter { $0.kind == .artist }.count)
-                    row(.downloads, "Downloaded", "arrow.down.circle.fill", downloads.saved.count, active: !downloads.active.isEmpty)
-                    row(.recent, "Recently Played", "clock.fill", snapshot.recent.count)
-                    row(.local, "On This iPhone", "internaldrive.fill", LocalLibrary.shared.songs.count)
-                    row(.stats, "Your Stats", "chart.bar.fill", 0)
-                }
-                if !snapshot.recent.isEmpty {
+                // The rows of a grouped list are our plates, not the system's grey.
+                Group {
                     Section {
-                        CardRow(items: Array(snapshot.recent.prefix(20)))
-                            .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
-                    } header: {
-                        Text("Recently Played")
+                        row(.liked, "Liked Songs", "heart.fill", snapshot.liked.count)
+                        row(.playlists, "Playlists", "music.note.list", snapshot.playlists.count + snapshot.synced.count)
+                        row(.collections(.album), "Albums", "square.stack.fill", snapshot.collections.filter { $0.kind == .album }.count)
+                        row(.collections(.artist), "Artists", "music.mic", snapshot.collections.filter { $0.kind == .artist }.count)
+                        row(.downloads, "Downloaded", "arrow.down.circle.fill", downloads.saved.count, active: !downloads.active.isEmpty)
+                        row(.recent, "Recently Played", "clock.fill", snapshot.recent.count)
+                        row(.local, "On This iPhone", "internaldrive.fill", LocalLibrary.shared.songs.count)
+                        row(.stats, "Your Stats", "chart.bar.fill", 0)
+                    }
+                    if !snapshot.recent.isEmpty {
+                        Section {
+                            CardRow(items: Array(snapshot.recent.prefix(20)))
+                                .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
+                        } header: {
+                            Text("Recently Played")
+                        }
                     }
                 }
+                .listRowBackground(Color.plate)
             }
             .listStyle(.insetGrouped)
             .miniPlayerInset()
@@ -222,7 +226,7 @@ struct SongListPage: View {
                     .listRowSeparator(.hidden)
             }
             ForEach(Array(songs.enumerated()), id: \.offset) { _, song in
-                Button { player.play(songs, startAt: song) } label: { SongRow(item: song) }
+                Button { player.play(songs, startAt: song) } label: { SongRow(item: song, liked: library.isLiked(song)) }
                     .buttonStyle(.plain)
                     .itemMenu(song)
                     .swipeActions(edge: .leading) {
@@ -277,7 +281,7 @@ struct PlaylistView: View {
                         .listRowSeparator(.hidden)
                 }
                 ForEach(list.items, id: \.id) { song in
-                    Button { player.play(list.items, startAt: song) } label: { SongRow(item: song) }
+                    Button { player.play(list.items, startAt: song) } label: { SongRow(item: song, liked: library.isLiked(song)) }
                         .buttonStyle(.plain)
                         .itemMenu(song, playlistID: id)
                 }
@@ -336,46 +340,50 @@ struct PlaylistsView: View {
     var body: some View {
         let groups = library.playlistGroups
         List {
-            Button { name = ""; creating = true } label: {
-                Label("New Playlist", systemImage: "plus").foregroundStyle(Color.ink)
-            }
-            pinnedTiles
-            Section {
-                ForEach(groups.loose, id: \.id) { list in playlistLink(list) }
-                    .onMove { move(in: groups.loose, from: $0, to: $1, groups: groups) }
-                    .onDelete { offsets in offsets.map { groups.loose[$0].id }.forEach { library.deleteList($0) } }
-            }
-            ForEach(groups.folders) { folder in
-                Section {
-                    if !collapsed.contains(folder.name.lowercased()) {
-                        ForEach(folder.lists, id: \.id) { list in playlistLink(list) }
-                            .onMove { move(in: folder.lists, from: $0, to: $1, groups: groups) }
-                            .onDelete { offsets in offsets.map { folder.lists[$0].id }.forEach { library.deleteList($0) } }
-                    }
-                } header: {
-                    HStack {
-                        Button {
-                            let key = folder.name.lowercased()
-                            withAnimation { if collapsed.contains(key) { collapsed.remove(key) } else { collapsed.insert(key) } }
-                        } label: {
-                            Label {
-                                Text(verbatim: folder.name)
-                            } icon: {
-                                Image(systemName: collapsed.contains(folder.name.lowercased()) ? "folder" : "folder.fill")
-                            }
-                        }
-                        Spacer()
-                        Menu {
-                            Button { folderText = folder.name; renamingFolder = folder.name } label: { Label("Rename Folder", systemImage: "pencil") }
-                            Button(role: .destructive) { library.renameFolder(folder.name, to: "") } label: { Label("Remove Folder", systemImage: "folder.badge.minus") }
-                        } label: { Image(systemName: "ellipsis.circle") }
-                        .accessibilityLabel(Text("More"))
-                    }
-                    .textCase(nil)
+            // The rows of a grouped list are our plates, not the system's grey.
+            Group {
+                Button { name = ""; creating = true } label: {
+                    Label("New Playlist", systemImage: "plus").foregroundStyle(Color.ink)
                 }
+                pinnedTiles
+                Section {
+                    ForEach(groups.loose, id: \.id) { list in playlistLink(list) }
+                        .onMove { move(in: groups.loose, from: $0, to: $1, groups: groups) }
+                        .onDelete { offsets in offsets.map { groups.loose[$0].id }.forEach { library.deleteList($0) } }
+                }
+                ForEach(groups.folders) { folder in
+                    Section {
+                        if !collapsed.contains(folder.name.lowercased()) {
+                            ForEach(folder.lists, id: \.id) { list in playlistLink(list) }
+                                .onMove { move(in: folder.lists, from: $0, to: $1, groups: groups) }
+                                .onDelete { offsets in offsets.map { folder.lists[$0].id }.forEach { library.deleteList($0) } }
+                        }
+                    } header: {
+                        HStack {
+                            Button {
+                                let key = folder.name.lowercased()
+                                withAnimation { if collapsed.contains(key) { collapsed.remove(key) } else { collapsed.insert(key) } }
+                            } label: {
+                                Label {
+                                    Text(verbatim: folder.name)
+                                } icon: {
+                                    Image(systemName: collapsed.contains(folder.name.lowercased()) ? "folder" : "folder.fill")
+                                }
+                            }
+                            Spacer()
+                            Menu {
+                                Button { folderText = folder.name; renamingFolder = folder.name } label: { Label("Rename Folder", systemImage: "pencil") }
+                                Button(role: .destructive) { library.renameFolder(folder.name, to: "") } label: { Label("Remove Folder", systemImage: "folder.badge.minus") }
+                            } label: { Image(systemName: "ellipsis.circle") }
+                            .accessibilityLabel(Text("More"))
+                        }
+                        .textCase(nil)
+                    }
+                }
+                synced("youtube", title: "From YouTube Music")
+                synced("spotify", title: "From Spotify")
             }
-            synced("youtube", title: "From YouTube Music")
-            synced("spotify", title: "From Spotify")
+            .listRowBackground(Color.plate)
         }
         .listStyle(.insetGrouped)
         .miniPlayerInset()
@@ -549,32 +557,36 @@ struct DownloadsView: View {
 
     var body: some View {
         List {
-            if !running.isEmpty {
+            // The rows of a grouped list are our plates, not the system's grey.
+            Group {
+                if !running.isEmpty {
+                    Section {
+                        ForEach(running) { entry in
+                            ActiveDownloadRow(id: entry.id, progress: entry.progress)
+                        }
+                    } header: {
+                        Text("Downloading")
+                    }
+                }
                 Section {
-                    ForEach(running) { entry in
-                        ActiveDownloadRow(id: entry.id, progress: entry.progress)
+                    if songs.isEmpty && running.isEmpty {
+                        Text("Download songs to listen without the internet: tap the arrow on a page or in the player, or long-press a song.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    ForEach(songs, id: \.id) { song in
+                        Button { player.play(songs, startAt: song) } label: { SongRow(item: song) }
+                            .buttonStyle(.plain)
+                            .itemMenu(song)
+                            .swipeActions(edge: .trailing) {
+                                Button(role: .destructive) { downloads.delete(song.id) } label: { Label("Delete", systemImage: "trash") }
+                            }
                     }
                 } header: {
-                    Text("Downloading")
+                    if !songs.isEmpty { Text("Saved: \(songs.count) · \(byteCount(downloads.totalBytes))") }
                 }
             }
-            Section {
-                if songs.isEmpty && running.isEmpty {
-                    Text("Download songs to listen without the internet: tap the arrow on a page or in the player, or long-press a song.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-                ForEach(songs, id: \.id) { song in
-                    Button { player.play(songs, startAt: song) } label: { SongRow(item: song) }
-                        .buttonStyle(.plain)
-                        .itemMenu(song)
-                        .swipeActions(edge: .trailing) {
-                            Button(role: .destructive) { downloads.delete(song.id) } label: { Label("Delete", systemImage: "trash") }
-                        }
-                }
-            } header: {
-                if !songs.isEmpty { Text("Saved: \(songs.count) · \(byteCount(downloads.totalBytes))") }
-            }
+            .listRowBackground(Color.plate)
         }
         .listStyle(.insetGrouped)
         .miniPlayerInset()
@@ -697,23 +709,27 @@ struct AddToPlaylistSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                Button { name = ""; creating = true } label: {
-                    Label("New Playlist", systemImage: "plus").foregroundStyle(Color.ink)
-                }
-                ForEach(library.snapshot.playlists, id: \.id) { list in
-                    Button {
-                        library.add(items, toList: list.id)
-                        dismiss()
-                    } label: {
-                        HStack(spacing: 12) {
-                            PlaylistArtwork(items: list.items, name: list.name, size: 44, cornerRadius: 6)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(list.name).foregroundStyle(.primary).lineLimit(1)
-                                Text("Songs: \(list.items.count)").font(.caption).foregroundStyle(.secondary)
+                // The rows of a grouped list are our plates, not the system's grey.
+                Group {
+                    Button { name = ""; creating = true } label: {
+                        Label("New Playlist", systemImage: "plus").foregroundStyle(Color.ink)
+                    }
+                    ForEach(library.snapshot.playlists, id: \.id) { list in
+                        Button {
+                            library.add(items, toList: list.id)
+                            dismiss()
+                        } label: {
+                            HStack(spacing: 12) {
+                                PlaylistArtwork(items: list.items, name: list.name, size: 44, cornerRadius: 6)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(list.name).foregroundStyle(.primary).lineLimit(1)
+                                    Text("Songs: \(list.items.count)").font(.caption).foregroundStyle(.secondary)
+                                }
                             }
                         }
                     }
                 }
+                .listRowBackground(Color.plate)
             }
             .devilPage()
             .navigationTitle("Add to Playlist")

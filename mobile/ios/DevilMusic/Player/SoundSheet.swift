@@ -10,42 +10,46 @@ struct SoundSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                equalizer
-                Section {
-                    Picker(selection: $settings.crossfade) {
-                        ForEach(settings.crossfades, id: \.self) { seconds in
-                            if seconds == 0 { Text("Off").tag(0) } else { Text("\(seconds) s").tag(seconds) }
-                        }
-                    } label: { Label("Crossfade", systemImage: "arrow.left.and.right") }
-                    Toggle(isOn: $settings.dj) { Label("DJ Mix", systemImage: "dial.medium") }
-                } header: {
-                    Text("Between Songs")
-                } footer: {
-                    Text("DJ Mix brings the next song in on the beat at the current tempo when both beats are clear; otherwise the songs crossfade.")
-                }
-                Section {
-                    speedRow
-                    sleepRow
-                } header: {
-                    Text("Playback")
-                }
-                Section {
-                    Toggle(isOn: $settings.smartEnabled) { Label("Smart Shuffle", systemImage: "shuffle") }
-                    if settings.smartEnabled {
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack {
-                                Text("Familiar")
-                                Spacer()
-                                Text("New")
+                // The rows of a grouped list are our plates, not the system's grey.
+                Group {
+                    equalizer
+                    Section {
+                        Picker(selection: $settings.crossfade) {
+                            ForEach(settings.crossfades, id: \.self) { seconds in
+                                if seconds == 0 { Text("Off").tag(0) } else { Text("\(seconds) s").tag(seconds) }
                             }
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            Slider(value: $settings.smartShare, in: 0...0.5, step: 0.05)
-                        }
+                        } label: { Label("Crossfade", systemImage: "arrow.left.and.right") }
+                        Toggle(isOn: $settings.dj) { Label("DJ Mix", systemImage: "dial.medium") }
+                    } header: {
+                        Text("Between Songs")
+                    } footer: {
+                        Text("DJ Mix brings the next song in on the beat at the current tempo when both beats are clear; otherwise the songs crossfade.")
                     }
-                } footer: {
-                    Text("Tap Shuffle twice for smart shuffle: songs heard lately come later, and recommendations in the spirit of the queue join it.")
+                    Section {
+                        speedRow
+                        sleepRow
+                    } header: {
+                        Text("Playback")
+                    }
+                    Section {
+                        Toggle(isOn: $settings.smartEnabled) { Label("Smart Shuffle", systemImage: "shuffle") }
+                        if settings.smartEnabled {
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack {
+                                    Text("Familiar")
+                                    Spacer()
+                                    Text("New")
+                                }
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                Slider(value: $settings.smartShare, in: 0...0.5, step: 0.05)
+                            }
+                        }
+                    } footer: {
+                        Text("Tap Shuffle twice for smart shuffle: songs heard lately come later, and recommendations in the spirit of the queue join it.")
+                    }
                 }
+                .listRowBackground(Color.plate)
             }
             .devilPage()
             .navigationTitle(Text("Sound"))

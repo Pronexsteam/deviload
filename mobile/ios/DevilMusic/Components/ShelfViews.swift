@@ -133,6 +133,9 @@ struct SongRow: View {
     let item: MediaItem
     var artworkSize: CGFloat = 48
     var number: Int?
+    /// Whether the song is liked, where the page has the library at hand: then the row keeps a column for the heart.
+    /// Given as a value, so the row itself needs no library and can stand in any sheet.
+    var liked: Bool?
     @EnvironmentObject private var player: PlayerModel
 
     private var isCurrent: Bool { player.current == item }
@@ -159,7 +162,15 @@ struct SongRow: View {
                     .foregroundStyle(.secondary)
             }
             Spacer(minLength: 8)
-            // Each sign keeps a column of its own: a downloaded song does not push the time aside.
+            // Each sign keeps a column of its own: a downloaded song does not push the heart or the time aside.
+            if let liked {
+                Image(systemName: "heart.fill")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Color.devil)
+                    .opacity(liked ? 1 : 0)
+                    .frame(width: 18)
+                    .accessibilityHidden(!liked)
+            }
             DownloadBadge(id: item.id, size: 13)
                 .frame(width: 18)
             Group {
@@ -248,9 +259,10 @@ struct Placeholder: View {
                 ForEach(0..<2, id: \.self) { _ in
                     VStack(alignment: .leading, spacing: 12) {
                         bar(width: 180, height: 18)
+                        // Three squares that share the width there is.
                         HStack(spacing: 14) {
                             ForEach(0..<3, id: \.self) { _ in
-                                RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.plate).frame(width: 150, height: 150)
+                                RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.plate).aspectRatio(1, contentMode: .fit)
                             }
                         }
                     }
@@ -271,7 +283,6 @@ struct Placeholder: View {
         .padding(.horizontal, Look.margin)
         .padding(.top, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .clipped()
         .accessibilityHidden(true)
     }
 

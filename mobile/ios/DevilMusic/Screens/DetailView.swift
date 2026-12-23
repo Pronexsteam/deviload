@@ -98,7 +98,7 @@ struct DetailView: View {
                     .padding(.top, 6)
             }
         }
-        .padding(.horizontal, 20)
+        .padding(.horizontal, Look.margin)
     }
 
     private func songList(_ shelf: Shelf) -> some View {
@@ -107,20 +107,20 @@ struct DetailView: View {
         return VStack(alignment: .leading, spacing: 4) {
             if !shelf.title.isEmpty {
                 Text(shelf.title)
-                    .font(.title2.weight(.bold))
-                    .padding(.horizontal, 20)
+                    .font(.title3.weight(.semibold))
+                    .padding(.horizontal, Look.margin)
             }
             VStack(spacing: 0) {
                 ForEach(Array(rows.enumerated()), id: \.offset) { position, song in
                     Button { player.play(rows, startAt: song) } label: {
-                        SongRow(item: song, artworkSize: 48, number: numbered ? position + 1 : nil)
+                        SongRow(item: song, artworkSize: 48, number: numbered ? position + 1 : nil, liked: library.isLiked(song))
                     }
                     .buttonStyle(.plain)
                     .itemMenu(song)
                     if position < rows.count - 1 { Divider().padding(.leading, numbered ? 40 : 60) }
                 }
             }
-            .padding(.horizontal, 20)
+            .padding(.horizontal, Look.margin)
         }
     }
 
