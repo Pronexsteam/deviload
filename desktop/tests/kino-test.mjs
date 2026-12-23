@@ -47,4 +47,10 @@ assert.deepEqual(["ანიმაციური ფილმი", "США за
 assert.ok(K.belongs(say("Spring - Blender Open Movie"), sintel) && K.belongs(say("Cosmic Light"), v("k", "Космос", "UCk")) && K.belongs(say("История Земли"), v("k", "Космос", "UCk")));
 assert.ok(!K.belongs(say("Новый удар ВСУ по мосту"), v("k", "Космос", "UCk")) && K.belongs(say("Новости дня"), v("k", "Удар по Ирану", "UCk")) && K.belongs(v("x", "Новости", "UCmy"), sintel, new Set(["UCmy"])));
 assert.deepEqual(K.near(sintel, [Object.assign(say("Spring"), { views: "6.2M views", when: "3 weeks ago" }), Object.assign(say("Live"), { views: "13K watching", when: "" })]).map(one => one.views + one.when), ["6,2 млн просмотров3 недели назад", "Зрителей: 13 тыс."]);
+for (const bad of ["Пока муж был на ВАХТЕ — жена продала КВАРТИРУ и ушла к НАЧАЛЬНИКУ", "ЛЕКЦИЯ ДЛЯ СНА ТОП 500 необычных фактов", "Billionaire's wife cheated and got pregnant"]) assert.ok(K.cheap({ title: bad }), bad);
+for (const good of ["Почему вода — самое загадочное вещество на Земле?", "ДИКАЯ АЛЯСКА | Высшие хищники", "Miyazaki: The Wind Rises", "Daft Punk - Alive 2007 (Full Show)", "My wife tries my first bike"]) assert.ok(!K.cheap({ title: good }), good);
+const kex = n => ({ kind: "video", id: "k" + n, title: "Live " + n, channel: "KEXP", views: "20 тыс. просмотров" });
+assert.equal(K.made([1, 2, 3, 4].map(kex).concat([{ title: "Other", channel: "X", views: "5 млн" }]), "KEXP").length, 4);
+assert.equal(K.made([kex(1), { title: "Other", channel: "X", views: "5 млн просмотров" }], "KEXP").length, 1);
+assert.ok(K.maker(K.TOPICS[0][0], 0) && K.maker(K.TOPICS[9][0], 7));
 console.log("kino ok");

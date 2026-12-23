@@ -1,5 +1,6 @@
 #include <windows.h>
 #include <shobjidl.h>
+#include <shlobj.h>
 #include <dwmapi.h>
 #include <systemmediatransportcontrolsinterop.h>
 #include <winrt/Windows.Foundation.h>
@@ -13,6 +14,8 @@
 #include <QUrl>
 #include <QProcess>
 #include <QSettings>
+#include <QStandardPaths>
+#include <QTimer>
 #include <QUrl>
 using namespace winrt::Windows::Media;
 
@@ -24,8 +27,23 @@ struct BareFrame : QAbstractNativeEventFilter {
     if (msg->hwnd != window || !window) return false;
     if (msg->message == WM_NCACTIVATE) { *result = DefWindowProcW(window, WM_NCACTIVATE, msg->wParam, -1); clear(); return true; }
     if (msg->message == WM_NCPAINT) { clear(); *result = 0; return true; }
+    if (msg->message == WM_NCHITTEST && ours(msg->lParam)) { *result = HTCLIENT; return true; }
     return false;
   }
+  // Qt takes the top 32 pixels for a title and, asked what lies there, makes up a press and a release of its own.
+  // Our buttons lose the click then, so we answer for the strip ourselves. The system's three buttons and the edges stay with Qt.
+  bool ours(LPARAM where) {
+    POINT at{static_cast<short>(LOWORD(where)), static_cast<short>(HIWORD(where))}; RECT inner;
+    if (!ScreenToClient(window, &at) || !GetClientRect(window, &inner)) return false;
+    const double scale = GetDpiForWindow(window) / 96.0; const int edge = IsZoomed(window) ? 0 : int(8 * scale);
+    if (at.y >= 44 * scale) { buttons = false; return false; }
+    if (at.x >= inner.right - 142 * scale) { buttons = true; return false; }
+    if (at.y < edge || at.x < edge) return false;
+    // Once on the way out Qt is asked, so that it puts out the light of its button.
+    if (buttons) { buttons = false; if (!(GetAsyncKeyState(VK_LBUTTON) & 0x8000) && !(GetAsyncKeyState(VK_RBUTTON) & 0x8000)) return false; }
+    return true;
+  }
+  bool buttons = false;
   void clear() const {
     RECT outer, inner; POINT at{0, 0};
     if (!GetWindowRect(window, &outer) || !GetClientRect(window, &inner) || !ClientToScreen(window, &at)) return;
@@ -54,6 +72,29 @@ System::~System() {
   try { media->controls.ButtonPressed(media->token); media->controls.IsEnabled(false); } catch (...) {}
 }
 
+// Windows remembers a shortcut's picture by the file and the number in it, and after an update went on showing the old one.
+// Asked for by the number of its resource, the picture is a new one to it. Another picture in the program needs another number.
+static void freshIcons() {
+  constexpr int number = 220;
+  const QString program = QDir::toNativeSeparators(QCoreApplication::applicationFilePath());
+  for (const auto place : {QStandardPaths::DesktopLocation, QStandardPaths::ApplicationsLocation}) {
+    const QString folder = QStandardPaths::writableLocation(place);
+    for (const QString &path : {folder + "/Deviload.lnk", folder + "/Pronexsteam/Deviload.lnk"}) {
+      if (!QFile::exists(path)) continue;
+      const std::wstring file = QDir::toNativeSeparators(path).toStdWString();
+      winrt::com_ptr<IShellLinkW> link; wchar_t target[MAX_PATH]{}, icon[MAX_PATH]{}; int index = 0;
+      if (FAILED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(link.put())))) return;
+      const auto stored = link.try_as<IPersistFile>();
+      if (!stored || FAILED(stored->Load(file.c_str(), STGM_READWRITE))) continue;
+      link->GetPath(target, MAX_PATH, nullptr, SLGP_RAWPATH); link->GetIconLocation(icon, MAX_PATH, &index);
+      // Only a shortcut of this very program, and not one whose picture somebody chose.
+      if (QString::fromWCharArray(target).compare(program, Qt::CaseInsensitive) || index == -number) continue;
+      if (*icon && QString::fromWCharArray(icon).compare(program, Qt::CaseInsensitive)) continue;
+      if (SUCCEEDED(link->SetIconLocation(program.toStdWString().c_str(), -number)) && SUCCEEDED(stored->Save(file.c_str(), TRUE))) SHChangeNotify(SHCNE_UPDATEITEM, SHCNF_PATHW | SHCNF_FLUSHNOWAIT, file.c_str(), nullptr);
+    }
+  }
+}
+
 void System::attach(quintptr window) {
   media->window = reinterpret_cast<HWND>(window);
   media->frame.window = media->window;
@@ -61,6 +102,8 @@ void System::attach(quintptr window) {
   // Only a window that has a title is folded, opened and snapped smoothly by Windows. Qt is not told: it would draw one over ours.
   SetWindowLongPtrW(media->window, GWL_STYLE, GetWindowLongPtrW(media->window, GWL_STYLE) | WS_CAPTION);
   SetWindowPos(media->window, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+  // The installer makes the shortcuts a moment before or after the first start.
+  if (installed()) QTimer::singleShot(6000, this, [] { freshIcons(); });
   media->frame.clear();
   // Windows draws a thin frame of its own around the window, white where its theme is light: ours has none.
   const COLORREF none = 0xFFFFFFFE; const BOOL dark = TRUE;

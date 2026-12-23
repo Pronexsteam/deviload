@@ -104,7 +104,8 @@ Window {
             id: pages
             width: parent.width - 24; height: parent.height
             visible: opacity > 0; opacity: Ui.view || !home.musical ? 0 : 1; enabled: !Ui.view && home.musical
-            Behavior on opacity { NumberAnimation { duration: 240 } }
+            Behavior on opacity { NumberAnimation { duration: home.musical ? 240 : 130 } }
+            transform: Translate { x: home.musical ? 0 : Ui.toward * -28; Behavior on x { enabled: home.settled; NumberAnimation { duration: home.musical ? 420 : 130; easing.type: home.musical ? Easing.OutQuint : Easing.OutQuad } } }
             scale: Ui.view ? 0.95 : 1; Behavior on scale { NumberAnimation { duration: 420; easing.type: Easing.OutCubic } }
             HomePage { id: front; anchors.fill: parent; layer.enabled: contentY > 1; layer.effect: Under {}
                 stage: home; visible: Ui.page.name === "home"; onVisibleChanged: if (visible && home.settled) back.restart()
@@ -139,11 +140,13 @@ Window {
                 Component { id: wardrobe; ThemesPage { stage: home } }
             }
         } }
-        Veil { id: loads; anchors.fill: parent; anchors.bottomMargin: 40; clip: true; anchors.rightMargin: Ui.side ? 380 : 0; on: Ui.section === "loads" && !Ui.view; sourceComponent: LoadsView { stage: home } }
-        Veil { id: vault; anchors.fill: parent; anchors.bottomMargin: 40; clip: true; anchors.rightMargin: Ui.side ? 380 : 0; on: Ui.section === "files" && !Ui.view; sourceComponent: VaultView { stage: home; onOrganise: keys => { sheets.active = true; sheets.item.show(keys) } } }
-        Veil { id: reels; anchors.fill: parent; anchors.bottomMargin: 40; clip: true; anchors.rightMargin: Ui.side ? 380 : 0; on: Ui.section === "cut" && !Cut.editing && !Ui.view; sourceComponent: CutHome { stage: home } }
-        Veil { id: mill; anchors.fill: parent; anchors.rightMargin: Ui.side ? 380 : 0; on: Ui.section === "convert" && !Ui.view; sourceComponent: MorphView { stage: home } }
-        Veil { id: foyer; anchors.fill: parent; anchors.bottomMargin: 40; clip: true; anchors.rightMargin: Ui.side ? 380 : 0; on: Ui.section === "cinema" && !home.watching && !Ui.view; sourceComponent: KinoView { stage: home } }
+        // One after another, once the window has settled and only while nobody is moving anything.
+        Timer { id: warmth; property int n: 0; interval: n ? 700 : 3000; repeat: true; running: home.visible && n < 5; onTriggered: n++ }
+        Hall { id: loads; warm: warmth.n > 0; anchors.fill: parent; anchors.bottomMargin: 40; clip: true; anchors.rightMargin: Ui.side ? 380 : 0; on: Ui.section === "loads" && !Ui.view; sourceComponent: LoadsView { stage: home } }
+        Hall { id: vault; warm: warmth.n > 1; anchors.fill: parent; anchors.bottomMargin: 40; clip: true; anchors.rightMargin: Ui.side ? 380 : 0; on: Ui.section === "files" && !Ui.view; sourceComponent: VaultView { stage: home; onOrganise: keys => { sheets.active = true; sheets.item.show(keys) } } }
+        Hall { id: reels; warm: warmth.n > 2; anchors.fill: parent; anchors.bottomMargin: 40; clip: true; anchors.rightMargin: Ui.side ? 380 : 0; on: Ui.section === "cut" && !Cut.editing && !Ui.view; sourceComponent: CutHome { stage: home } }
+        Hall { id: mill; warm: warmth.n > 3; anchors.fill: parent; anchors.rightMargin: Ui.side ? 380 : 0; on: Ui.section === "convert" && !Ui.view; sourceComponent: MorphView { stage: home } }
+        Hall { id: foyer; warm: warmth.n > 4 && Kino.advised.length > 0; anchors.fill: parent; anchors.bottomMargin: 40; clip: true; anchors.rightMargin: Ui.side ? 380 : 0; on: Ui.section === "cinema" && !home.watching && !Ui.view; sourceComponent: KinoView { stage: home } }
         Veil { id: table; anchors.fill: parent; on: home.cutting; sourceComponent: CutStage { stage: home } }
         Veil {
             id: words

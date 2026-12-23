@@ -2,6 +2,23 @@
 import { said } from "./vault.mjs";
 export { said };
 export const TOPICS = [[qsTr("Природа"), qsTr("дикая природа документальный фильм")], [qsTr("Космос"), qsTr("космос документальный фильм")], [qsTr("Наука"), qsTr("научно популярное")], [qsTr("Технологии"), qsTr("технологии обзор")], [qsTr("Путешествия"), "walking tour 4K"], [qsTr("Кино"), qsTr("короткометражный фильм")], [qsTr("Анимация"), "animated short film award"], [qsTr("Истории"), qsTr("документальная история")], [qsTr("Игры"), qsTr("разбор игры")], [qsTr("Музыка живьём"), "full concert live 4K"]];
+// Who makes good films on each topic, in the viewer's tongue. A search by general words brings what shouts the loudest.
+const MAKERS = {
+    ru: [["BBC Earth", "National Geographic"], ["Kurzgesagt на русском", "Veritasium на русском"], ["Vert Dider", "TED-Ed на русском", "Veritasium на русском"], ["Wylsacom", "Marques Brownlee"], ["Rambalac", "Tourister"], ["Omeleto", "DUST"], ["Союзмультфильм", "Blender Studio", "CGMeetup"], ["Free Documentary", "Johnny Harris"], ["StopGame", "Noclip"], ["KEXP", "NPR Music"]],
+    en: [["BBC Earth", "National Geographic", "Free Documentary Nature"], ["Kurzgesagt", "NASA"], ["Veritasium", "TED-Ed", "Mark Rober"], ["Marques Brownlee", "Linus Tech Tips"], ["Rambalac", "Tourister"], ["Omeleto", "DUST"], ["Blender Studio", "CGMeetup"], ["Free Documentary", "Johnny Harris"], ["Noclip", "Digital Foundry"], ["KEXP", "NPR Music"]]
+}
+/// Whom to ask about a topic today: another one every day.
+export function maker(topic, day) { const all = (MAKERS[qsTr("ru")] ?? MAKERS.en)[TOPICS.findIndex(one => one[0] === topic)] ?? []; return all.length ? all[day % all.length] : "" }
+const plainName = text => String(text ?? "").toLowerCase().replace(/[^a-zа-яё0-9]+/g, " ").trim();
+/// What a search for a maker brought: his own films if there are enough of them, otherwise all that are not rubbish.
+export function made(items, name) {
+    const key = plainName(name).split(" ")[0], own = items.filter(one => key && plainName(one.channel).includes(key));
+    return own.length > 3 ? own : items.filter(one => !cheap(one) && (!one.views || views(one.views) >= 100000));
+}
+const DRAMA = /(^|[^а-яёa-z])(муж|жен[аеуы]|свекров|невестк|т[её]щ|любовни|измен(ил|а|ы)|развод|разв[её]л|бросил|выгнал|наследств|миллионер|миллиардер|олигарх|уборщиц|беременн|сирот|начальник|унизил|квартир|на вахт|husband|wife|mother in law|billionaire|cheated|cheating|pregnant|inheritance|janitor|humiliated|esposa|marido|suegra|millonario)/gi;
+const LURE = /(для сна|чтобы уснуть|for sleep|para dormir|вы не поверите|you won.?t believe|no vas a creer|шок(?![а-яё])|шокир|до мурашек|топ[- ]?\d{2,}|top[- ]?\d{2,}|100 ?%|мелодрам|аллатра|alatra|!!|\?\?|√|полный фильм)/i;
+/// Yellow stories, lectures to fall asleep to and other rubbish that a search gives first.
+export function cheap(item) { const title = String(item.title ?? ""); return LURE.test(title) || (title.match(DRAMA) ?? []).length > 1 || (title.match(/[А-ЯЁA-Z]{4,}/g) ?? []).length > 4 }
 export const KINDS = [["", qsTr("Всё")], ["new", qsTr("Новое")], ["long", qsTr("Длинные")], ["4k", "4K"], ["best", qsTr("Популярное")], ["list", qsTr("Плейлисты")], ["channel", qsTr("Каналы")], ["live", qsTr("Прямой эфир")]];
 export const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
 const DAY = 86400000;
@@ -100,6 +117,7 @@ export function advise(sources, mind, about, count) {
     const found = new Map();
     for (const source of sources) source.items.forEach((item, place) => {
         if (item.kind !== "video" || (about.nope?.ids ?? []).includes(item.id) || (about.nope?.channels ?? []).includes(item.channelId)) return;
+        if (source.why !== "sub" && !(mind.channels.get(item.channelId) > 0.2) && cheap(item)) return;
         const seen = about.watched.get(item.id);
         if (seen && (seen.part > 0.6 || about.now - seen.when < 3 * DAY)) return;
         const value = (source.why === "sub" ? 0.75 : source.why === "topic" ? 0.3 : 0.9) * source.worth / (1 + place / 9);

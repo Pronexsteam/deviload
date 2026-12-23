@@ -11,7 +11,7 @@ GridView {
     leftMargin: side; rightMargin: side; bottomMargin: 150; cellWidth: Math.floor(wide / across); cellHeight: Math.round((cellWidth - 20) * 9 / 16) + 72
     boundsBehavior: Flickable.StopAtBounds; cacheBuffer: 600
     ScrollBar.vertical: Scroll {}
-    Component.onCompleted: Cut.open()
+    Component.onCompleted: if (Ui.section === "cut") Cut.open()
     model: Cut.list
     header: Item {
         width: root.wide; height: 330

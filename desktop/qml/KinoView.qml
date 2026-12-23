@@ -16,7 +16,7 @@ GridView {
     boundsBehavior: Flickable.StopAtBounds; cacheBuffer: 700; model: Kino.rows
     enabled: !Kino.big
     ScrollBar.vertical: Scroll {}
-    Component.onCompleted: Kino.open()
+    Component.onCompleted: if (Ui.section === "cinema") Kino.open()
     delegate: Item { id: place; required property int n; width: root.cellWidth; height: root.cellHeight; KinoCard { anchors.fill: parent; item: Kino.items[place.n] ?? null; view: root }
         opacity: 0; Component.onCompleted: come.start(); NumberAnimation { id: come; target: place; property: "opacity"; to: 1; duration: 260 } }
     onContentYChanged: { if (contentY + height > originY + contentHeight - 900) soon.start(); if (contentY - originY > 60) Kino.seenHome = Kino.seenHome || name === "home" }
@@ -111,6 +111,7 @@ GridView {
                 visible: list.length > 0; y: 134; width: parent.width; height: big * 9 / 16 + 118
                 function turn(by) { if (list.length > 1) at = (at + by + list.length) % list.length; root.peeked = ""; look.restart() }
                 Timer { id: look; interval: 1400; running: true; onTriggered: if (Kino.peeks && great.now && !great.now.live && root.enabled && root.visible && !Kino.film && root.contentY - root.originY < 200 && great.met) { peep.active = true; root.peeked = great.now.id } }
+                Connections { target: root; function onEnabledChanged() { if (root.enabled) look.restart() } }
                 property bool met: false
                 WheelHandler { acceptedModifiers: Qt.ShiftModifier; onWheel: event => great.turn(event.angleDelta.y > 0 ? -1 : 1) }
                 Repeater {

@@ -55,10 +55,10 @@ Item {
         anchors.right: parent.right; anchors.rightMargin: 18; anchors.verticalCenter: parent.verticalCenter; spacing: 2
         Press { name: "note"; tip: qsTr("Текст песни"); on: Ui.view === "words"; onClicked: Ui.view = Ui.view === "words" ? "" : "words" }
         Press { name: "film"; tip: qsTr("Клип"); on: Ui.view === "clip"; onClicked: Ui.view = Ui.view === "clip" ? "" : "clip" }
-        Press { visible: !!Room.mode; name: "room"; on: true; tip: Room.mode === "guest" ? qsTr("Вы в комнате у друга") : qsTr("Комната открыта. Слушателей: ") + Room.listeners; onClicked: Ui.aside("room") }
+        Press { name: "mic"; tip: qsTr("Что играет? Узнать песню на слух"); onClicked: Ui.ear() }
+        Press { name: "room"; on: !!Room.mode; tip: !Room.mode ? qsTr("Слушать вместе") : Room.mode === "guest" ? qsTr("Вы в комнате у друга") : qsTr("Комната открыта. Слушателей: ") + Room.listeners; onClicked: Ui.aside("room") }
         Press { visible: Phone.on; name: "phone"; on: Phone.near; tip: Phone.near ? qsTr("Телефон на связи") : qsTr("Пульт ждёт телефон"); onClicked: Ui.aside("phone") }
-        Press { visible: root.width > 1180; name: "dive"; tip: qsTr("Погружение (V)"); onClicked: Ui.view = "dive" }
-        Press { visible: root.width > 1240 || !!Perks.sleeping; id: moon; name: "moon"; tip: Perks.sleeping ? qsTr("Таймер сна: ") + Perks.sleeping : qsTr("Таймер сна"); on: !!Perks.sleeping
+        Press { visible: !!Perks.sleeping; id: moon; name: "moon"; tip: Perks.sleeping ? qsTr("Таймер сна: ") + Perks.sleeping : qsTr("Таймер сна"); on: !!Perks.sleeping
             onClicked: Ui.menu(null, { choices: () => Perks.naps() }, moon.mapToItem(null, -120, -310)) }
         Press { id: tv; name: "tv"; tip: Cast.device ? qsTr("Играет на «") + Cast.device.name + "»" : qsTr("На телевизор или колонку"); on: !!Cast.device; onClicked: { Cast.search(); Ui.menu(null, { choices: () => Cast.choices }, tv.mapToItem(null, -120, -200)) } }
         Press { visible: root.width > 1180; name: "mini"; tip: qsTr("Маленький плеер"); onClicked: Ui.small() }

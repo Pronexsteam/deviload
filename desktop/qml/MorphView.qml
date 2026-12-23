@@ -9,7 +9,7 @@ Item {
     readonly property real wide: Math.min(1360, width - 72)
     readonly property real side: (width - wide) / 2
     readonly property bool full: Morph.files.length > 0
-    Component.onCompleted: Morph.open()
+    Component.onCompleted: if (Ui.section === "convert") Morph.open()
 
     // ---- Nothing yet
     Item {

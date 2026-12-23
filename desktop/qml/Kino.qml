@@ -56,7 +56,7 @@ Item {
     property bool opened: false
     property bool stale: true
     property real readAt: Store.get("kinoReadAt") ?? 0
-    property var advised: Array.from(Store.get("kinoAdvised") ?? [])
+    property var advised: Array.from(Store.get("kinoAdvised") ?? []).filter(one => !Sums.cheap(one))
     property var news: Array.from(Store.get("kinoNews") ?? [])
     property bool reading: false
     property string failed: ""
@@ -95,17 +95,24 @@ Item {
         // Without a past the topics speak; with one they only add a little of their own.
         const day = Math.floor(now / 86400000), own = themes.length ? Sums.TOPICS.filter(one => themes.includes(one[0])) : Sums.TOPICS
         const wanted = Math.max(themes.length ? 2 : 1, 6 - seeds.length)
-        for (let n = 0; n < Math.min(own.length, wanted); n++) { const topic = own[(day + n) % own.length]; asks.push({ command: "cinemaSearch", args: { query: topic[1], kind: seeds.length ? "new" : "", language: Ui.language }, seed: { id: "t:" + topic[0], title: topic[0], worth: themes.includes(topic[0]) ? 1 : 0.7 }, topic: true }) }
+        // Nobody has watched anything here yet, but the music is known: its artists on the stage come first.
+        if (!themes.length) singers().slice(0, seeds.length ? 1 : 2).forEach(name => asks.push({ command: "cinemaSearch", args: { query: name + " live", kind: "", language: Ui.language }, seed: { id: "a:" + name, title: qsTr("Вы слушаете: ") + name, worth: 0.85 }, topic: true, singer: name }))
+        for (let n = 0; n < Math.min(own.length, wanted); n++) { const topic = own[(day + n) % own.length], by = Sums.maker(topic[0], day); asks.push({ command: "cinemaSearch", args: { query: by || topic[1], kind: "", language: Ui.language }, by: by, seed: { id: "t:" + topic[0], title: topic[0], worth: themes.includes(topic[0]) ? 1 : 0.7 }, topic: true }) }
         gather(asks, 4, found => {
             if (mine !== turn) return
             reading = false
             if (!found.length) { failed = Date.now() < quietTill ? qsTr("YouTube просит подождать. Попробуйте позже") : qsTr("YouTube не отвечает. Проверьте интернет"); return }
             tire()
-            pool = found.map(one => ({ items: one.ask.topic ? Sums.near({ title: one.ask.args.query }, Array.from(one.data.items), followed) : Sums.near(one.ask.seed, Array.from(one.data.related), followed), film: one.ask.seed, worth: one.ask.seed.worth, why: one.ask.topic ? "topic" : "like", title: one.ask.seed.title, id: one.ask.seed.id, more: one.data.more ?? "", topic: !!one.ask.topic }))
+            pool = found.map(one => ({ items: one.ask.topic ? Sums.near({ title: one.ask.args.query }, Sums.made(Array.from(one.data.items), one.ask.singer || one.ask.by), followed) : Sums.near(one.ask.seed, Array.from(one.data.related), followed), film: one.ask.seed, worth: one.ask.seed.worth, why: one.ask.topic ? "topic" : "like", title: one.ask.seed.title, id: one.ask.seed.id, more: one.data.more ?? "", topic: !!one.ask.topic }))
             advised = Sums.advise(pool.concat(newsSource()), mind, about_, 48)
             readAt = now; Store.set("kinoReadAt", now); Store.set("kinoAdvised", advised)
             if (page.name === "home") fill(rest(), "go")
         })
+    }
+    /// The artists listened to the most of late.
+    function singers() {
+        const count = new Map(); Music.liked.slice(0, 200).concat(Music.history.slice(0, 200)).forEach(song => { const name = Array.from(song?.artists ?? [])[0]; if (name) count.set(name, (count.get(name) ?? 0) + 1) })
+        return Array.from(count).filter(one => one[1] > 2).sort((a, b) => b[1] - a[1]).map(one => one[0])
     }
     function newsSource() { return news.length ? [{ items: news, worth: 1, why: "sub", title: "", id: "subs" }] : [] }
     // What stood in front all this time and was not opened gets tired.

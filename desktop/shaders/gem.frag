@@ -20,9 +20,9 @@ void main() {
   o = over(o, shine, glow * (exp(-away * away / (r * r)) * 0.26 + 0.05));
   float reach = wave * (length(box) + 12.), run = length(p - from);
   o = over(o, mix(accent.rgb, vec3(1.), max(fill, 0.35)), wave < 1. ? 0.30 * (1. - wave) * (1. - smoothstep(reach - 16., reach, run)) : 0.);
-  // The rim: lit from above, and wherever the pointer comes near.
+  // The rim: lit from above, and wherever the pointer comes near. In the colour of the theme: a white one looks like a cut edge.
   float rim = smoothstep(-1.7, -0.7, d), top = 0.35 + 0.65 * smoothstep(1., 0., v);
-  o = over(o, mix(mix(vec3(1.), ink.rgb, light), accent.rgb, 0.30 * (1. - fill)), rim * (body * mix(0.24, 0.16, light) * top + fill * 0.20 * top + on * 0.16));
-  o = over(o, mix(vec3(1.), accent.rgb, mix(0.35, 1., light) * (1. - fill)), rim * glow * exp(-away * away / 5200.) * 0.85);
+  o = over(o, mix(mix(vec3(1.), ink.rgb, light), accent.rgb, mix(0.30, 0.92, on) * (1. - fill)), rim * (body * mix(0.24, 0.16, light) * mix(1., 0.55, on) * top + fill * 0.12 * top + on * 0.16));
+  o = over(o, mix(vec3(1.), accent.rgb, mix(0.72, 1., light) * (1. - fill)), rim * glow * exp(-away * away / 5200.) * mix(0.55, 0.30, fill));
   fragColor = o * inside * qt_Opacity;
 }

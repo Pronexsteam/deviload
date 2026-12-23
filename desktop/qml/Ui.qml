@@ -95,7 +95,9 @@ QtObject {
 
     // Which of the programs in this window is shown: "music", "loads" or "files". Each stands on its own.
     property string section: Store.get("section") ?? "music"
-    function go_(name) { view = ""; if (name === "loads") Loads.open(); else if (name === "files") Vault.open(); else if (name === "cut") Cut.open(); else if (name === "convert") Morph.open(); else if (name === "cinema") Kino.open(); section = name; Store.set("section", name) }
+    property int toward: 1             // which way the next program lies in the title strip
+    readonly property var line_: ["music", "cinema", "loads", "files", "cut", "convert"]
+    function go_(name) { if (name !== section) toward = line_.indexOf(name) < line_.indexOf(section) ? -1 : 1; view = ""; if (name === "loads") Loads.open(); else if (name === "files") Vault.open(); else if (name === "cut") Cut.open(); else if (name === "convert") Morph.open(); else if (name === "cinema") Kino.open(); section = name; Store.set("section", name) }
     property bool covered: false   // a window or a menu lies over everything
     property var page: ({ name: "home" })
     property int days: 7           // the stretch of time the story tells

@@ -14,9 +14,10 @@ ListView {
     // The clock of the falling light: it gathers speed instead of jumping.
     property real fallen: 0
     property real seen: stage.time
-    onSeenChanged: { const step = seen - last; last = seen; if (step > 0 && step < 0.5) fallen += step * (1 + flow * 5) }
+    onSeenChanged: { if (!visible) return void (last = seen); const step = seen - last; last = seen; if (step > 0 && step < 0.5) fallen += step * (1 + flow * 5) }
     property real last: stage.time
-    Component.onCompleted: { Loads.open(); peek() }
+    Component.onCompleted: if (Ui.section === "loads") { Loads.open(); peek() }
+    onEnabledChanged: if (enabled) peek()
     function peek() { const all = Sums.links(System.copied()); offer = all.length === 1 && !Loads.text && !Loads.jobs.some(one => one.url === all[0]) ? all[0] : "" }
     Connections { target: root.Window.window; function onActiveChanged() { if (root.Window.window.active) root.peek() } }
     function put(text) { const all = Sums.links(text); if (!all.length) return false; Loads.text = all.join("\n"); offer = ""; return true }

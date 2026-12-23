@@ -14,7 +14,7 @@ GridView {
     boundsBehavior: Flickable.StopAtBounds; cacheBuffer: 900; interactive: true
     model: Vault.rows
     ScrollBar.vertical: Scroll {}
-    Component.onCompleted: Vault.open()
+    Component.onCompleted: if (Ui.section === "files") Vault.open()
     add: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 240 } NumberAnimation { property: "scale"; from: 0.92; to: 1; duration: 320; easing.type: Easing.OutCubic } }
     remove: Transition { NumberAnimation { property: "opacity"; to: 0; duration: 160 } NumberAnimation { property: "scale"; to: 0.92; duration: 160 } }
     displaced: Transition { NumberAnimation { properties: "x,y"; duration: 340; easing.type: Easing.OutCubic } NumberAnimation { properties: "opacity,scale"; to: 1; duration: 120 } }
