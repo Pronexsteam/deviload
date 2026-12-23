@@ -93,7 +93,7 @@ jobs:
       - name: Fetch Python, yt-dlp and certifi
         run: bash mobile/ios/scripts/fetch-python.sh
       - name: Install XcodeGen
-        run: brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+        run: brew list xcodegen >/dev/null 2>&1 || HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install xcodegen
       - name: Generate the Xcode project
         working-directory: mobile/ios
         run: xcodegen generate --spec project.yml
@@ -236,7 +236,7 @@ jobs:
       - name: Fetch Python, yt-dlp and certifi
         run: bash mobile/ios/scripts/fetch-python.sh
       - name: Install XcodeGen
-        run: brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+        run: brew list xcodegen >/dev/null 2>&1 || HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install xcodegen
       - name: Generate the Xcode project
         working-directory: mobile/ios
         run: xcodegen generate --spec project.yml
