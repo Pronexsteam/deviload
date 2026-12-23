@@ -26,17 +26,17 @@ struct ShelfSection: View {
                             .foregroundStyle(.secondary)
                     }
                     Text(shelf.title)
-                        .font(.title2.weight(.bold))
+                        .font(.title3.weight(.semibold))
                         .lineLimit(1)
                 }
                 Spacer(minLength: 8)
                 if let more = shelf.more {
                     NavigationLink(value: Destination.link(more, title: shelf.title)) {
-                        Text("See All").font(.body)
+                        Text("See All").font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
                     }
                 }
             }
-            .padding(.horizontal, 20)
+            .padding(.horizontal, Look.margin)
         }
     }
 }
@@ -148,10 +148,11 @@ struct SongRow: View {
                 ArtworkView(url: item.artworkUrl, size: artworkSize, cornerRadius: 6)
             }
             VStack(alignment: .leading, spacing: 2) {
+                // The song that plays is told by its weight and by the red sign at the end, not by red words.
                 Text(item.title)
-                    .font(.body)
+                    .font(isCurrent ? .body.weight(.semibold) : .body)
                     .lineLimit(1)
-                    .foregroundStyle(isCurrent ? Color.devil : .primary)
+                    .foregroundStyle(.primary)
                 Text(item.artistLine)
                     .font(.subheadline)
                     .lineLimit(1)
@@ -215,14 +216,12 @@ struct LoadState: View {
     var body: some View {
         VStack(spacing: 14) {
             if let failure {
-                Image(systemName: "wifi.exclamationmark")
-                    .font(.system(size: 36))
-                    .foregroundStyle(.secondary)
+                SignPlate(symbol: "wifi.exclamationmark", side: 64)
                 Text(failure)
                     .multilineTextAlignment(.center)
                     .foregroundStyle(.secondary)
                 Button("Try Again", action: retry)
-                    .buttonStyle(.bordered)
+                    .buttonStyle(DevilKey(main: true))
             } else {
                 ProgressView()
             }

@@ -51,17 +51,13 @@ struct LinkDownloadsView: View {
                             Button { store.download(.video) } label: {
                                 Label("Video file", systemImage: "film").frame(maxWidth: .infinity)
                             }
-                            .buttonStyle(.borderedProminent)
-                            .tint(Color.devil)
+                            .buttonStyle(DevilKey(main: true))
                             .disabled(!preview.hasVideo)
                             Button { store.download(.audio) } label: {
                                 Label("Audio", systemImage: "music.note").frame(maxWidth: .infinity)
                             }
-                            .buttonStyle(.bordered)
-                            .tint(Color.devil)
+                            .buttonStyle(DevilKey())
                         }
-                        .controlSize(.large)
-                        .buttonBorderShape(.capsule)
                         .listRowSeparator(.hidden)
                     } footer: {
                         VStack(alignment: .leading, spacing: 4) {
@@ -81,9 +77,7 @@ struct LinkDownloadsView: View {
                 if store.jobs.isEmpty {
                     Section {
                         VStack(spacing: 10) {
-                            Image(systemName: "arrow.down.circle")
-                                .font(.system(size: 40, weight: .light))
-                                .foregroundStyle(Color.devil)
+                            SignPlate(symbol: "link", side: 64)
                             Text("Your downloads appear here").font(.headline)
                             Text("They are saved in the Files app, On My iPhone, Devil Music, Deviload.")
                                 .font(.subheadline)
@@ -124,6 +118,7 @@ struct LinkDownloadsView: View {
             .listStyle(.insetGrouped)
             .scrollDismissesKeyboard(.immediately)
             .miniPlayerInset()
+            .devilPageLit()
             .navigationTitle("Downloads")
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
@@ -204,9 +199,7 @@ private struct ClipboardOffer: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: "doc.on.clipboard")
-                .font(.title3)
-                .foregroundStyle(Color.devil)
+            SignPlate(symbol: "doc.on.clipboard")
             VStack(alignment: .leading, spacing: 2) {
                 Text("Download this?").font(.subheadline.weight(.semibold))
                 Text("A link is on the clipboard.").font(.caption).foregroundStyle(.secondary)

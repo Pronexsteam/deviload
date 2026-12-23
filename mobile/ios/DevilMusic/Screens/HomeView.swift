@@ -44,6 +44,7 @@ struct HomeView: View {
                     .padding(.vertical, 12)
                 }
                 .miniPlayerInset()
+                .devilPageLit()
                 .navigationTitle("Home")
                 .toolbar {
                     ToolbarItem(placement: .navigationBarTrailing) {
@@ -103,7 +104,7 @@ struct HomeView: View {
                 tile(.playlist(id: list.id), LocalizedStringKey(stringLiteral: ""), "", detail: count(list.items.count), verbatim: list.name, playlist: list)
             }
         }
-        .padding(.horizontal, 20)
+        .padding(.horizontal, Look.margin)
     }
 
     private func count(_ value: Int) -> String? { value > 0 ? "\(value)" : nil }
@@ -114,10 +115,7 @@ struct HomeView: View {
                 if let playlist {
                     PlaylistArtwork(items: playlist.items, name: playlist.name, size: 38, cornerRadius: 7)
                 } else {
-                    Image(systemName: symbol)
-                        .font(.title3)
-                        .foregroundStyle(Color.devil)
-                        .frame(width: 28)
+                    SignPlate(symbol: symbol, tone: symbol == "heart.fill" ? Color.devil : Color.ink)
                 }
                 VStack(alignment: .leading, spacing: 1) {
                     (verbatim.map { Text(verbatim: $0) } ?? Text(title))
@@ -135,9 +133,9 @@ struct HomeView: View {
                 Spacer(minLength: 0)
                 if busy { ProgressRing(fraction: nil, lineWidth: 2).frame(width: 14, height: 14) }
             }
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 10)
             .frame(maxWidth: .infinity, minHeight: 58, alignment: .leading)
-            .floatingSurface(cornerRadius: 14)
+            .background(Color.plate, in: RoundedRectangle(cornerRadius: Look.card, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(PressScale())

@@ -83,6 +83,7 @@ struct SettingsView: View {
                     Text("Devil Music plays YouTube Music. When YouTube asks to slow down, the app waits instead of trying again.")
                 }
             }
+            .devilPage()
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -155,14 +156,13 @@ struct SettingsView: View {
                     Button {
                         Task { await library.sync(service) }
                     } label: { Text("Sync Library") }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(DevilKey())
                     .disabled(library.syncing != nil)
                     Button(role: .destructive) { library.signOutOf(service) } label: { Text("Sign Out") }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(DevilKey())
                 } else {
                     Button { signingIn = service } label: { Text("Sign In") }
-                        .buttonStyle(.borderedProminent)
-                        .tint(Color.devil)
+                        .buttonStyle(DevilKey(main: true))
                 }
             }
         }
