@@ -318,6 +318,9 @@ jobs:
             xcrun simctl io "$SIM" screenshot "$shots/$file.png"
           }
           shoot home home light
+          # Before any scene fills the library.
+          shoot emptylibrary library-empty dark
+          shoot emptydownloads downloads-empty dark
           shoot home home-dark dark
           shoot homescroll home-scrolled light
           shoot search search light
@@ -329,7 +332,6 @@ jobs:
           shoot queue queue dark
           shoot library library light
           shoot library library-dark dark
-          shoot emptylibrary library-empty dark
           shoot download download light
           shoot liked liked-ru light -AppleLanguages "(ru)" -AppleLocale ru_RU
           shoot player player-ru dark -AppleLanguages "(ru)" -AppleLocale ru_RU
@@ -340,7 +342,6 @@ jobs:
           shoot signin signin light
           shoot downloads downloads light
           shoot downloads downloads-dark dark
-          shoot emptydownloads downloads-empty dark
           shoot share share-dark dark
           shoot downloads downloads-ru light -AppleLanguages "(ru)" -AppleLocale ru_RU
           shoot share share light
