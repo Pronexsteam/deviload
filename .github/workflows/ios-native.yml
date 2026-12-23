@@ -322,11 +322,14 @@ jobs:
           shoot homescroll home-scrolled light
           shoot search search light
           shoot album album light
+          shoot artist artist dark
           shoot player player dark
           shoot lyrics lyrics dark
           shoot clip clip dark
           shoot queue queue dark
           shoot library library light
+          shoot library library-dark dark
+          shoot emptylibrary library-empty dark
           shoot download download light
           shoot liked liked-ru light -AppleLanguages "(ru)" -AppleLocale ru_RU
           shoot player player-ru dark -AppleLanguages "(ru)" -AppleLocale ru_RU
@@ -337,6 +340,8 @@ jobs:
           shoot signin signin light
           shoot downloads downloads light
           shoot downloads downloads-dark dark
+          shoot emptydownloads downloads-empty dark
+          shoot share share-dark dark
           shoot downloads downloads-ru light -AppleLanguages "(ru)" -AppleLocale ru_RU
           shoot share share light
           WAIT=190 shoot engine engine light

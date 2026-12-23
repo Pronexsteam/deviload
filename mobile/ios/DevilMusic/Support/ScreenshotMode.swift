@@ -12,7 +12,8 @@ enum ScreenshotMode {
         return arguments[at + 1]
     }
 
-    /// home, homescroll, search, album, player, clip, lyrics, library, liked, queue, settings, download, signin,
+    /// home, homescroll, search, album, artist, player, clip, lyrics, library, emptylibrary, liked, queue, settings,
+    /// download, signin, emptydownloads (the Downloads tab with nothing in it),
     /// sound, stats, downloads (the Downloads tab with made-up items), share (the Share → Deviload sheet) or engine
     /// (real downloads by link: a file through yt-dlp, a YouTube video through the core) or card (a SoundCloud
     /// card read by yt-dlp).
@@ -58,6 +59,21 @@ enum ScreenshotDriver {
             } else {
                 ScreenshotMode.ready("album")
             }
+        case "artist":
+            router.tab = .search
+            let page = try? await Core.find(ScreenshotMode.query, filter: .artists)
+            if let artist = page?.shelves.flatMap(\.items).first(where: { $0.kind == .artist }) {
+                router.searchPath.append(Destination.item(artist))
+            }
+            // The page marks "album" when it has loaded; an artist's page is given time instead.
+            ScreenshotMode.readyLater("artist", after: 12)
+        case "emptylibrary":
+            // Nothing liked, no playlists: what a new listener sees.
+            router.tab = .library
+            ScreenshotMode.readyLater("emptylibrary", after: 2)
+        case "emptydownloads":
+            router.tab = .downloads
+            ScreenshotMode.readyLater("emptydownloads", after: 2)
         case "clip":
             let songs = await someSongs()
             guard let first = songs.first else { ScreenshotMode.ready("clip"); return }
