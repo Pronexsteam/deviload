@@ -1,6 +1,7 @@
 // The sound by our own hands: speed with or without the pitch, six bands, a room, a walk around the head.
 // Nothing of Qt here, so tests/dsp.cpp can check it by numbers.
 #pragma once
+#include <cstddef>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -88,7 +89,7 @@ class Deck {
       // The last crumbs of a song are too short to be fitted: they go as they are.
       const size_t end = kept.size() - std::min(extra, kept.size()), from = size_t(at);
       if (!whole || from >= end) return false;
-      made.assign(kept.begin() + ptrdiff_t(from), kept.begin() + ptrdiff_t(end)); given = 0;
+      made.assign(kept.begin() + std::ptrdiff_t(from), kept.begin() + std::ptrdiff_t(end)); given = 0;
       for (size_t n = 0; n < made.size() && n < tail.size(); n++) { const float part = (n + 0.5f) / Lap; made[n] = {tail[n].l + (made[n].l - tail[n].l) * part, tail[n].r + (made[n].r - tail[n].r) * part}; }
       tail.clear(); at = double(end);
       return true;

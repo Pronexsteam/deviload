@@ -3,6 +3,7 @@
 #pragma once
 #include "dsp.h"
 #include "ff.h"
+#include <cstddef>
 #include <QByteArray>
 #include <atomic>
 #include <chrono>
@@ -136,11 +137,11 @@ private:
         if (at + double(sound.size()) / rate > w.end + 0.5 / rate) {
           // More than a block of it would mean that the file is wrong about its end.
           const size_t mine = at < w.end ? size_t(std::llround((w.end - at) * rate)) : 0;
-          beyond.insert(beyond.end(), sound.begin() + ptrdiff_t(std::min(mine, sound.size())), sound.end());
+          beyond.insert(beyond.end(), sound.begin() + std::ptrdiff_t(std::min(mine, sound.size())), sound.end());
           sound.resize(std::min(mine, sound.size()));
           if (beyond.size() > size_t(rate / 16)) { keep(std::move(sound), at); keep(std::move(beyond), w.end); beyond = {}; w.end = 1e18; return; }
         }
-        if (at < skip) { const auto less = std::min(sound.size(), size_t(std::llround((skip - at) * rate))); sound.erase(sound.begin(), sound.begin() + ptrdiff_t(less)); at += double(less) / rate; }
+        if (at < skip) { const auto less = std::min(sound.size(), size_t(std::llround((skip - at) * rate))); sound.erase(sound.begin(), sound.begin() + std::ptrdiff_t(less)); at += double(less) / rate; }
         keep(std::move(sound), at);
       };
       const auto decoded = [&] {
@@ -255,7 +256,7 @@ public:
         while (pieces.size() > 1 && pieces[1]->at <= to) { held -= pieces.front()->sound.size(); pieces.pop_front(); }
         const Held first = pieces.front();
         if (const auto less = size_t(std::max(0., (to - first->at) * rate)); less > 0 && less < first->sound.size()) {
-          auto rest = std::make_shared<Piece>(); rest->sound.assign(first->sound.begin() + ptrdiff_t(less), first->sound.end()); rest->at = first->at + double(less) / rate; rest->rate = rate;
+          auto rest = std::make_shared<Piece>(); rest->sound.assign(first->sound.begin() + std::ptrdiff_t(less), first->sound.end()); rest->at = first->at + double(less) / rate; rest->rate = rate;
           held -= less; pieces.front() = std::move(rest);
         }
       } else { pieces.clear(); held = 0; ended = false; target = to; turned = true; }

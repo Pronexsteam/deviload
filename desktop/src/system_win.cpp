@@ -33,6 +33,7 @@ struct BareFrame : QAbstractNativeEventFilter {
     if (msg->hwnd != window || !window) return false;
     if (msg->message == WM_NCACTIVATE) { *result = DefWindowProcW(window, WM_NCACTIVATE, msg->wParam, -1); clear(); return true; }
     if (msg->message == WM_NCPAINT) { clear(); *result = 0; return true; }
+    if (msg->message == WM_SIZE || msg->message == WM_SHOWWINDOW) bare();
     if (msg->message == WM_NCHITTEST && ours(msg->lParam)) { *result = HTCLIENT; return true; }
     return false;
   }
@@ -43,13 +44,23 @@ struct BareFrame : QAbstractNativeEventFilter {
     if (!ScreenToClient(window, &at) || !GetClientRect(window, &inner)) return false;
     const double scale = GetDpiForWindow(window) / 96.0; const int edge = IsZoomed(window) ? 0 : int(8 * scale);
     if (at.y >= 44 * scale) { buttons = false; return false; }
-    if (at.x >= inner.right - 142 * scale) { buttons = true; return false; }
+    if (!(GetWindowLongPtrW(window, GWL_STYLE) & WS_THICKFRAME)) return true;          // the whole screen: no keys, nothing to pull
+    if (at.x >= inner.right - 142 * scale) { bare(); buttons = true; return false; }
     if (at.y < edge || at.x < edge) return false;
     // Once on the way out Qt is asked, so that it puts out the light of its button.
     if (buttons) { buttons = false; if (!(GetAsyncKeyState(VK_LBUTTON) & 0x8000) && !(GetAsyncKeyState(VK_RBUTTON) & 0x8000)) return false; }
     return true;
   }
   bool buttons = false;
+  // Qt 6.10 paints the three keys in a window of its own over ours, and under the pointer they become a white square with no sign:
+  // its half clear white is given to Windows as if it were already mixed. That window is put away, Corner.qml draws them.
+  void bare() const {
+    for (HWND child = GetWindow(window, GW_CHILD), after; child; child = after) {
+      after = GetWindow(child, GW_HWNDNEXT);
+      wchar_t name[128]{}; GetClassNameW(child, name, 127);
+      if (wcsstr(name, L"_q_titlebar")) { ShowWindow(child, SW_HIDE); SetParent(child, HWND_MESSAGE); }
+    }
+  }
   void clear() const {
     RECT outer, inner; POINT at{0, 0};
     if (!GetWindowRect(window, &outer) || !GetClientRect(window, &inner) || !ClientToScreen(window, &at)) return;
@@ -177,7 +188,7 @@ void System::attach(quintptr window) {
   SetWindowPos(media->window, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
   // The installer makes the shortcuts a moment before or after the first start.
   if (installed()) QTimer::singleShot(6000, this, [] { freshIcons(); });
-  media->frame.clear();
+  media->frame.clear(); media->frame.bare();
   // Windows draws a thin frame of its own around the window, white where its theme is light: ours has none.
   const COLORREF none = 0xFFFFFFFE; const BOOL dark = TRUE;
   DwmSetWindowAttribute(media->window, 20 /* dark frame */, &dark, sizeof dark);

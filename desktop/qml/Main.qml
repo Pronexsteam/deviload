@@ -586,6 +586,7 @@ Window {
     Tool { sequences: ["F", qsTr("А")]; onActivated: Cut.full = !Cut.full }
     Tool { sequences: ["Ctrl+S", qsTr("Ctrl+Ы")]; onActivated: if (Cut.project.clips.length) Cut.saver() }
     // For checks: how long each frame of a movement took.
+    Corner { anchors.right: parent.right; z: 9500; of: home; visible: Ui.os === "windows" && !Ui.whole; ink: home.vast || opening.item ? "#ffffff" : Ui.ink }
     // The first half second: the sign is born while the covers of the home page arrive. It catches no click and nothing waits for it.
     Loader {
         id: opening; z: 9000; anchors.fill: parent; active: startArgs.indexOf("--minimized") < 0 && (startArgs.indexOf("--do") < 0 || startArgs.indexOf("--opening") >= 0)
@@ -636,8 +637,8 @@ Window {
         // Drawn for every size of the bar; a Mac paints it itself, on Linux nobody knows the colour of the bar and it keeps its tile.
         readonly property real dots: 16 * Screen.devicePixelRatio
         property bool pale: System.pale()
-        icon.mask: Ui.os === "mac"
-        icon.source: "qrc:/qt/qml/DevilMusic/tray-" + (Ui.os === "linux" ? "tile" : (pale || Ui.os === "mac" ? "ink-" : "") + (dots <= 16 ? 16 : dots <= 20 ? 20 : dots <= 24 ? 24 : 32)) + ".png"
+        icon.mask: Ui.os === "osx"
+        icon.source: "qrc:/qt/qml/DevilMusic/tray-" + (Ui.os === "linux" ? "tile" : (pale || Ui.os === "osx" ? "ink-" : "") + (dots <= 16 ? 16 : dots <= 20 ? 20 : dots <= 24 ? 24 : 32)) + ".png"
         onActivated: reason => { if (reason !== Native.SystemTrayIcon.Context) home.appear() }
         onMessageClicked: home.appear()
         menu: Native.Menu {

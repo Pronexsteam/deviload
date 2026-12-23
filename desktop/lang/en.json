@@ -1930,5 +1930,6 @@
  "Как в системе: ": "Same as the system: ",
  "Проверьте, что микрофон подключён и разрешён в настройках системы": "Check that the microphone is plugged in and allowed in the system settings",
  "Файл в корзине": "The file is in the trash",
- "Файлы в корзине": "The files are in the trash"
+ "Файлы в корзине": "The files are in the trash",
+ "Вернуть размер": "Restore size"
 }
