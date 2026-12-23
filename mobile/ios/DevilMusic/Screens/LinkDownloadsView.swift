@@ -14,8 +14,27 @@ struct LinkDownloadsView: View {
     var body: some View {
         NavigationStack {
             List {
+                // An empty page says first what this is, and the field under it is the one thing to do.
+                if store.jobs.isEmpty && store.preview == nil {
+                    Section {
+                        VStack(spacing: 10) {
+                            SignPlate(symbol: "link", side: 64)
+                            Text("Your downloads appear here").font(.title3.weight(.semibold)).multilineTextAlignment(.center)
+                            Text("They are saved in the Files app, On My iPhone, Devil Music, Deviload.")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 28)
+                        .padding(.bottom, 4)
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                    }
+                }
                 Section {
                     linkField
+                        .padding(.vertical, 4)
                     if store.probing {
                         HStack(spacing: 10) {
                             ProgressView()
@@ -74,20 +93,7 @@ struct LinkDownloadsView: View {
                     }
                 }
 
-                if store.jobs.isEmpty {
-                    Section {
-                        VStack(spacing: 10) {
-                            SignPlate(symbol: "link", side: 64)
-                            Text("Your downloads appear here").font(.headline)
-                            Text("They are saved in the Files app, On My iPhone, Devil Music, Deviload.")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                                .multilineTextAlignment(.center)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 24)
-                    }
-                } else {
+                if !store.jobs.isEmpty {
                     Section {
                         ForEach(store.jobs) { job in
                             LinkJobRow(job: job, play: { playing = $0 })
@@ -289,8 +295,20 @@ struct LinkJobRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
+            // A finished file is clear and carries a tick; one on its way is dimmed, so the two are told apart at a glance.
             LinkThumbnail(url: job.thumbnail, symbol: job.mode == .video ? "film" : "music.note", cornerRadius: 8)
                 .frame(width: 64, height: 44)
+                .opacity(job.state == .finished ? 1 : 0.45)
+                .overlay(alignment: .bottomTrailing) {
+                    if job.state == .finished {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 9, weight: .heavy))
+                            .foregroundStyle(Color.page)
+                            .frame(width: 18, height: 18)
+                            .background(Color.ink, in: Circle())
+                            .offset(x: 5, y: 5)
+                    }
+                }
             VStack(alignment: .leading, spacing: 4) {
                 Text(verbatim: job.title.isEmpty ? job.url : job.title)
                     .font(.subheadline.weight(.semibold))
