@@ -48,10 +48,7 @@ struct LibraryView: View {
     private func row(_ destination: Destination, _ title: LocalizedStringKey, _ symbol: String, _ count: Int, active: Bool = false) -> some View {
         NavigationLink(value: destination) {
             HStack(spacing: 14) {
-                Image(systemName: symbol)
-                    .font(.title3)
-                    .foregroundStyle(Color.devil)
-                    .frame(width: 30)
+                SignPlate(symbol: symbol, side: 34, tone: symbol == "heart.fill" ? Color.devil : Color.ink)
                 Text(title).font(.body)
                 Spacer()
                 if active {
@@ -192,7 +189,7 @@ struct PlayShuffleRow: View {
             }
             .buttonStyle(DevilGlassButtonStyle())
             DownloadButton(items: songs)
-                .foregroundStyle(Color.devil)
+                .foregroundStyle(Color.ink)
                 .capsuleGlass()
         }
         .fixedSize()
@@ -340,7 +337,7 @@ struct PlaylistsView: View {
         let groups = library.playlistGroups
         List {
             Button { name = ""; creating = true } label: {
-                Label("New Playlist", systemImage: "plus").foregroundStyle(Color.devil)
+                Label("New Playlist", systemImage: "plus").foregroundStyle(Color.ink)
             }
             pinnedTiles
             Section {
@@ -701,7 +698,7 @@ struct AddToPlaylistSheet: View {
         NavigationStack {
             List {
                 Button { name = ""; creating = true } label: {
-                    Label("New Playlist", systemImage: "plus").foregroundStyle(Color.devil)
+                    Label("New Playlist", systemImage: "plus").foregroundStyle(Color.ink)
                 }
                 ForEach(library.snapshot.playlists, id: \.id) { list in
                     Button {

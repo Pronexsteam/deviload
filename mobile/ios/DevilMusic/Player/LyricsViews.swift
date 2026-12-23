@@ -114,7 +114,7 @@ struct ActiveLyricLine: View {
                 GeometryReader { box in
                     let fraction = end > line.start ? min(1, max(0, (now - line.start) / (end - line.start))) : 0
                     Capsule()
-                        .fill(LinearGradient(colors: [Color.devil, Color.orange, Color.yellow], startPoint: .leading, endPoint: .trailing))
+                        .fill(Color.white)
                         .frame(width: max(4, box.size.width * fraction), height: 3)
                 }
                 .frame(height: 3)

@@ -48,7 +48,7 @@ struct NowPlayingWidget: Widget {
     }
 }
 
-private let devilRed = Color(red: 1, green: 0.176, blue: 0.333)
+private let devilRed = Color(red: 0.953, green: 0.192, blue: 0.290)
 
 struct NowPlayingWidgetView: View {
     let entry: NowPlayingEntry
@@ -116,9 +116,9 @@ struct NowPlayingWidgetView: View {
 private struct WidgetBackground: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 17.0, *) {
-            content.containerBackground(for: .widget) { Color(red: 0.08, green: 0.06, blue: 0.07) }
+            content.containerBackground(for: .widget) { Color(red: 0.063, green: 0.043, blue: 0.051) }
         } else {
-            content.padding().background(Color(red: 0.08, green: 0.06, blue: 0.07))
+            content.padding().background(Color(red: 0.063, green: 0.043, blue: 0.051))
         }
     }
 }

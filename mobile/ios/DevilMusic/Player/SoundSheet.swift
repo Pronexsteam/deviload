@@ -65,8 +65,8 @@ struct SoundSheet: View {
                                 .font(.subheadline.weight(.semibold))
                                 .padding(.horizontal, 14)
                                 .padding(.vertical, 8)
-                                .background(settings.preset == preset.key ? Color.devil : Color(uiColor: .tertiarySystemFill), in: Capsule())
-                                .foregroundStyle(settings.preset == preset.key ? Color.white : Color.primary)
+                                .background(settings.preset == preset.key ? Color.ink : Color.plate, in: Capsule())
+                                .foregroundStyle(settings.preset == preset.key ? Color.page : Color.primary)
                         }
                         .buttonStyle(.plain)
                     }
@@ -75,8 +75,8 @@ struct SoundSheet: View {
                             .font(.subheadline.weight(.semibold))
                             .padding(.horizontal, 14)
                             .padding(.vertical, 8)
-                            .background(Color.devil, in: Capsule())
-                            .foregroundStyle(.white)
+                            .background(Color.ink, in: Capsule())
+                            .foregroundStyle(Color.page)
                     }
                 }
             }
@@ -87,7 +87,7 @@ struct SoundSheet: View {
                         .frame(width: 38, alignment: .leading)
                         .foregroundStyle(.secondary)
                     Slider(value: Binding(get: { settings.bands[position] }, set: { settings.setBand(position, to: ($0 * 2).rounded() / 2) }), in: -12...12)
-                        .tint(Color.devil)
+                        .tint(Color.ink)
                     Text(verbatim: String(format: "%+.1f", settings.bands[position]))
                         .font(.caption.monospacedDigit())
                         .frame(width: 40, alignment: .trailing)
@@ -116,8 +116,8 @@ struct SoundSheet: View {
                             .font(.subheadline.weight(.semibold).monospacedDigit())
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 8)
-                            .background(chosen ? Color.devil : Color(uiColor: .tertiarySystemFill), in: Capsule())
-                            .foregroundStyle(chosen ? Color.white : Color.primary)
+                            .background(chosen ? Color.ink : Color.plate, in: Capsule())
+                            .foregroundStyle(chosen ? Color.page : Color.primary)
                     }
                     .buttonStyle(.plain)
                 }
@@ -129,7 +129,7 @@ struct SoundSheet: View {
             } maximumValueLabel: {
                 Image(systemName: "hare.fill").foregroundStyle(.secondary)
             }
-            .tint(Color.devil)
+            .tint(Color.ink)
             Text("The pitch stays the same at every speed.").font(.caption).foregroundStyle(.secondary)
         }
         .padding(.vertical, 4)

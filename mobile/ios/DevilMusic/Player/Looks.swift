@@ -231,8 +231,8 @@ struct LooksSheet: View {
                                         .font(.subheadline.weight(.semibold))
                                         .padding(.horizontal, 14)
                                         .padding(.vertical, 8)
-                                        .background(store.current == look ? Color.devil : Color(uiColor: .tertiarySystemFill), in: Capsule())
-                                        .foregroundStyle(store.current == look ? Color.white : Color.primary)
+                                        .background(store.current == look ? Color.ink : Color.plate, in: Capsule())
+                                        .foregroundStyle(store.current == look ? Color.page : Color.primary)
                                 }
                                 .buttonStyle(.plain)
                                 .contextMenu {

@@ -264,10 +264,11 @@ struct LinkThumbnail: View {
 
     var body: some View {
         ZStack {
-            LinearGradient(colors: [Color.devil.opacity(0.85), Color.purple.opacity(0.7)], startPoint: .topLeading, endPoint: .bottomTrailing)
+            // Until the picture comes: a quiet plate with the sign of what it is.
+            Color.plate
             Image(systemName: symbol)
                 .font(.system(size: 28, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.9))
+                .foregroundStyle(.secondary)
             if let address = URL(string: url), url.hasPrefix("https://") {
                 AsyncImage(url: address) { phase in
                     if let image = phase.image { image.resizable().scaledToFill() }
@@ -370,7 +371,7 @@ struct LinkJobRow: View {
             .accessibilityLabel(Text("Cancel Download"))
         case .failed, .cancelled:
             Button { store.retry(job.id) } label: {
-                Image(systemName: "arrow.clockwise.circle.fill").font(.title2).foregroundStyle(Color.devil)
+                Image(systemName: "arrow.clockwise.circle.fill").font(.title2).foregroundStyle(Color.ink)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(Text("Try Again"))
@@ -388,7 +389,7 @@ struct LinkJobRow: View {
                 }
                 Button(role: .destructive) { store.delete(job.id) } label: { Label("Delete", systemImage: "trash") }
             } label: {
-                Image(systemName: "ellipsis.circle").font(.title2).foregroundStyle(Color.devil)
+                Image(systemName: "ellipsis.circle").font(.title2).foregroundStyle(Color.ink)
             }
             .accessibilityLabel(Text("More"))
         }
