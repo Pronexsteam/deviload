@@ -376,13 +376,28 @@
   min-width: 34px;
 }
 @media (hover: hover) and (pointer: fine) {
-  #devil-music .music-track-row .music-track-actions {
+  /* A song's actions fade and slide in under the pointer, one after another, and leave the same way; they keep
+     their place, so nothing in the row moves. */
+  #devil-music .music-track-row .music-track-actions > * {
     opacity: 0;
-    transition: opacity 0.12s;
+    translate: 6px 0;
+    transition:
+      opacity 0.3s cubic-bezier(0.22, 1, 0.36, 1),
+      translate 0.3s cubic-bezier(0.22, 1, 0.36, 1);
   }
-  #devil-music .music-track-row:is(:hover, :focus-within) .music-track-actions,
-  #devil-music .music-track-row:has(details[open]) .music-track-actions {
+  #devil-music .music-track-row .music-track-actions > :nth-child(2) {
+    transition-delay: 0.03s;
+  }
+  #devil-music .music-track-row .music-track-actions > :nth-child(3) {
+    transition-delay: 0.06s;
+  }
+  #devil-music .music-track-row .music-track-actions > :nth-child(n + 4) {
+    transition-delay: 0.09s;
+  }
+  #devil-music .music-track-row:is(:hover, :focus-within) .music-track-actions > *,
+  #devil-music .music-track-row:has(details[open]) .music-track-actions > * {
     opacity: 1;
+    translate: 0 0;
   }
 }
 #devil-music .music-collection-banner {
@@ -600,6 +615,12 @@ body .music-queue-panel {
     to {
       opacity: 1;
     }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #devil-music .music-track-row .music-track-actions > * {
+    translate: none;
+    transition: none;
   }
 }
 @media (prefers-reduced-motion: reduce) {

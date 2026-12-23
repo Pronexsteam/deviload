@@ -19,7 +19,9 @@ export function wireMusicYield({
 }) {
   let settings = readYield(storage),
     state = { yielded: false },
-    acting = false;
+    acting = false,
+    // Whether another app is playing sound, as last heard (only known while the pause option is on).
+    otherPlaying = false;
   const box = document.createElement("fieldset");
   box.className = "music-catalog-context music-yield";
   const make = key => {
@@ -71,6 +73,7 @@ export function wireMusicYield({
         if (!acting) state = { yielded: false };
       });
   listen?.("other-audio", ({ payload }) => {
+    otherPlaying = !!payload;
     const next = yieldStep(state, { otherPlaying: !!payload, musicPlaying: isPlaying(), settings });
     state = { yielded: next.yielded };
     if (!next.action) return;
@@ -93,6 +96,13 @@ export function wireMusicYield({
   return {
     get settings() {
       return settings;
+    },
+    // The voice DJ keeps quiet while the music has stepped aside or another app plays sound.
+    get yielded() {
+      return state.yielded;
+    },
+    get otherPlaying() {
+      return settings.pause && otherPlaying;
     },
   };
 }

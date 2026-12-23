@@ -3,6 +3,8 @@ import { paintAmbient, ambientArtwork } from "./music-ambient-light.js";
 import { createArtworkWash } from "./artwork-wash.js";
 import { artworkCandidates } from "./music-artwork.js";
 import { createLyricPalette } from "./music-lyric-palette.js";
+import { onBeat } from "./beat.js";
+import { turnWithMusic } from "./music-turn.js";
 
 export function createMusicAmbient({
   dock,
@@ -32,7 +34,7 @@ export function createMusicAmbient({
     envelope = createAmbientEnvelope();
   const stage = document.getElementById("music-now-playing"),
     stageBackground = stage?.querySelector(".music-stage-background");
-  let frame = 0,
+  let beat = null,
     last = 0,
     ready = false,
     pending = null,
@@ -51,8 +53,8 @@ export function createMusicAmbient({
     onLevels(levels);
   };
   function stop() {
-    clearTimeout(frame);
-    frame = 0;
+    beat?.();
+    beat = null;
     last = 0;
     envelope.reset();
     paint([0, 0, 0]);
@@ -74,22 +76,17 @@ export function createMusicAmbient({
       });
     return pending;
   }
-  function tick() {
-    frame = 0;
-    const audio = getAudio(),
-      now = performance.now();
+  function tick(now) {
+    const audio = getAudio();
     if (disposed || !visible() || reduced.matches || audio.paused || audio.ended || audio.readyState < 3) {
       stop();
       return;
     }
-    if (!last || now - last >= 32) {
-      const signal = ready && !audio.muted && audio.volume > 0 ? sound.analyse(audio) : null;
-      paint(envelope.sample(signal, last ? (now - last) / 1000 : 1 / 30));
-      last = now;
-    }
-    // Unlike rAF, an audible main window can keep feeding the separate mini
-    // window while minimized. No second playback graph is created there.
-    frame = setTimeout(tick, 34);
+    // The beat goes on while the window is minimised, so an audible main window keeps feeding the separate mini
+    // window. No second playback graph is created there.
+    const signal = ready && !audio.muted && audio.volume > 0 ? sound.analyse(audio) : null;
+    paint(envelope.sample(signal, last ? (now - last) / 1000 : 1 / 30));
+    last = now;
   }
   function refresh() {
     if (disposed) return;
@@ -115,7 +112,7 @@ export function createMusicAmbient({
       return;
     }
     if (!ready) prepare();
-    if (!frame) frame = setTimeout(tick, 0);
+    beat ||= onBeat(tick);
   }
   const gesture = () => {
     if (enabled() && !reduced.matches) {
@@ -135,6 +132,7 @@ export function createMusicAmbient({
   for (const node of nodes)
     for (const event of ["playing", "pause", "waiting", "ended", "loadeddata", "seeked"])
       node.addEventListener(event, refresh);
+  for (const node of nodes) node.addEventListener("playing", turnWithMusic);
   refresh();
   const cleanup = () => {
     disposed = true;

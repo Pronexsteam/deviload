@@ -10,7 +10,7 @@ pub mod exact;
 pub mod equivalent;
 
 #[derive(Clone, Default, Deserialize, Serialize)]
-struct Entry { id: String, path: PathBuf, size: u64, modified: u128, hash: String, title: String, artist: String, album: String, duration: f64, image: bool, #[serde(default)] needs_scan:bool, #[serde(default)] lossless: Option<bool> }
+struct Entry { id: String, path: PathBuf, size: u64, modified: u128, hash: String, title: String, artist: String, album: String, duration: f64, image: bool, #[serde(default)] needs_scan:bool, #[serde(default)] own_tags:bool, #[serde(default)] lossless: Option<bool> }
 // Lossless audio: FLAC, ALAC, plain PCM (WAV/AIFF) and the other bit-exact codecs. MP3, AAC, Ogg and Opus are not.
 fn lossless_codec(codec:&str)->bool { matches!(codec,"flac"|"alac"|"wavpack"|"ape"|"tta"|"mlp"|"truehd") || codec.starts_with("pcm_") }
 // Files scanned before the codec was recorded: only extensions that are always lossless count; an .m4a may be AAC.
@@ -24,6 +24,8 @@ static SCANNING: AtomicBool = AtomicBool::new(false);
 static CANCEL: AtomicBool = AtomicBool::new(false);
 fn state() -> &'static Mutex<State> { STATE.get_or_init(|| Mutex::new(State::default())) }
 pub fn local_id(id: &str) -> bool { id.strip_prefix("local:").is_some_and(|s| s.len()==64 && s.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())) }
+// Songs of these kinds that were read before their tags were looked for in the right place are read once more.
+fn stream_tagged(path:&Path)->bool { path.extension().and_then(|v|v.to_str()).is_some_and(|s| ["ogg","opus"].contains(&s.to_ascii_lowercase().as_str())) }
 fn supported(path: &Path) -> bool { path.extension().and_then(|v|v.to_str()).is_some_and(|s| ["mp3","flac","wav","m4a","ogg","opus","aac","aiff","aif","alac","wma"].contains(&s.to_ascii_lowercase().as_str())) }
 fn stamp(path: &Path) -> Result<(u64,u128),String> { let m=path.metadata().map_err(|e|e.to_string())?;Ok((m.len(),m.modified().map_err(|e|e.to_string())?.duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos())) }
 fn load(dir: &Path) -> Result<(),String> {
@@ -47,7 +49,7 @@ fn fingerprint(path: &Path) -> Result<String,String> {
 // Spool bounded output to a temporary file so a damaged file cannot fill a pipe or memory.
 fn capture(cmd: &mut std::process::Command, limit: u64) -> Result<Vec<u8>,String> { capture_until(cmd,limit,&CANCEL) }
 // Reading one file for the player must not stop because a library scan was cancelled earlier.
-fn capture_until(cmd: &mut std::process::Command, limit: u64, stop: &AtomicBool) -> Result<Vec<u8>,String> {
+pub fn capture_until(cmd: &mut std::process::Command, limit: u64, stop: &AtomicBool) -> Result<Vec<u8>,String> {
     let mut temp=tempfile::tempfile().map_err(|e|e.to_string())?;
     let mut child=cmd.stdin(Stdio::null()).stdout(Stdio::from(temp.try_clone().map_err(|e|e.to_string())?)).stderr(Stdio::null()).spawn().map_err(|e|e.to_string())?;crate::child_job::bind(&child);
     let start=Instant::now();let status=loop{
@@ -59,10 +61,12 @@ fn capture_until(cmd: &mut std::process::Command, limit: u64, stop: &AtomicBool)
     use std::io::{Seek, SeekFrom};temp.seek(SeekFrom::Start(0)).map_err(|e|e.to_string())?;let mut data=Vec::new();temp.take(limit+1).read_to_end(&mut data).map_err(|e|e.to_string())?;if data.len() as u64>limit{return Err("Local music metadata could not be read.".into());}Ok(data)
 }
 fn inspect(path: &Path, dir: &Path, hash: &str) -> Result<(String,String,String,f64,bool,bool),String> {
-    let probe=crate::binary("ffprobe")?;let bytes=capture(crate::command(&probe).args(["-v","error","-protocol_whitelist","file,pipe","-max_alloc","33554432","-show_entries","format=duration:format_tags=title,artist,album:stream=codec_type,codec_name:stream_disposition=attached_pic","-of","json"]).arg(path),262144)?;
+    let probe=crate::binary("ffprobe")?;let bytes=capture(crate::command(&probe).args(["-v","error","-protocol_whitelist","file,pipe","-max_alloc","33554432","-show_entries","format=duration:format_tags=title,artist,album:stream=codec_type,codec_name:stream_tags=title,artist,album:stream_disposition=attached_pic","-of","json"]).arg(path),262144)?;
     let info:Value=serde_json::from_slice(&bytes).map_err(|e|e.to_string())?;
     if !info["streams"].as_array().is_some_and(|a|a.iter().any(|s|s["codec_type"]=="audio")){return Err("The selected file has no audio.".into());}
-    let tag=|key:&str|info["format"]["tags"].as_object().and_then(|tags|tags.iter().find(|(k,_)|k.eq_ignore_ascii_case(key))).and_then(|(_,v)|v.as_str()).unwrap_or("").chars().filter(|c|!c.is_control()).take(240).collect::<String>();
+    // Ogg and Opus keep their tags with the stream, everything else with the file.
+    let mut tags=vec![&info["format"]["tags"]];if let Some(streams)=info["streams"].as_array(){tags.extend(streams.iter().filter(|s|s["codec_type"]=="audio").map(|s|&s["tags"]));}
+    let tag=|key:&str|tags.iter().filter_map(|tags|tags.as_object()).flatten().find(|(k,v)|k.eq_ignore_ascii_case(key)&&v.as_str().is_some_and(|v|!v.trim().is_empty())).and_then(|(_,v)|v.as_str()).unwrap_or("").chars().filter(|c|!c.is_control()).take(240).collect::<String>();
     let title=tag("title");let title=if title.is_empty(){path.file_stem().unwrap_or_default().to_string_lossy().chars().take(240).collect()}else{title};
     let duration=info["format"]["duration"].as_str().and_then(|v|v.parse::<f64>().ok()).filter(|v|v.is_finite()&&*v>0.).unwrap_or(0.);
     let art=dir.join("music-local-art");fs::create_dir_all(&art).map_err(|e|e.to_string())?;
@@ -89,11 +93,11 @@ fn scan(roots: Vec<PathBuf>) -> Result<(),String> {
         state().lock().unwrap().scanned+=1;
         let result=(||{
             let (size,modified)=stamp(&path)?;
-            if by_path.get(&path).is_some_and(|e|!e.needs_scan&&e.size==size&&e.modified==modified){return Ok(());}
+            if by_path.get(&path).is_some_and(|e|!e.needs_scan&&e.size==size&&e.modified==modified&&(e.own_tags||!e.artist.is_empty()||!stream_tagged(&e.path))){return Ok(());}
             let hash=fingerprint(&path)?;
             let id=by_path.get(&path).map(|e|e.id.clone()).or_else(||by_hash.get(&hash).cloned()).or_else(||seen_hash.get(&hash).cloned()).unwrap_or_else(||format!("local:{hash}"));
             let (title,artist,album,duration,image,lossless)=inspect(&path,&dir,&hash)?;
-            let entry=Entry{id:id.clone(),path,size,modified,hash:hash.clone(),title,artist,album,duration,image,needs_scan:false,lossless:Some(lossless)};seen_hash.insert(hash,id.clone());
+            let entry=Entry{id:id.clone(),path,size,modified,hash:hash.clone(),title,artist,album,duration,image,needs_scan:false,own_tags:true,lossless:Some(lossless)};seen_hash.insert(hash,id.clone());
             let mut s=state().lock().map_err(|e|e.to_string())?;s.index.entries.insert(id,entry);s.changed+=1;
             if s.changed%100==0 {save(&s)?;}Ok::<(),String>(())
         })();
@@ -133,6 +137,45 @@ fn page(s:&mut State,offset:usize,generation:Option<u64>)->Result<Value,String>{
     else if generation!=Some(s.generation){return Err("The local music list changed. Refresh it and try again.".into());}
     let items:Vec<_>=s.snapshot.iter().skip(offset).take(400).map(|e|json!({"id":e.id,"kind":"song","title":e.title,"subtitle":e.artist,"artists":if e.artist.is_empty(){vec![]}else{vec![e.artist.clone()]},"album":e.album,"duration":e.duration,"contentHash":e.hash,"lossless":e.lossless.unwrap_or_else(||lossless_by_name(&e.path)),"image":if e.image{format!("music-art://localhost/{}.jpg",e.hash)}else{String::new()}})).collect();
     Ok(json!({"items":items,"total":s.snapshot.len(),"generation":s.generation,"scanning":SCANNING.load(Ordering::Acquire),"scanned":s.scanned,"changed":s.changed,"failed":s.failed,"error":s.error}))
+}
+/// A path as people write it, without Windows' own prefix.
+#[cfg(feature="music-core")]
+pub(crate) fn shown(path:&Path)->String {
+    let text=path.to_string_lossy();
+    if let Some(rest)=text.strip_prefix(r"\\?\UNC\"){return format!(r"\\{rest}");}
+    text.strip_prefix(r"\\?\").unwrap_or(&text).to_owned()
+}
+/// The same index for the player without a window: folders in, songs out. Files are only read.
+#[cfg(feature="music-core")]
+pub(crate) fn core(command:&str,args:&Value,dir:&Path)->Result<Value,String>{
+    load(dir)?;
+    match command {
+        "localAdd"=>{
+            if SCANNING.load(Ordering::Acquire){return Err("Still reading the last folder".into());}
+            {let mut s=state().lock().map_err(|e|e.to_string())?;
+                for path in args["paths"].as_array().into_iter().flatten().filter_map(Value::as_str){if let Ok(path)=Path::new(path).canonicalize(){if !s.index.roots.contains(&path){s.index.roots.push(path);}}}
+                save(&s)?;}
+            begin().map(Value::from)
+        }
+        "localDrop"=>{
+            if SCANNING.load(Ordering::Acquire){CANCEL.store(true,Ordering::Relaxed);let start=Instant::now();while SCANNING.load(Ordering::Acquire)&&start.elapsed()<Duration::from_secs(16){std::thread::sleep(Duration::from_millis(40));}}
+            let mut s=state().lock().map_err(|e|e.to_string())?;let gone=args["path"].as_str().unwrap_or("");
+            s.index.roots.retain(|root|shown(root)!=gone);let roots=s.index.roots.clone();
+            s.index.entries.retain(|_,e|roots.iter().any(|root|e.path.starts_with(root)));save(&s)?;Ok(Value::Null)
+        }
+        "localScan"=>begin().map(Value::from),
+        "localLyrics"=>Ok(local_lyrics(&source(args["id"].as_str().unwrap_or(""),dir)?)),
+        "localList"=>{
+            let (roots,entries,scanned,failed)={let s=state().lock().map_err(|e|e.to_string())?;(s.index.roots.clone(),s.index.entries.values().cloned().collect::<Vec<_>>(),s.scanned,s.failed)};
+            let art=dir.join("music-local-art");
+            let mut entries:Vec<_>=entries.into_iter().filter(|e|e.path.is_file()).collect();
+            entries.sort_by_cached_key(|e|(e.artist.to_lowercase(),e.album.to_lowercase(),e.path.clone()));
+            let items:Vec<_>=entries.iter().map(|e|json!({"id":e.id,"title":e.title,"artist":e.artist,"album":e.album,"duration":e.duration,"file":shown(&e.path),
+                "lossless":e.lossless.unwrap_or_else(||lossless_by_name(&e.path)),"cover":if e.image{shown(&art.join(format!("{}.jpg",e.hash)))}else{String::new()}})).collect();
+            Ok(json!({"roots":roots.iter().map(|root|shown(root)).collect::<Vec<_>>(),"items":items,"scanning":SCANNING.load(Ordering::Acquire),"scanned":scanned,"failed":failed}))
+        }
+        _=>Err("Unknown command".into())
+    }
 }
 pub fn source(id:&str,dir:&Path)->Result<PathBuf,String>{
     if !local_id(id){return Err("Invalid local music track.".into());}load(dir)?;
@@ -181,7 +224,8 @@ pub async fn music_local_lyrics(engine:tauri::State<'_,crate::Engine>,id:String)
 }
 pub fn artwork(app:&tauri::AppHandle,request:tauri::http::Request<Vec<u8>>)->tauri::http::Response<Vec<u8>>{
     let name=request.uri().path().trim_start_matches('/');let valid=name.strip_suffix(".jpg").is_some_and(|hash|local_id(&format!("local:{hash}")));
-    let data=if valid {app.try_state::<crate::Engine>().and_then(|engine|{let path=engine.dir.join("music-local-art").join(name);if path.metadata().ok()?.len()>1_048_576{return None;}fs::read(path).ok()})}else{None};
+    let data=if let Some(cover)=name.strip_prefix("library-") {app.try_state::<crate::Engine>().and_then(|engine|crate::library_card::read_cover(&engine.dir,cover))}
+        else if valid {app.try_state::<crate::Engine>().and_then(|engine|{let path=engine.dir.join("music-local-art").join(name);if path.metadata().ok()?.len()>1_048_576{return None;}fs::read(path).ok()})}else{None};
     tauri::http::Response::builder().status(if data.is_some(){200}else{404}).header("Content-Type","image/jpeg").header("Access-Control-Allow-Origin","*").header("Cache-Control","private, max-age=86400").body(data.unwrap_or_default()).unwrap()
 }
 

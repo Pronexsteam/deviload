@@ -1,219 +1,94 @@
 name: Release
 
-# Pushing a tag like v2.0.0 builds Deviload for Windows, macOS and Linux on GitHub's
-# runners and publishes them as the latest release. Every build is signed for
-# in-app updates; the last job joins their entries into one update feed, so a
-# single release updates all three systems.
+# Pushing a tag like v2.20.0 builds Deviload for Windows, macOS and Linux on GitHub's runners and
+# publishes it as the latest release. Every package an installed copy updates to is signed with the
+# updater key, and one update feed serves all three systems.
 on:
   push:
     tags: ['v*']
 
 permissions:
   contents: write
+  actions: read
 
 jobs:
-  # A draft release with its notes comes first, so the three systems build at the same time and each
-  # uploads its own packages into it; the feed job publishes it only when all of them succeeded.
   prepare:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - name: Check that the tag matches the app version
+      - name: Check that the tag matches the version everywhere
         run: |
-          version="$(node -p 'require("./package.json").version')"
-          if [ "v$version" != "$GITHUB_REF_NAME" ]; then echo "Tag $GITHUB_REF_NAME does not match version $version"; exit 1; fi
-      - name: Create the draft release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          # Hand-written notes in .github/release-notes/<tag>.md win over generated ones.
-          notes=".github/release-notes/${GITHUB_REF_NAME}.md"
-          if [ -f "$notes" ]; then source=(--notes-file "$notes"); else source=(--generate-notes); fi
-          gh release create "$GITHUB_REF_NAME" --draft --title "Deviload $GITHUB_REF_NAME" "${source[@]}" --repo "$GITHUB_REPOSITORY"
-
-  windows:
-    needs: prepare
-    runs-on: windows-latest
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - uses: dtolnay/rust-toolchain@stable
-      - run: npm ci
-      - run: npm run check
-      - run: npm test
-      - name: Check that the tag matches the app version
-        shell: pwsh
-        run: |
-          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          if ("v$version" -ne "${{ github.ref_name }}") { throw "Tag ${{ github.ref_name }} does not match version $version" }
-      - name: Fetch yt-dlp, FFmpeg and Deno
-        run: pwsh -File scripts/fetch-tools.ps1
-      - run: cargo test --manifest-path src-tauri/Cargo.toml --locked
-      - name: Build the installer, the portable zip and latest.json
-        shell: pwsh
-        env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          DEVILOAD_LASTFM_KEY: ${{ secrets.LASTFM_API_KEY }}
-          DEVILOAD_LASTFM_SECRET: ${{ secrets.LASTFM_SHARED_SECRET }}
-        run: ./scripts/package.ps1
-      - name: Upload the Windows packages
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $files = Get-ChildItem dist -File | Where-Object { $_.Extension -in '.exe', '.zip', '.json' } | ForEach-Object { $_.FullName }
-          gh release upload "${{ github.ref_name }}" @files
-          if ($LASTEXITCODE -ne 0) { throw "Uploading the Windows packages failed with exit code $LASTEXITCODE" }
-      # The Windows part of the update feed; the feed job adds the other systems.
-      - uses: actions/upload-artifact@v4
-        with:
-          name: feed-windows
-          path: dist/latest.json
-          if-no-files-found: error
-
-  # An unsigned macOS test build with yt-dlp, FFmpeg and Deno inside the app, and
-  # the same app packed for in-app updates.
-  macos:
-    needs: prepare
-    runs-on: macos-latest
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-darwin,x86_64-apple-darwin
-      - run: npm ci
-      - name: Fetch yt-dlp, FFmpeg and Deno for macOS
-        run: bash scripts/fetch-tools-macos.sh
-      - name: Build the app
-        env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          DEVILOAD_LASTFM_KEY: ${{ secrets.LASTFM_API_KEY }}
-          DEVILOAD_LASTFM_SECRET: ${{ secrets.LASTFM_SHARED_SECRET }}
-        run: npm run tauri build -- --target universal-apple-darwin --bundles app --config src-tauri/tauri.macos-bundle.conf.json --config '{"bundle":{"createUpdaterArtifacts":true}}'
-      - name: Attach the app to the release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
           version="${GITHUB_REF_NAME#v}"
-          bundle="src-tauri/target/universal-apple-darwin/release/bundle/macos"
-          ditto -c -k --keepParent "$bundle/Deviload.app" "Deviload-${version}-macos-test.zip"
-          cp "$bundle/Deviload.app.tar.gz" "Deviload-${version}-macos.app.tar.gz"
-          gh release upload "$GITHUB_REF_NAME" "Deviload-${version}-macos-test.zip" "Deviload-${version}-macos.app.tar.gz"
-          # One universal app serves both processor types.
-          url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/Deviload-${version}-macos.app.tar.gz"
-          SIGNATURE="$(cat "$bundle/Deviload.app.tar.gz.sig")" URL="$url" node -e '
-            const entry = {signature:process.env.SIGNATURE.trim(), url:process.env.URL};
-            require("fs").writeFileSync("feed-macos.json", JSON.stringify({"darwin-aarch64":entry, "darwin-x86_64":entry}));'
-      - uses: actions/upload-artifact@v4
-        with:
-          name: feed-macos
-          path: feed-macos.json
-          if-no-files-found: error
+          app="$(node -p 'require("./package.json").version')"
+          player="$(sed -n 's/^project(DevilMusic VERSION \([0-9.]*\).*/\1/p' desktop/CMakeLists.txt)"
+          setup="$(node -p 'require("./desktop/installer/src-tauri/tauri.conf.json").version')"
+          for one in "$app" "$player" "$setup"; do
+            if [ "$one" != "$version" ]; then echo "::error::Tag $GITHUB_REF_NAME, but found version $one"; exit 1; fi
+          done
+          test -s ".github/release-notes/${GITHUB_REF_NAME}.md"
 
-  # A Debian package and an AppImage for x86_64; the AppImage updates itself.
-  linux:
+  # The three systems are built, started and photographed by the same workflow that checks every push.
+  build:
     needs: prepare
-    runs-on: ubuntu-22.04
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - uses: dtolnay/rust-toolchain@stable
-      - name: Install the libraries Tauri builds against
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y squashfs-tools libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libxdo-dev libssl-dev libfuse2 gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav
-      - run: npm ci
-      - name: Fetch yt-dlp, FFmpeg and Deno for Linux
-        run: bash scripts/fetch-tools-linux.sh
-      - run: cargo test --manifest-path src-tauri/Cargo.toml --locked
-      - name: Build the Debian package and the AppImage
-        env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          DEVILOAD_LASTFM_KEY: ${{ secrets.LASTFM_API_KEY }}
-          DEVILOAD_LASTFM_SECRET: ${{ secrets.LASTFM_SHARED_SECRET }}
-        run: npm run tauri build
-      - name: Attach the packages to the release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          version="${GITHUB_REF_NAME#v}"
-          bundle="src-tauri/target/release/bundle"
-          deb="$(ls "$bundle"/deb/*.deb | head -n 1)"
-          appimage="$(ls "$bundle"/appimage/*.AppImage | head -n 1)"
-          python3 scripts/check-appimage-permissions.py "$appimage"
-          # For the log: engines that lost the executable bit run from a copy (see runnable() in lib.rs).
-          dpkg-deb -c "$deb" | grep -E '/bin/(yt-dlp|ffmpeg|ffprobe|deno)$' || true
-          cp "$deb" "Deviload-${version}-amd64.deb"
-          cp "$appimage" "Deviload-${version}-x86_64.AppImage"
-          gh release upload "$GITHUB_REF_NAME" "Deviload-${version}-amd64.deb" "Deviload-${version}-x86_64.AppImage"
-          url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/Deviload-${version}-x86_64.AppImage"
-          SIGNATURE="$(cat "$appimage.sig")" URL="$url" node -e '
-            const entry = {signature:process.env.SIGNATURE.trim(), url:process.env.URL};
-            require("fs").writeFileSync("feed-linux.json", JSON.stringify({"linux-x86_64":entry}));'
-      - uses: actions/upload-artifact@v4
-        with:
-          name: feed-linux
-          path: feed-linux.json
-          if-no-files-found: error
+    uses: ./.github/workflows/desktop.yml
+    secrets: inherit
 
-  # Keep the release a draft until every platform has built successfully.
-  feed:
-    needs: [prepare, windows, macos, linux]
-    if: needs.windows.result == 'success' && needs.macos.result == 'success' && needs.linux.result == 'success'
+  # Runs only when all three systems were built. The release stays a draft until everything is in it.
+  publish:
+    needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - uses: actions/download-artifact@v4
         with:
-          pattern: feed-*
-          path: feeds
-      - name: Join the entries
+          pattern: '*-packages'
+          path: built
+      - name: Name the packages
         run: |
-          node -e '
-            const fs = require("fs");
-            const feed = JSON.parse(fs.readFileSync("feeds/feed-windows/latest.json", "utf8"));
-            for (const name of ["feed-macos/feed-macos.json", "feed-linux/feed-linux.json"]) {
-              if (fs.existsSync("feeds/" + name)) Object.assign(feed.platforms, JSON.parse(fs.readFileSync("feeds/" + name, "utf8")));
-            }
-            fs.writeFileSync("latest.json", JSON.stringify(feed, null, 2));
-            console.log(Object.keys(feed.platforms).join(", "));'
-      - name: Replace latest.json in the release
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"; mkdir dist
+          cp built/windows-packages/*-setup.exe "dist/Deviload-$version-setup.exe"
+          (cd built/windows-packages/Deviload && zip -qr "$GITHUB_WORKSPACE/dist/Deviload-$version-windows-x64-portable.zip" .)
+          for name in "macos.zip" "macos.app.tar.gz"; do cp "built/macos-packages/Deviload-$version-$name" dist/; done
+          for name in "x86_64.AppImage" "amd64.deb"; do cp "built/linux-packages/Deviload-$version-$name" dist/; done
+          ls -l dist
+      - name: Sign what installed copies update to and write the feed
         env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$GITHUB_REF_NAME" latest.json --clobber --repo "$GITHUB_REPOSITORY"
-      - name: Publish only after all platform packages are ready
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release edit "${{ github.ref_name }}" --draft=false --latest --repo "$GITHUB_REPOSITORY"
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          for name in setup.exe macos.app.tar.gz x86_64.AppImage; do npx --yes @tauri-apps/cli@2 signer sign "dist/Deviload-$version-$name" > /dev/null; done
+          mkdir signatures; mv dist/*.sig signatures/
+          VERSION="$version" node -e '
+            const fs = require("fs"), version = process.env.VERSION, place = `https://github.com/${process.env.GITHUB_REPOSITORY}/releases`;
+            const entry = name => ({ signature: fs.readFileSync(`signatures/Deviload-${version}-${name}.sig`, "utf8").trim(), url: `${place}/download/v${version}/Deviload-${version}-${name}` });
+            const mac = entry("macos.app.tar.gz");
+            const feed = { version, notes: `${place}/tag/v${version}`, pub_date: new Date().toISOString().replace(/\.\d+Z$/, "Z"),
+              platforms: { "windows-x86_64": entry("setup.exe"), "darwin-aarch64": mac, "darwin-x86_64": mac, "linux-x86_64": entry("x86_64.AppImage") } };
+            fs.writeFileSync("dist/latest.json", JSON.stringify(feed, null, 2)); console.log(Object.keys(feed.platforms).join(", "));'
+      - name: Publish
+        run: |
+          set -euo pipefail
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "Deviload $GITHUB_REF_NAME" --notes-file ".github/release-notes/${GITHUB_REF_NAME}.md" --repo "$GITHUB_REPOSITORY"
+          gh release upload "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY"
+          gh release edit "$GITHUB_REF_NAME" --draft=false --latest --repo "$GITHUB_REPOSITORY"
       # The update feed also lives on the updates branch: files served from there
       # are not counted as release downloads, so the download badge counts people.
       - name: Publish the update feed
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
-          set -euxo pipefail
+          set -euo pipefail
           feed="$RUNNER_TEMP/feed"
-          remote="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-          git clone --quiet --depth 1 --branch updates "$remote" "$feed"
-          cp latest.json "$feed/latest.json"
+          git clone --quiet --depth 1 --branch updates "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$feed"
+          cp dist/latest.json "$feed/latest.json"
           cd "$feed"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

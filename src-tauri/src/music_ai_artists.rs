@@ -30,7 +30,7 @@ fn names(csv: &str) -> Vec<String> {
     out
 }
 
-fn download(proxy: &str) -> Result<Vec<String>, String> {
+pub(crate) fn download(proxy: &str) -> Result<Vec<String>, String> {
     let _ = rustls::crypto::ring::default_provider().install_default();
     let mut builder = reqwest::blocking::Client::builder().timeout(Duration::from_secs(20)).connect_timeout(Duration::from_secs(6))
         .user_agent(concat!("Deviload/", env!("CARGO_PKG_VERSION")));

@@ -105,8 +105,10 @@ fn worker(latest: Arc<Mutex<Latest>>) {
 }
 
 #[tauri::command]
-pub fn music_presence(window: tauri::WebviewWindow, mut presence: Presence) -> bool {
-    if window.label() != "main" || !configured() { return false; }
+pub fn music_presence(window: tauri::WebviewWindow, presence: Presence) -> bool { window.label() == "main" && show(presence) }
+
+pub(crate) fn show(mut presence: Presence) -> bool {
+    if !configured() { return false; }
     presence.title = clean(&presence.title);
     presence.artist = clean(&presence.artist);
     if !presence.enabled || presence.private_session { presence = Presence::default(); }

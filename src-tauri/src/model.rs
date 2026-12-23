@@ -59,6 +59,9 @@ pub struct Options {
     pub gallery_items: Vec<u32>,
     #[serde(default)]
     pub gallery_fingerprint: String,
+    // The library collection the finished files belong to; not part of what makes two downloads the same.
+    #[serde(default)]
+    pub collection: String,
 }
 
 fn default_container() -> String { "mp4".into() }
@@ -98,7 +101,7 @@ impl Default for Options {
             format_id: String::new(), format_has_audio: false, container: default_container(),
             audio_format_id: String::new(), audio_language: String::new(),
             subtitle_languages: default_subtitle_languages(), subtitle_auto: true, source_size: None,
-            download_engine: String::new(), gallery_items: vec![], gallery_fingerprint: String::new(),
+            download_engine: String::new(), gallery_items: vec![], gallery_fingerprint: String::new(), collection: String::new(),
         }
     }
 }
@@ -121,10 +124,11 @@ impl Options {
         } else if !self.gallery_items.is_empty() || !self.gallery_fingerprint.is_empty() {
             return Err("Gallery choices require the gallery download engine".into());
         }
-        if !["best", "1080", "720", "480", "mp3", "flac", "wav"].contains(&self.quality.as_str()) {
+        if !["best", "1080", "720", "480", "mp3", "opus", "flac", "wav"].contains(&self.quality.as_str()) {
             return Err("Unknown format".into());
         }
         if !["", "custom", "music", "archive", "mobile", "maximum"].contains(&self.profile.as_str()) { return Err("Unknown download profile".into()); }
+        if self.collection.chars().count() > 60 || self.collection.chars().any(char::is_control) { return Err("A collection name is up to 60 characters".into()); }
         if !PathBuf::from(&self.folder).is_absolute() {
             return Err("Enter the full path to the save folder".into());
         }
@@ -193,7 +197,9 @@ impl Options {
             else { "bestaudio".into() };
         if self.audio_only() {
             return if !self.audio_format_id.is_empty() || !self.audio_language.is_empty() { audio }
-                else if !self.format_id.is_empty() { self.format_id.clone() } else { "bestaudio/best".into() };
+                else if !self.format_id.is_empty() { self.format_id.clone() }
+                // An Opus stream goes into the file as it is; only a site without one is converted.
+                else if self.quality == "opus" { "bestaudio[acodec^=opus]/bestaudio/best".into() } else { "bestaudio/best".into() };
         }
         if !self.format_id.is_empty() {
             return if self.format_has_audio { self.format_id.clone() }
@@ -238,16 +244,16 @@ impl Options {
                 "chapter:%(title)s - %(section_number)02d %(section_title)s.%(ext)s".into()]);
         }
         match self.quality.as_str() {
-            "mp3" | "flac" | "wav" => {
+            "mp3" | "opus" | "flac" | "wav" => {
                 a.extend(["-x".into(), "--audio-format".into(), self.quality.clone(), "--add-metadata".into()]);
                 if self.quality == "mp3" { a.extend(["--audio-quality".into(), "320K".into()]); }
-                if ["mp3", "flac"].contains(&self.quality.as_str()) { a.push("--embed-thumbnail".into()); }
+                if ["mp3", "opus", "flac"].contains(&self.quality.as_str()) { a.push("--embed-thumbnail".into()); }
                 ()
             }
             _ => (),
         };
         a.extend(["-f".into(), self.format_selector()]);
-        if !["mp3", "flac", "wav"].contains(&self.quality.as_str()) {
+        if !self.audio_only() {
             let container = if self.profile == "mobile" { "mp4" } else { self.container.as_str() };
             // Apply the container even when the source already has both streams. Incompatible codecs produce an explicit FFmpeg error.
             a.extend(["--merge-output-format".into(), container.into(), "--remux-video".into(), container.into()]);
@@ -334,7 +340,7 @@ impl Options {
         dir.join(format!("archive-v2-{hash:016x}.txt"))
     }
 
-    pub fn audio_only(&self) -> bool { ["mp3", "flac", "wav"].contains(&self.quality.as_str()) }
+    pub fn audio_only(&self) -> bool { ["mp3", "opus", "flac", "wav"].contains(&self.quality.as_str()) }
 
     // The layout media servers recognise: a video is an episode of its channel, dated
     // and grouped by year; music goes by artist and album.
@@ -658,6 +664,10 @@ mod tests {
         assert!(!a.contains(&"--cookies".into()));
         let selected = Options { playlist_items: "1-10,15".into(), ..o.clone() };
         assert!(selected.args("https://example.com", std::path::Path::new("/tmp")).contains(&"1-10,15".into()));
+        // A single place written as a range stays that one place (a watched playlist's new video), not "the first N".
+        let one = Options { playlist_items: "37-37".into(), ..o.clone() };
+        one.validate().unwrap();
+        assert!(one.args("https://example.com", std::path::Path::new("/tmp")).windows(2).any(|v| v == ["--playlist-items", "37-37"]));
     }
     #[test] fn invalid_playlist_and_mixed_cookie_sources_are_rejected() {
         let o = Options { playlist: true, playlist_items: "1-2;--exec".into(), ..Default::default() };
@@ -708,6 +718,17 @@ mod tests {
         assert!(audio.args("https://example.com/video", std::path::Path::new("/tmp"))
             .windows(2).any(|part| part == ["-f", "251"]));
         assert!(Options { format_id: "bad;echo".into(), ..o }.validate().is_err());
+    }
+    #[test] fn opus_takes_the_sites_own_stream_with_tags_and_cover() {
+        let o = Options { quality: "opus".into(), ..Default::default() };
+        o.validate().unwrap();
+        assert!(o.audio_only());
+        let args = o.args("https://example.com/video", std::path::Path::new("/tmp"));
+        assert!(args.windows(2).any(|part| part == ["-f", "bestaudio[acodec^=opus]/bestaudio/best"]));
+        assert!(args.windows(2).any(|part| part == ["--audio-format", "opus"]));
+        assert!(args.iter().any(|part| part == "--embed-thumbnail"));
+        assert!(!args.iter().any(|part| part == "--audio-quality" || part == "--merge-output-format"));
+        assert_eq!(Options { format_id: "251".into(), ..o }.format_selector(), "251");
     }
     #[test] fn clip_and_organization_arguments_are_validated() {
         let o = Options { clip_start: Some(12.5), clip_end: Some(27.0), clip_format: "gif".into(),

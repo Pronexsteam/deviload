@@ -8,6 +8,12 @@ export const THEMES = Object.freeze([
   "aurora",
   "prism",
   "live",
+  "eclipse",
+  "neon",
+  "ocean",
+  "ember",
+  "forest",
+  "sakura",
   "noir",
   "vinyl",
   "paper",
@@ -19,6 +25,12 @@ const themeLabels = {
   aurora: "Aurora",
   prism: "Prism",
   live: "Live",
+  eclipse: "Eclipse",
+  neon: "Neon",
+  ocean: "Ocean",
+  ember: "Ember",
+  forest: "Forest",
+  sakura: "Sakura",
   noir: "Noir",
   vinyl: "Vinyl",
   paper: "Paper",
@@ -27,11 +39,18 @@ const themeLabels = {
 // Palette themes reuse a base theme's rules and only change its colours.
 export const THEME_BASE = Object.freeze({
   noir: "prism",
+  neon: "prism",
+  ocean: "prism",
+  ember: "prism",
+  forest: "prism",
+  sakura: "glass-light",
   vinyl: "prism",
   paper: "glass-light",
   custom: "ambient",
   // Ambient with the playing song's video behind Devil Music instead of the cover wash.
   live: "ambient",
+  // The 2.20 anniversary theme, paired with the eclipse icon: Prism's rules on a black disc with a red corona.
+  eclipse: "prism",
 });
 export const themeBase = theme => THEME_BASE[theme] || theme;
 export const THEME_COLLECTION_KEY = "deviload-theme-collection";

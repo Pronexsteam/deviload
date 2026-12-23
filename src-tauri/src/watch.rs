@@ -1,4 +1,7 @@
 // Watched channels and playlists: new entries are queued as ordinary downloads.
+// A channel's new videos download one by one; a playlist's new videos download through
+// the playlist itself, by their place in it, so they land in the playlist's folder with
+// its numbering, like the first download of that playlist did.
 // An artist is watched through the Releases tab of their channel: every album, EP
 // or single there is a playlist, downloaded whole into an artist / album folder.
 use crate::{binary, model::{self, Options}, now_seconds, queue_urls, save, ytdlp_command, Engine};
@@ -38,17 +41,19 @@ pub struct Watch {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct WatchView { id: u64, url: String, title: String, quality: String, checked_at: u64, queued: u64, error: String, kind: String }
+pub struct WatchView { id: u64, url: String, title: String, quality: String, checked_at: u64, queued: u64, error: String, kind: String, collection: String, syncs: bool }
 
 impl From<&Watch> for WatchView {
     fn from(w: &Watch) -> Self {
         Self { id: w.id, url: w.url.clone(), title: w.title.clone(), quality: w.options.quality.clone(),
-            checked_at: w.checked_at, queued: w.queued, error: w.error.clone(), kind: w.kind.clone() }
+            checked_at: w.checked_at, queued: w.queued, error: w.error.clone(), kind: w.kind.clone(),
+            collection: w.options.collection.clone(), syncs: is_playlist(w) }
     }
 }
 
+// `index` is the entry's 1-based place in the list as yt-dlp numbers it (`--playlist-items`).
 #[derive(Debug, PartialEq)]
-pub struct Entry { pub key: String, pub url: String }
+pub struct Entry { pub key: String, pub url: String, pub index: usize }
 
 fn watch_file(dir: &Path) -> PathBuf { dir.join("watches.json") }
 
@@ -103,14 +108,15 @@ pub fn artist_address(url: &str) -> Result<String, String> {
 pub fn parse_entries(info: &serde_json::Value) -> (String, Vec<Entry>) {
     let title = ["title", "channel", "uploader"].iter().find_map(|key| info[*key].as_str())
         .unwrap_or("").chars().take(160).collect();
-    let entries = info["entries"].as_array().into_iter().flatten().filter_map(|item| {
+    let entries = info["entries"].as_array().into_iter().flatten().enumerate().filter_map(|(position, item)| {
         // Nested lists are channel tabs, not videos.
         if item.is_null() || item["_type"].as_str() == Some("playlist") { return None; }
         let url = ["url", "webpage_url"].iter().filter_map(|key| item[*key].as_str())
             .find(|value| value.starts_with("http://") || value.starts_with("https://"))?;
         let url = model::parse_urls(url).ok()?.into_iter().next()?;
         let key = item["id"].as_str().filter(|id| !id.is_empty() && id.len() <= 100).map_or_else(|| url.clone(), str::to_owned);
-        Some(Entry { key, url })
+        // Skipped items still hold their place, so the count runs over the whole list.
+        Some(Entry { key, url, index: position + 1 })
     }).collect();
     (title, entries)
 }
@@ -144,6 +150,42 @@ fn watch_options(mut options: Options) -> Options {
     options.audio_format_id.clear();
     options.source_size = None;
     options
+}
+
+// A watched playlist (not a channel's uploads, not an artist): its new videos belong in its folder.
+fn is_playlist(watch: &Watch) -> bool {
+    if watch.kind == "artist" { return false; }
+    let Ok(parsed) = url::Url::parse(&watch.url) else { return false };
+    parsed.query_pairs().any(|(key, value)| key == "list" && !value.is_empty()) || parsed.path().contains("/sets/")
+}
+
+// The new entries' places as `--playlist-items` specs, consecutive places joined into ranges.
+// A lone number means "the first N" in the download options, so a single place is written n-n.
+// Options cap a spec at 80 characters; a longer selection is split into several downloads.
+fn item_specs(entries: &[Entry]) -> Vec<(String, usize)> {
+    let mut places: Vec<usize> = entries.iter().map(|entry| entry.index).filter(|&index| index > 0).collect();
+    places.sort_unstable();
+    places.dedup();
+    let mut ranges: Vec<(usize, usize)> = vec![];
+    for place in places {
+        match ranges.last_mut() {
+            Some((_, end)) if *end + 1 == place => *end = place,
+            _ => ranges.push((place, place)),
+        }
+    }
+    let mut specs: Vec<(String, usize)> = vec![];
+    for (start, end) in ranges {
+        let part = format!("{start}-{end}");
+        match specs.last_mut() {
+            Some((spec, count)) if spec.len() + 1 + part.len() <= 80 => { spec.push(','); spec.push_str(&part); *count += end - start + 1; }
+            _ => specs.push((part, end - start + 1)),
+        }
+    }
+    specs
+}
+
+fn playlist_options(options: &Options, spec: String) -> Options {
+    Options { playlist: true, playlist_items: spec, ..options.clone() }
 }
 
 // Every release downloads as a whole album, as music, into artist / album folders.
@@ -230,11 +272,17 @@ pub fn check(engine: &Engine, id: u64) -> Result<(String, usize), String> {
     let fresh = take_new(current, entries);
     let mut count = 0;
     if !fresh.is_empty() {
-        // Lists show the newest first; download the oldest of the new ones first.
-        let urls = fresh.into_iter().rev().map(|entry| entry.url).collect();
         let mut d = engine.data.lock().unwrap();
         let old = d.clone();
-        count = queue_urls(&mut d, urls, &current.options, None, true);
+        if is_playlist(current) {
+            for (spec, entries) in item_specs(&fresh) {
+                if queue_urls(&mut d, vec![current.url.clone()], &playlist_options(&current.options, spec), None, true) > 0 { count += entries; }
+            }
+        } else {
+            // Lists show the newest first; download the oldest of the new ones first.
+            let urls = fresh.into_iter().rev().map(|entry| entry.url).collect();
+            count = queue_urls(&mut d, urls, &current.options, None, true);
+        }
         if let Err(e) = save(&engine.dir, &d) { *d = old; return Err(e); }
     }
     current.queued += count as u64;
@@ -243,9 +291,61 @@ pub fn check(engine: &Engine, id: u64) -> Result<(String, usize), String> {
     Ok((title, count))
 }
 
+// The whole playlist again, with the format and folder it was added with: the download archive skips what is
+// already here, so only the missing entries are fetched, however old they are.
+fn sync_options(options: &Options) -> Options { Options { archive: true, ..playlist_options(options, String::new()) } }
+
+pub fn sync(engine: &Engine, id: u64) -> Result<bool, String> {
+    let _guard = WATCH_LOCK.lock().unwrap();
+    let watch = load(&engine.dir).into_iter().find(|w| w.id == id).ok_or("The list is not watched any more")?;
+    if !is_playlist(&watch) { return Err("Only a playlist can be synced as a whole".into()); }
+    let options = crate::resolve_auth(sync_options(&watch.options), &watch.url, &engine.dir);
+    let mut d = engine.data.lock().unwrap();
+    let old = d.clone();
+    let added = queue_urls(&mut d, vec![watch.url], &options, None, true) > 0;
+    if let Err(e) = save(&engine.dir, &d) { *d = old; return Err(e); }
+    Ok(added)
+}
+
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Found { title: String, count: usize, artist: bool }
+
+/// Checks the lists that are due, one at a time, until the engine stops. `found` hears the list's name, how many are new, and whether it is an artist.
+pub(crate) fn follow(engine: &Engine, found: impl Fn(Option<(String, usize)>, bool)) {
+    let resting = |seconds: u64| { for _ in 0..seconds { if engine.shutdown.load(std::sync::atomic::Ordering::Relaxed) { return; } thread::sleep(Duration::from_secs(1)); } };
+    resting(60);
+    while !engine.shutdown.load(std::sync::atomic::Ordering::Relaxed) {
+        let due: Vec<(u64, bool)> = {
+            let _guard = WATCH_LOCK.lock().unwrap();
+            load(&engine.dir).iter().filter(|w| now_seconds().saturating_sub(w.checked_at) >= CHECK_EVERY).map(|w| (w.id, w.kind == "artist")).collect()
+        };
+        for (id, artist) in due {
+            if engine.shutdown.load(std::sync::atomic::Ordering::Relaxed) { return; }
+            found(check(engine, id).ok(), artist);
+        }
+        resting(300);
+    }
+}
+
+pub(crate) fn begin(engine: &Engine, url: &str, options: Options, artist: bool, backfill: bool) -> Result<WatchView, String> {
+    let options = crate::resolve_auth(options, url, &engine.dir);
+    let (watch, now) = add(&engine.dir, url, options, artist, backfill)?;
+    if !now.is_empty() {
+        let mut d = engine.data.lock().unwrap();
+        let old = d.clone();
+        queue_urls(&mut d, now, &watch.options, None, true);
+        if let Err(e) = save(&engine.dir, &d) { *d = old; return Err(e); }
+    }
+    Ok(WatchView::from(&watch))
+}
+pub(crate) fn forget(dir: &Path, id: u64) -> Result<(), String> {
+    let _guard = WATCH_LOCK.lock().unwrap();
+    let mut watches = load(dir);
+    watches.retain(|w| w.id != id);
+    store(dir, &watches)
+}
+pub(crate) fn views(dir: &Path) -> Vec<WatchView> { let _guard = WATCH_LOCK.lock().unwrap(); load(dir).iter().map(WatchView::from).collect() }
 
 fn announce(app: &tauri::AppHandle, found: Option<(String, usize)>, artist: bool) {
     let _ = app.emit("watches-changed", ());
@@ -257,54 +357,35 @@ fn announce(app: &tauri::AppHandle, found: Option<(String, usize)>, artist: bool
 // Checks the lists that are due, one at a time, while the app runs.
 pub fn start(app: tauri::AppHandle) {
     thread::spawn(move || {
-        thread::sleep(Duration::from_secs(60));
-        loop {
-            let engine = app.state::<Engine>().inner().clone();
-            if engine.shutdown.load(std::sync::atomic::Ordering::Relaxed) { break; }
-            let due: Vec<(u64, bool)> = {
-                let _guard = WATCH_LOCK.lock().unwrap();
-                load(&engine.dir).iter().filter(|w| now_seconds().saturating_sub(w.checked_at) >= CHECK_EVERY).map(|w| (w.id, w.kind == "artist")).collect()
-            };
-            for (id, artist) in due {
-                if engine.shutdown.load(std::sync::atomic::Ordering::Relaxed) { return; }
-                let found = check(&engine, id).ok();
-                announce(&app, found, artist);
-            }
-            thread::sleep(Duration::from_secs(300));
-        }
+        let engine = app.state::<Engine>().inner().clone();
+        follow(&engine, |found, artist| announce(&app, found, artist));
     });
 }
 
 #[tauri::command]
 pub fn watch_list(engine: tauri::State<Engine>) -> Vec<WatchView> {
-    let _guard = WATCH_LOCK.lock().unwrap();
-    load(&engine.dir).iter().map(WatchView::from).collect()
+    views(&engine.dir)
 }
 
 #[tauri::command]
 pub async fn watch_add(url: String, options: Options, artist: Option<bool>, backfill: Option<bool>, engine: tauri::State<'_, Engine>, app: tauri::AppHandle) -> Result<WatchView, String> {
-    let options = crate::resolve_auth(options, &url, &engine.dir);
-    let dir = engine.dir.clone();
-    let (artist, backfill) = (artist.unwrap_or(false), backfill.unwrap_or(false));
-    let (watch, now) = tauri::async_runtime::spawn_blocking(move || add(&dir, &url, options, artist, backfill)).await.map_err(|e| e.to_string())??;
-    if !now.is_empty() {
-        let mut d = engine.data.lock().unwrap();
-        let old = d.clone();
-        queue_urls(&mut d, now, &watch.options, None, true);
-        if let Err(e) = save(&engine.dir, &d) { *d = old; return Err(e); }
-    }
+    let engine = engine.inner().clone();
+    let artist = artist.unwrap_or(false);
+    let view = tauri::async_runtime::spawn_blocking(move || begin(&engine, &url, options, artist, backfill.unwrap_or(false))).await.map_err(|e| e.to_string())??;
     announce(&app, None, artist);
-    Ok(WatchView::from(&watch))
+    Ok(view)
+}
+
+/// Fetches what is missing from a watched playlist; false when that is already in the queue.
+#[tauri::command]
+pub async fn watch_sync(id: u64, engine: tauri::State<'_, Engine>) -> Result<bool, String> {
+    let engine = engine.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || sync(&engine, id)).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
 pub fn watch_remove(id: u64, engine: tauri::State<Engine>, app: tauri::AppHandle) -> Result<(), String> {
-    {
-        let _guard = WATCH_LOCK.lock().unwrap();
-        let mut watches = load(&engine.dir);
-        watches.retain(|w| w.id != id);
-        store(&engine.dir, &watches)?;
-    }
+    forget(&engine.dir, id)?;
     announce(&app, None, false);
     Ok(())
 }
@@ -320,7 +401,8 @@ pub async fn watch_check(id: u64, engine: tauri::State<'_, Engine>, app: tauri::
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn entry(key: &str) -> Entry { Entry { key: key.into(), url: format!("https://www.youtube.com/watch?v={key}") } }
+    fn entry(key: &str) -> Entry { Entry { key: key.into(), url: format!("https://www.youtube.com/watch?v={key}"), index: 0 } }
+    fn placed(key: &str, index: usize) -> Entry { Entry { index, ..entry(key) } }
 
     #[test]
     fn channel_links_point_at_the_videos_tab() {
@@ -342,7 +424,8 @@ mod tests {
         ]});
         let (title, entries) = parse_entries(&info);
         assert_eq!(title, "Songs");
-        assert_eq!(entries, vec![entry("a"), entry("b")]);
+        // Places count every item of the list, the skipped ones too.
+        assert_eq!(entries, vec![placed("a", 1), placed("b", 4)]);
     }
 
     #[test]
@@ -375,6 +458,9 @@ mod tests {
         let info = serde_json::json!({"title": "Adele - Releases", "entries": [
             {"_type": "url", "ie_key": "YoutubeTab", "id": "OLAK5uy_a", "url": "https://www.youtube.com/playlist?list=OLAK5uy_a"}]});
         assert_eq!(parse_entries(&info).1[0].url, "https://www.youtube.com/playlist?list=OLAK5uy_a");
+        let watch = Watch { id: 1, url: "https://www.youtube.com/@Adele/releases".into(), title: String::new(), options: Options::default(),
+            seen: vec![], checked_at: 0, queued: 0, error: String::new(), kind: "artist".into() };
+        assert!(!is_playlist(&watch));
         let options = artist_options(Options { quality: "1080".into(), ..Options::default() });
         assert_eq!((options.quality.as_str(), options.playlist, options.folder_rule.as_str()), ("mp3", true, "server"));
         assert!(options.validate().is_ok());
@@ -388,5 +474,53 @@ mod tests {
         assert!(!options.playlist && options.playlist_items.is_empty() && options.clip_start.is_none());
         assert_eq!((options.clip_format.as_str(), options.format_id.as_str()), ("source", ""));
         assert!(options.validate().is_ok());
+    }
+
+    #[test]
+    fn a_sync_asks_for_the_whole_playlist_and_skips_what_the_first_download_saved() {
+        let first = Options { playlist: true, quality: "opus".into(), collection: "Road".into(), ..Options::default() };
+        let synced = sync_options(&watch_options(Options { archive: false, ..first.clone() }));
+        assert!(synced.playlist && synced.archive && synced.playlist_items.is_empty());
+        assert_eq!((synced.quality.as_str(), synced.collection.as_str()), ("opus", "Road"));
+        assert_eq!(synced.archive_path(Path::new(".")), first.archive_path(Path::new(".")), "one archive for both");
+        assert_eq!(first.archive_path(Path::new(".")), Options { collection: String::new(), ..first.clone() }.archive_path(Path::new(".")));
+        assert!(Options { collection: "x".repeat(61), ..first }.validate().is_err());
+    }
+
+    #[test]
+    fn watched_playlists_queue_new_videos_by_their_place_in_the_playlist() {
+        let watch = |url: &str| Watch { id: 1, url: url.into(), title: String::new(), options: watch_options(Options::default()),
+            seen: vec![], checked_at: 0, queued: 0, error: String::new(), kind: String::new() };
+        assert!(is_playlist(&watch("https://www.youtube.com/playlist?list=PL1")));
+        assert!(is_playlist(&watch("https://soundcloud.com/someone/sets/summer")));
+        assert!(!is_playlist(&watch("https://www.youtube.com/@deviload/videos")));
+        assert!(!is_playlist(&watch("https://www.youtube.com/playlist?list=")));
+        // Two videos appended at the end and one in the middle: ranges, in playlist order.
+        let fresh = vec![placed("z", 41), placed("y", 40), placed("m", 7)];
+        assert_eq!(item_specs(&fresh), vec![("7-7,40-41".to_string(), 3)]);
+        assert!(item_specs(&[placed("x", 0)]).is_empty());
+        // A scattered selection longer than the 80-character cap becomes several valid downloads.
+        let scattered: Vec<Entry> = (0..20).map(|i| placed(&format!("s{i}"), 1000 + i * 2)).collect();
+        let specs = item_specs(&scattered);
+        assert!(specs.len() > 1);
+        assert_eq!(specs.iter().map(|(_, count)| count).sum::<usize>(), 20);
+        let base = watch("https://www.youtube.com/playlist?list=PL1").options;
+        for (spec, _) in &specs {
+            assert!(spec.len() <= 80);
+            assert!(playlist_options(&base, spec.clone()).validate().is_ok());
+        }
+    }
+
+    #[test]
+    fn watched_playlist_downloads_keep_the_playlist_folder_and_numbering() {
+        // Issue #43: with the "by playlist" folder rule new videos went into "Single videos".
+        let base = watch_options(Options { folder_rule: "playlist".into(), ..Options::default() });
+        let options = playlist_options(&base, "7-7,40-41".into());
+        options.validate().unwrap();
+        let args = options.args("https://www.youtube.com/playlist?list=PL1", Path::new("/tmp"));
+        assert!(args.contains(&"--yes-playlist".to_string()));
+        assert!(args.windows(2).any(|pair| pair == ["--playlist-items", "7-7,40-41"]));
+        assert!(args.iter().any(|arg| arg.contains("%(playlist_title)s/%(playlist_index)03d - ")));
+        assert!(!args.iter().any(|arg| arg.contains("Single videos")));
     }
 }

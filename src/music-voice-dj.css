@@ -1,0 +1,138 @@
+/* The voice DJ (music-voice-dj.js): its player button, lit while on and moving with the voice while it speaks,
+   the one-time card on the home and the block in music settings. */
+.music-dock .music-voice-dj-button {
+  position: relative;
+}
+.music-dock .music-voice-dj-button[aria-pressed="true"] {
+  color: #ff9a76;
+  background: rgb(255 120 90 / 0.14);
+  box-shadow: inset 0 0 0 1px rgb(255 140 110 / 0.28);
+}
+/* While the DJ speaks, a ring breathes around the button: in step with the voice when the page can hear it
+   (--dj-level, set each frame), otherwise a calm steady pulse. */
+.music-voice-dj-button::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: inherit;
+  border: 2px solid rgb(255 140 110 / 0.75);
+  opacity: 0;
+  transform: scale(0.92);
+  pointer-events: none;
+  transition:
+    opacity 0.2s,
+    transform 0.08s linear;
+}
+.music-voice-dj-button.is-speaking::after {
+  opacity: calc(0.35 + var(--dj-level, 0) * 0.65);
+  transform: scale(calc(1 + var(--dj-level, 0) * 0.22));
+}
+.music-voice-dj-button.is-speaking:not(.is-following)::after {
+  animation: music-dj-breathe 0.9s ease-in-out infinite alternate;
+}
+@keyframes music-dj-breathe {
+  from {
+    opacity: 0.35;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0.85;
+    transform: scale(1.14);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .music-voice-dj-button.is-speaking::after {
+    animation: none;
+    transform: none;
+    opacity: 0.7;
+  }
+}
+:root body #devil-music .music-voice-dj-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+  margin: 0 0 22px;
+  padding: 16px 20px;
+  border-radius: 22px;
+  background:
+    radial-gradient(circle at 10% 10%, rgb(255 255 255 / 0.14), transparent 45%),
+    linear-gradient(120deg, #3b1d6e, #b83a5e 65%, #f08a4b);
+  color: #fff;
+}
+.music-voice-dj-card-icon {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.16);
+}
+.music-voice-dj-card-icon .icon {
+  width: 26px;
+  height: 26px;
+}
+.music-voice-dj-card-text {
+  display: grid;
+  gap: 4px;
+}
+.music-voice-dj-card-text strong {
+  font-size: 19px;
+}
+.music-voice-dj-card-text span {
+  opacity: 0.88;
+}
+.music-voice-dj-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+}
+:root body #devil-music .music-voice-dj-card .quiet,
+:root body #devil-music .music-voice-dj-card .outline {
+  color: #fff;
+}
+/* The card shares the width with the library and the menu; with less room its buttons go under the text. */
+@media (max-width: 1400px) {
+  :root body #devil-music .music-voice-dj-card {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .music-voice-dj-card-actions {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+  }
+}
+/* Music settings: the switch, then how often and how loud on rows of their own, then the sample and a note. */
+:root[data-theme] body #music-preferences .music-voice-dj-settings {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+:root[data-theme] body #music-preferences .music-voice-dj-settings legend {
+  margin-bottom: 4px;
+  font-weight: 700;
+}
+:root[data-theme] body #music-preferences .music-voice-dj-settings label {
+  display: flex !important;
+  align-items: center;
+  justify-content: flex-start !important;
+  gap: 10px;
+  margin: 0;
+  width: auto;
+  text-align: left;
+  font-weight: 600;
+}
+:root[data-theme] body #music-preferences .music-voice-dj-settings .music-voice-dj-row {
+  justify-content: space-between !important;
+  font-weight: 500;
+}
+:root[data-theme] body #music-preferences .music-voice-dj-settings .music-voice-dj-row input[type="range"] {
+  width: min(220px, 50%);
+}
+:root[data-theme] body #music-preferences .music-voice-dj-settings :disabled {
+  opacity: 0.5;
+}
+.music-voice-dj-settings .music-voice-dj-sample {
+  justify-self: start;
+  margin-top: 2px;
+}

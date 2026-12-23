@@ -1,7 +1,9 @@
 import { mountPictureDisc, setPictureDiscArtwork } from "./music-picture-disc.js";
+import { turnWithMusic } from "./music-turn.js";
 import { t, onLanguageChange } from "./i18n.js";
 import { panelLayout } from "./music-ui-model.js";
 import { musicPreviewOpen } from "./music-dock-menu.js";
+import { createBrandMark } from "./brand-mark.js";
 export { wireMusicSuggestions } from "./music-search-dropdown.js";
 
 export function wireMusicConnectionShortcuts(button, stats) {
@@ -47,7 +49,9 @@ export function wireMusicConnectionShortcuts(button, stats) {
   welcome.className = "music-welcome";
   copy.className = "music-welcome-copy";
   copy.append(greeting, line);
-  welcome.append(copy);
+  // The Devil Music mark beside the greeting (brand-mark.js): its corona breathes and swells with the bass.
+  const mark = createBrandMark(64, "music-welcome-mark");
+  welcome.append(mark, copy);
   if (stats) welcome.append(stats);
   tabs.before(welcome);
   const greet = () => {
@@ -377,6 +381,7 @@ export function createMusicHero({ root, cover, onPlay, onDiscover }) {
     ambient.hidden = !item;
     root.classList.toggle("has-track", !!item);
     root.classList.toggle("is-playing", playing);
+    if (playing) turnWithMusic();
     eyebrow.textContent = playing
       ? t("NOW PLAYING")
       : resume

@@ -32,3 +32,10 @@ src-tauri/music-engine/*.ts
 src-tauri/music-engine/*.js
 # Updater signing key: never commit it
 keys/
+
+# API keys and other secrets never go into the repository.
+secrets/
+*.key
+*key.txt
+.env
+.env.*

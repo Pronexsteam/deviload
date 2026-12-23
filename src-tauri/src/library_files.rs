@@ -39,13 +39,13 @@ struct Failed {
     error: String,
 }
 
-fn in_library(job: &Job) -> bool {
+pub(crate) fn in_library(job: &Job) -> bool {
     job.status == "done" && !job.hidden_in_library && !job.file.is_empty()
 }
 
 // The address that brings back this one file: the task's own link, or for an item of a playlist the video
 // that the download archive names (only YouTube keys can be turned back into a link).
-fn item_url(jobs: &[Job], job: &Job) -> Option<String> {
+pub(crate) fn item_url(jobs: &[Job], job: &Job) -> Option<String> {
     match job.library_parent {
         Some(parent) if parent != job.id => {
             let parent = jobs.iter().find(|j| j.id == parent)?;
@@ -76,7 +76,8 @@ pub async fn library_missing(engine: tauri::State<'_, Engine>) -> Result<Vec<Mis
 // A missing file is downloaded again as a new task, alone even if it came with a playlist, into the folder it
 // was first saved to. The old entry leaves the library; the new one takes its place when it finishes.
 #[tauri::command]
-pub fn library_refetch(id: u64, engine: tauri::State<Engine>) -> Result<(), String> {
+pub fn library_refetch(id: u64, engine: tauri::State<Engine>) -> Result<(), String> { refetch_in(id, &engine) }
+pub(crate) fn refetch_in(id: u64, engine: &Engine) -> Result<(), String> {
     let mut d = engine.data.lock().unwrap();
     let old = d.clone();
     let job = d.jobs.iter().find(|j| j.id == id && in_library(j)).cloned().ok_or("Task not found")?;
@@ -96,7 +97,8 @@ pub fn library_refetch(id: u64, engine: tauri::State<Engine>) -> Result<(), Stri
 
 // A file moved or renamed by hand is pointed out again; the library keeps its collection, tags and history.
 #[tauri::command]
-pub fn library_locate(id: u64, path: String, engine: tauri::State<Engine>) -> Result<String, String> {
+pub fn library_locate(id: u64, path: String, engine: tauri::State<Engine>) -> Result<String, String> { locate_in(id, path, &engine) }
+pub(crate) fn locate_in(id: u64, path: String, engine: &Engine) -> Result<String, String> {
     let file = PathBuf::from(path.trim());
     if !file.is_absolute() || !file.is_file() { return Err("The file is no longer at the saved path".into()); }
     let file = file.to_string_lossy().into_owned();
@@ -171,6 +173,10 @@ fn repoint(jobs: &mut [Job], id: u64, from: &str, to: &str) {
 // Moves finished downloads to another folder and keeps them in the library.
 #[tauri::command]
 pub async fn move_downloads(ids: Vec<u64>, folder: String, engine: tauri::State<'_, Engine>) -> Result<MoveReport, String> {
+    let engine = engine.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || move_in(ids, folder, &engine)).await.map_err(|e| e.to_string())?
+}
+pub(crate) fn move_in(ids: Vec<u64>, folder: String, engine: &Engine) -> Result<MoveReport, String> {
     let folder = plain_folder(&folder);
     if !folder.is_absolute() || !folder.is_dir() { return Err("Pick an existing folder".into()); }
     let plan: Vec<(u64, PathBuf)> = {
@@ -179,18 +185,14 @@ pub async fn move_downloads(ids: Vec<u64>, folder: String, engine: tauri::State<
             .map(|job| (job.id, PathBuf::from(&job.file))).collect()
     };
     if plan.is_empty() { return Err("Task not found".into()); }
-    let target = folder.clone();
-    let mut report = tauri::async_runtime::spawn_blocking(move || {
-        let mut report = MoveReport::default();
-        for (id, from) in plan {
-            match move_one(&from, &target) {
-                Ok(Some(to)) => report.moved.push(Moved { id, from: from.to_string_lossy().into_owned(), to: to.to_string_lossy().into_owned() }),
-                Ok(None) => {}
-                Err(error) => report.failed.push(Failed { id, error }),
-            }
+    let mut report = MoveReport::default();
+    for (id, from) in plan {
+        match move_one(&from, &folder) {
+            Ok(Some(to)) => report.moved.push(Moved { id, from: from.to_string_lossy().into_owned(), to: to.to_string_lossy().into_owned() }),
+            Ok(None) => {}
+            Err(error) => report.failed.push(Failed { id, error }),
         }
-        report
-    }).await.map_err(|e| e.to_string())?;
+    }
     if report.moved.is_empty() { return Ok(report); }
     let mut d = engine.data.lock().unwrap();
     let old = d.clone();

@@ -199,7 +199,11 @@ fn mdns(ip: Ipv4Addr, wait: Duration) -> Vec<Device> {
 #[tauri::command]
 pub async fn music_cast_devices(window: tauri::WebviewWindow) -> Result<Vec<Device>, String> {
     if window.label() != "main" { return Err("Unavailable window".into()); }
-    tauri::async_runtime::spawn_blocking(|| {
+    tauri::async_runtime::spawn_blocking(devices).await.map_err(|e| e.to_string())?
+}
+
+pub(crate) fn devices() -> Result<Vec<Device>, String> {
+    {
         let ip = lan()?;
         let wait = Duration::from_millis(2600);
         let casts = thread::spawn(move || mdns(ip, wait));
@@ -215,7 +219,7 @@ pub async fn music_cast_devices(window: tauri::WebviewWindow) -> Result<Vec<Devi
         let mut map = known().lock().unwrap();
         for device in &devices { map.insert(device.id.clone(), device.clone()); }
         Ok(devices)
-    }).await.map_err(|e| e.to_string())?
+    }
 }
 
 // ---------- The song server on the home network ----------
@@ -561,8 +565,27 @@ pub async fn music_cast_start(window: tauri::WebviewWindow, engine: tauri::State
     if window.label() != "main" { return Err("Unavailable window".into()); }
     let engine = engine.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let device = known().lock().unwrap().get(&device).cloned().ok_or(NOT_FOUND)?;
         let (source, mime) = source_for(&engine, &id, &url)?;
+        begin(&device, source, &mime, meta(&title, &artist, &image), position, playing)
+    }).await.map_err(|e| e.to_string())?
+}
+
+/// Casts a stream of the local music server; the device is one that [`devices`] found.
+#[cfg(feature = "music-core")]
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn play(device: Option<&str>, id: &str, url: &str, title: &str, artist: &str, image: &str, position: f64, playing: bool) -> Result<(), String> {
+    let local = local_source(url).ok_or(UNSUPPORTED)?;
+    let _ = id;
+    let (source, mime) = (Source::Proxy(local), "audio/mp4");
+    match device {
+        Some(device) => begin(device, source, mime, meta(title, artist, image), position, playing),
+        None => load(&current().ok_or(NOT_CASTING)?, source, mime, meta(title, artist, image), position.max(0.0), playing),
+    }
+}
+
+fn begin(device: &str, source: Source, mime: &str, meta: Meta, position: f64, playing: bool) -> Result<(), String> {
+    {
+        let device = known().lock().unwrap().get(device).cloned().ok_or(NOT_FOUND)?;
         stop_active();
         let server = Server::start(lan()?)?;
         let link = match device.kind {
@@ -576,11 +599,11 @@ pub async fn music_cast_start(window: tauri::WebviewWindow, engine: tauri::State
             _ => Link::Dlna(device.clone()),
         };
         let started = Active { device, server, link };
-        let result = load(&started, source, &mime, meta(&title, &artist, &image), position.max(0.0), playing);
+        let result = load(&started, source, mime, meta, position.max(0.0), playing);
         if result.is_err() { started.server.stopped.store(true, Ordering::Relaxed); return result; }
         *active().lock().unwrap() = Some(started);
         Ok(())
-    }).await.map_err(|e| e.to_string())?
+    }
 }
 
 #[tauri::command]
@@ -597,14 +620,18 @@ pub async fn music_cast_load(window: tauri::WebviewWindow, engine: tauri::State<
 #[tauri::command]
 pub async fn music_cast_control(window: tauri::WebviewWindow, action: String, value: Option<f64>) -> Result<(), String> {
     if window.label() != "main" { return Err("Unavailable window".into()); }
-    tauri::async_runtime::spawn_blocking(move || {
+    tauri::async_runtime::spawn_blocking(move || control(&action, value)).await.map_err(|e| e.to_string())?
+}
+
+pub(crate) fn control(action: &str, value: Option<f64>) -> Result<(), String> {
+    {
         if action == "stop" { stop_active(); return Ok(()); }
         let value = value.filter(|v| v.is_finite()).unwrap_or(0.0);
         let current = current().ok_or(NOT_CASTING)?;
         match &current.link {
             Link::Dlna(d) => {
                 let s = &d.service;
-                match action.as_str() {
+                match action {
                     "play" => soap(&d.control, s, "Play", "<InstanceID>0</InstanceID><Speed>1</Speed>").map(|_| ()),
                     "pause" => soap(&d.control, s, "Pause", "<InstanceID>0</InstanceID>").map(|_| ()),
                     "seek" => soap(&d.control, s, "Seek", &format!("<InstanceID>0</InstanceID><Unit>REL_TIME</Unit><Target>{}</Target>", clock(value))).map(|_| ()),
@@ -614,17 +641,21 @@ pub async fn music_cast_control(window: tauri::WebviewWindow, action: String, va
                 }
             }
             Link::Cast(commands, _) => {
-                let command = match action.as_str() { "play" => Command::Play, "pause" => Command::Pause, "seek" => Command::Seek(value.max(0.0)), "volume" => Command::Volume(value.clamp(0.0, 1.0)), _ => return Err("Unknown cast action".into()) };
+                let command = match action { "play" => Command::Play, "pause" => Command::Pause, "seek" => Command::Seek(value.max(0.0)), "volume" => Command::Volume(value.clamp(0.0, 1.0)), _ => return Err("Unknown cast action".into()) };
                 commands.send(command).map_err(|_| NOT_FOUND.to_string())
             }
         }
-    }).await.map_err(|e| e.to_string())?
+    }
 }
 
 #[tauri::command]
 pub async fn music_cast_status(window: tauri::WebviewWindow) -> Result<Option<Status>, String> {
     if window.label() != "main" { return Err("Unavailable window".into()); }
-    tauri::async_runtime::spawn_blocking(move || {
+    tauri::async_runtime::spawn_blocking(status).await.map_err(|e| e.to_string())?
+}
+
+pub(crate) fn status() -> Result<Option<Status>, String> {
+    {
         let Some(current) = current() else { return Ok(None) };
         match &current.link {
             Link::Cast(_, shared) => {
@@ -642,7 +673,7 @@ pub async fn music_cast_status(window: tauri::WebviewWindow) -> Result<Option<St
                 Ok(Some(Status { device: d.name.clone(), state: state.into(), position: seconds(tag(&position, "RelTime").unwrap_or("0")), duration: seconds(tag(&position, "TrackDuration").unwrap_or("0")), error: tag(&transport, "CurrentTransportStatus") == Some("ERROR_OCCURRED") }))
             }
         }
-    }).await.map_err(|e| e.to_string())?
+    }
 }
 
 #[cfg(test)]

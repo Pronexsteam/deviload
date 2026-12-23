@@ -43,6 +43,9 @@ pub fn sweep_old_engines(){if let Ok(root)=root(){crate::leftovers::sweep_old_en
 fn root()->Result<PathBuf,String>{
     #[cfg(debug_assertions)]
     if let Some(path)=std::env::var_os("DEVILOAD_MUSIC_TEST_DIR"){return Ok(PathBuf::from(path));}
+    // The Qt player keeps its own engine and songs, apart from the installed Deviload's.
+    #[cfg(feature="music-core")]
+    if let Some(path)=std::env::var_os("DEVILMUSIC_CACHE"){return Ok(PathBuf::from(path));}
     Ok(dirs::cache_dir().ok_or("No music cache folder")?.join("com.deviload.desktop").join("music"))
 }
 fn unpack(bytes:&[u8])->Result<Value,String>{
@@ -87,7 +90,7 @@ impl Worker {
     fn request(&self,mut value:Value,timeout:Duration,cancelled:&dyn Fn()->bool)->Reply{
         if !self.alive.load(Ordering::Relaxed){return Err("Music engine stopped".into());}
         let key=SERIAL.fetch_add(1,Ordering::Relaxed);value["key"]=json!(key);let(tx,rx)=mpsc::channel();
-        let stage=match value["action"].as_str(){Some("recovery_check"|"completed_playback"|"clip")=>None,Some("play") if value["preload"]==true=>Some(DiagnosticStage::Preload),Some("cache")=>Some(DiagnosticStage::Cache),_=>Some(DiagnosticStage::Resolve)};
+        let stage=match value["action"].as_str(){Some("recovery_check"|"completed_playback"|"clip"|"film"|"film_state"|"film_words")=>None,Some("play") if value["preload"]==true=>Some(DiagnosticStage::Preload),Some("cache")=>Some(DiagnosticStage::Cache),_=>Some(DiagnosticStage::Resolve)};
         {let mut pending=self.pending.lock().unwrap();if pending.len()>=16{return Err("Music engine is busy".into());}pending.insert(key,tx);}
         if let Err(e)=self.send(value){self.pending.lock().unwrap().remove(&key);return Err(e);}
         let started=Instant::now();if let Some(stage)=stage{diagnostics::record(stage,DiagnosticCode::Requested,None);}
@@ -227,6 +230,16 @@ pub async fn music_clip_stream(id:Option<String>,height:Option<u32>,warm:Option<
         Ok(Some(json!({"url":url,"height":data["height"].as_u64().filter(|h|(144..=2160).contains(h)),"heights":heights,"reused":reused,"buffered":data["buffered"]==true,
             "speed":data["speed"].as_u64().unwrap_or(0),"client":client,"timing":steps})))
     }).await.map_err(|_|"Music video unavailable".to_owned())?
+}
+/// Cinema's films from the same engine: their streams, how much of them is here, and where their subtitles are.
+#[cfg(feature="music-core")]
+pub fn film(request:Value)->Reply{
+    let worker=worker()?;
+    let wait=if request["action"]=="film_state"{3}else{25};
+    let data=worker.request(request,Duration::from_secs(wait),&||false)?;
+    // Whatever the engine names is served by itself and by nobody else.
+    for key in ["picture","sound"]{if data[key].is_string(){relay_url(&worker,&json!({"url":data[key]}))?;}}
+    Ok(data)
 }
 /// How much louder than YouTube's reference a song is, in dB, for optional volume levelling. None when
 /// the engine does not know, for example after the backup route played the song.

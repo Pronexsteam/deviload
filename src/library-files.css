@@ -62,3 +62,136 @@
   gap: 6px;
   white-space: nowrap;
 }
+
+/* A file's own cover: a square one is shown whole over its own blurred copy. */
+.media-library-art[role="button"] {
+  cursor: pointer;
+}
+.media-library-art.is-square > .library-own-cover {
+  object-fit: cover;
+  object-position: 50% 35%;
+}
+.library-link[hidden] {
+  display: none;
+}
+
+/* The file's card. */
+.library-card-dialog {
+  width: min(720px, 94vw);
+  max-height: 88vh;
+  padding: 26px;
+  overflow: auto;
+}
+.library-card-dialog[open] {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  gap: 22px 24px;
+}
+.library-card-dialog::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 300px;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--card-cover, none) center/cover;
+  filter: blur(50px) saturate(1.4);
+  opacity: 0.38;
+  -webkit-mask: linear-gradient(#000, transparent);
+  mask: linear-gradient(#000, transparent);
+}
+.library-card-close {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  z-index: 1;
+}
+.library-card-art {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: 18px;
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  box-shadow: 0 18px 40px -16px #000a;
+}
+.library-card-art img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.library-card-art .media-art-symbol {
+  font-size: 44px;
+  opacity: 0.5;
+}
+.library-card-head {
+  align-self: end;
+  min-width: 0;
+}
+.library-card-head h2 {
+  margin: 0 36px 0 0;
+  font-size: 24px;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.library-card-by {
+  margin: 6px 0 0;
+  opacity: 0.75;
+}
+.library-card-chips,
+.library-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 12px;
+}
+.library-card-chips span {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  font-size: 11.5px;
+  font-weight: 650;
+}
+.library-card-body {
+  grid-column: 1 / -1;
+}
+.library-card-body h3 {
+  margin: 14px 0 6px;
+  font-size: 13px;
+  opacity: 0.6;
+}
+.library-card-body dl {
+  margin: 0;
+}
+.library-card-body dl > div {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr);
+  gap: 12px;
+  padding: 8px 0;
+  border-top: 1px solid color-mix(in srgb, currentColor 10%, transparent);
+  font-size: 13px;
+}
+.library-card-body dt {
+  opacity: 0.6;
+}
+.library-card-body dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.library-card-body .is-long dd {
+  max-height: 180px;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+@media (max-width: 620px) {
+  .library-card-dialog[open] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .library-card-art {
+    max-width: 200px;
+  }
+}

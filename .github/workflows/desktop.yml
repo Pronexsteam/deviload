@@ -1,0 +1,197 @@
+name: Desktop (Qt)
+
+# Deviload on Qt for Windows, macOS and Linux: the window from desktop/, the helper from src-tauri. Every push builds the
+# three systems, starts each one, photographs its sections and keeps the packages as files of the run. Nothing is published
+# here: release.yml calls this workflow and publishes what it built.
+on:
+  push:
+    branches: ["desktop/**"]
+    paths: ["desktop/**", "src-tauri/**", "scripts/fetch-tools*", ".github/workflows/desktop.yml"]
+  workflow_dispatch:
+  # The release takes its packages from here.
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  QT: "6.10.3"
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: windows, os: windows-latest }
+          # Intel runners: the queue for the Apple ones is long, and the app is built for both kinds anyway.
+          - { name: macos, os: macos-15-intel }
+          - { name: linux, os: ubuntu-22.04 }
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            src-tauri/target
+          key: helper-${{ matrix.name }}-${{ hashFiles('src-tauri/Cargo.lock') }}-${{ github.sha }}
+          restore-keys: helper-${{ matrix.name }}-
+      - name: Libraries for Linux
+        if: matrix.name == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev libxdo-dev libssl-dev libfuse2 patchelf ninja-build xvfb libgl1-mesa-dev libegl1-mesa-dev libgl1-mesa-dri libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libpulse-dev dbus-x11 fonts-inter fonts-noto-core
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT }}
+          modules: qtmultimedia qtshadertools
+          cache: true
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: matrix.name == 'windows'
+      # Git's own "link" stands before the linker in this shell.
+      - if: matrix.name == 'windows'
+        run: rm -f /usr/bin/link.exe
+      - name: yt-dlp, FFmpeg and Deno
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${{ matrix.name }}" = windows ]; then pwsh -File scripts/fetch-tools.ps1; else bash "scripts/fetch-tools-${{ matrix.name }}.sh"; fi
+          ls -la bin
+      - name: The helper
+        env:
+          DEVILOAD_LASTFM_KEY: ${{ secrets.LASTFM_API_KEY }}
+          DEVILOAD_LASTFM_SECRET: ${{ secrets.LASTFM_SHARED_SECRET }}
+        run: |
+          build() { cargo build --manifest-path src-tauri/Cargo.toml --locked --release --features music-core --example music-core "$@"; }
+          if [ "${{ matrix.name }}" = macos ]; then
+            # One helper for both kinds of Mac.
+            rustup target add aarch64-apple-darwin x86_64-apple-darwin
+            build --target aarch64-apple-darwin; build --target x86_64-apple-darwin
+            mkdir -p src-tauri/target/release/examples
+            lipo -create -output src-tauri/target/release/examples/music-core src-tauri/target/{aarch64,x86_64}-apple-darwin/release/examples/music-core
+          else build; fi
+      # Cutting and converting run with the very FFmpeg that goes into the packages.
+      - name: Checks of the helper
+        run: PATH="$PWD/bin:$PATH" cargo test --manifest-path src-tauri/Cargo.toml --locked --release --features music-core --lib -- --include-ignored old_storage app_update section_cut section_convert room_module
+      - name: The player
+        run: |
+          kinds=(); [ "${{ matrix.name }}" = macos ] && kinds=("-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0)
+          cmake -S desktop -B build -G Ninja -DCMAKE_BUILD_TYPE=Release ${kinds[@]+"${kinds[@]}"}
+          cmake --build build --parallel
+      - name: Pack
+        run: |
+          version="$(sed -n 's/^project(DevilMusic VERSION \([0-9.]*\).*/\1/p' desktop/CMakeLists.txt)"
+          helper="src-tauri/target/release/examples/music-core"
+          case "${{ matrix.name }}" in
+            macos) bash desktop/desk/pack-mac.sh build/Deviload.app "$helper" bin LICENSES src-tauri/icons/icon.icns out ;;
+            linux)
+              for tool in linuxdeploy linuxdeploy-plugin-qt linuxdeploy-plugin-appimage; do curl -fsSL --retry 4 -o "$RUNNER_TEMP/$tool-x86_64.AppImage" "https://github.com/linuxdeploy/$tool/releases/download/continuous/$tool-x86_64.AppImage"; done
+              chmod +x "$RUNNER_TEMP"/*.AppImage
+              PATH="$RUNNER_TEMP:$PATH" LINUXDEPLOY="$RUNNER_TEMP/linuxdeploy-x86_64.AppImage" APPIMAGE_PLUGIN="$RUNNER_TEMP/linuxdeploy-plugin-appimage-x86_64.AppImage" bash desktop/desk/pack-linux.sh build/deviload "$helper" bin LICENSES src-tauri/icons/128x128@2x.png "$version" out ;;
+            windows) bash desktop/desk/pack-win.sh build/DevilMusic.exe "$helper.exe" bin LICENSES out/Deviload ;;
+          esac
+          ls -la out
+      - name: The Windows installer
+        if: matrix.name == 'windows'
+        run: |
+          # The icon and the version sit in one resource; without it the shortcut on the desktop is blank.
+          inside="$(pwsh -NoProfile -Command '(Get-Item out/Deviload/deviload.exe).VersionInfo.ProductVersion')"; echo "deviload.exe $inside"; grep -q "VERSION $inside " desktop/CMakeLists.txt && test -n "$inside"
+          mkdir -p desktop/installer/src-tauri/target/release
+          mv out/Deviload/deviload.exe desktop/installer/src-tauri/target/release/deviload.exe
+          (cd desktop/installer && npx --yes @tauri-apps/cli@2 bundle --bundles nsis)
+          cp desktop/installer/src-tauri/target/release/bundle/nsis/*-setup.exe out/
+          cp desktop/installer/src-tauri/target/release/deviload.exe out/Deviload/deviload.exe
+          cp LICENSE out/Deviload/LICENSE.txt
+      - name: Start it and photograph the sections
+        run: |
+          mkdir -p shots; here="$(pwd)"; [ "${{ matrix.name }}" = windows ] && here="$(pwd -W)"
+          steps="wait:6;shot:$here/shots/home.png;wait:1"; for part in cinema loads files cut convert; do steps="$steps;section:$part;wait:2;shot:$here/shots/$part.png;wait:0.5"; done
+          for page in library themes more settings; do steps="$steps;section:music;page:$page;wait:1.5;audit:$page;shot:$here/shots/$page.png;wait:0.5"; done
+          export QT_FORCE_STDERR_LOGGING=1; try=(--mute --data "$here/try" --do "$steps;quit")
+          case "${{ matrix.name }}" in
+            macos) out/../build/Deviload.app/Contents/MacOS/Deviload "${try[@]}" 2>&1 | tee shots/log.txt & ;;
+            linux) chmod +x out/*.AppImage; LIBGL_ALWAYS_SOFTWARE=1 QSG_RHI_BACKEND=opengl QT_QPA_PLATFORM=xcb dbus-run-session xvfb-run -s "-screen 0 1440x900x24" out/*.AppImage "${try[@]}" 2>&1 | tee shots/log.txt & ;;
+            windows) out/Deviload/deviload.exe "${try[@]}" 2>&1 | tee shots/log.txt & ;;
+          esac
+          seat=$!; for n in $(seq 1 90); do kill -0 $seat 2>/dev/null || break; sleep 1; done; kill $seat 2>/dev/null && echo "did not end by itself" || true
+          cat try/core.log 2>/dev/null | tail -20 || true
+          test -s shots/home.png
+          if grep -E "TypeError|ReferenceError|failed to load" shots/log.txt; then exit 1; fi
+      # The runner has every library there is; somebody's computer has only what the package asks for.
+      - name: Both Linux packages on a clean system
+        if: matrix.name == 'linux'
+        run: |
+          cat > out/clean.sh <<'CLEAN'
+          # clean.sh deb|AppImage: everything is tried, and only then it fails.
+          export DEBIAN_FRONTEND=noninteractive; name="$(. /etc/os-release; echo "$PRETTY_NAME")"; bad=0
+          fail() { echo "::error::$name, $1"; bad=1; }
+          apt-get update -qq
+          if [ "$1" = deb ]; then
+            apt-get install -y -qq --no-install-recommends /out/*.deb xvfb xauth dbus-x11 libgl1-mesa-dri > /tmp/apt 2>&1 || { tail -20 /tmp/apt; fail "the package does not install"; }
+            start=/usr/bin/deviload; mine=/opt/deviload/lib/deviload
+          else
+            # What any desktop has; WebKitGTK and libOpenGL are left out on purpose.
+            apt-get install -y -qq --no-install-recommends xvfb xauth dbus-x11 libgl1 libegl1 libgl1-mesa-dri libgbm1 libfontconfig1 libharfbuzz0b libfribidi0 libwayland-client0 libx11-xcb1 > /tmp/apt 2>&1 || { tail -20 /tmp/apt; fail "the libraries of a desktop do not install"; }
+            apt-get install -y -qq --no-install-recommends libasound2t64 > /dev/null 2>&1 || apt-get install -y -qq --no-install-recommends libasound2 > /dev/null 2>&1
+            (cd /tmp && /out/*.AppImage --appimage-extract > /dev/null); start=/tmp/squashfs-root/AppRun; mine=/tmp/squashfs-root/usr/lib/deviload
+            LD_LIBRARY_PATH="$mine/spare/web" ldd "$mine/core/music-core-linux" | grep "not found"
+          fi
+          answer="$( (echo '{"id":1,"command":"watchList","args":{}}'; sleep 4) | DEVILMUSIC_CACHE=/tmp/helper/music timeout 30 "$mine/core/music-core" 2>/tmp/helper.log | head -c 400)"
+          case "$answer" in *'"id":1'*) echo "the helper answers: $answer" ;; *) tail -20 /tmp/helper.log; fail "the helper does not answer" ;; esac
+          "$mine/bin/yt-dlp" --version || fail "yt-dlp does not start"
+          "$mine/bin/ffmpeg" -version | head -1 | grep ffmpeg || fail "FFmpeg does not start"
+          "$mine/bin/deno" --version | head -1 | grep deno || fail "Deno does not start"
+          export LIBGL_ALWAYS_SOFTWARE=1 QT_QPA_PLATFORM=xcb QT_FORCE_STDERR_LOGGING=1
+          timeout 60 dbus-run-session xvfb-run -a -s "-screen 0 1440x900x24" "$start" --mute --data /tmp/try --do "wait:5;page:library;wait:1;shot:/tmp/try/window.png;wait:1;quit" > /tmp/log 2>&1; tail -20 /tmp/log
+          if [ ! -s /tmp/try/window.png ] || grep -E "TypeError|ReferenceError|failed to load|could not connect|cannot open shared" /tmp/log; then fail "the window does not open"; fi
+          [ $bad = 0 ] && echo "$1 works on $name"; exit $bad
+          CLEAN
+          bad=0; for system in ubuntu:24.04 debian:12; do for kind in deb AppImage; do echo "== $kind on $system"; docker run --rm -v "$PWD/out:/out" "$system" bash /out/clean.sh "$kind" || bad=1; done; done
+          rm out/clean.sh; exit $bad
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.name }}-pictures
+          path: shots
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}-packages
+          path: out
+          retention-days: 14
+
+  # The same Mac app on an Apple processor. A look only: when GitHub has no such Mac free, nothing waits for it.
+  apple:
+    needs: build
+    if: "!startsWith(github.ref, 'refs/tags/')"
+    runs-on: macos-latest
+    continue-on-error: true
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-packages
+      - name: Start it and photograph the sections
+        run: |
+          ditto -x -k Deviload-*-macos.zip app; xattr -cr app/Deviload.app; lipo -archs app/Deviload.app/Contents/MacOS/Deviload; mkdir shots
+          here="$(pwd)"; export QT_FORCE_STDERR_LOGGING=1
+          app/Deviload.app/Contents/MacOS/Deviload --mute --data "$here/try" --do "wait:6;shot:$here/shots/home.png;wait:1;section:loads;wait:2;shot:$here/shots/loads.png;wait:0.5;quit" 2>&1 | tee shots/log.txt & seat=$!
+          for n in $(seq 1 60); do kill -0 $seat 2>/dev/null || break; sleep 1; done; kill $seat 2>/dev/null && echo "did not end by itself" || true
+          test -s shots/home.png
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: apple-pictures
+          path: shots
+          if-no-files-found: ignore

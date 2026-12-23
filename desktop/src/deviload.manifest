@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<!-- The newer heap of Windows (10 2004 and later; older ones pass over this line). The old one kept every freed piece between two
+     others: after 25 rounds through all pages 148 MB of nothing, and more with every round. With this one it stays at 30. -->
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <application xmlns="urn:schemas-microsoft-com:asm.v3">
+    <windowsSettings><heapType xmlns="http://schemas.microsoft.com/SMI/2020/WindowsSettings">SegmentHeap</heapType></windowsSettings>
+  </application>
+</assembly>

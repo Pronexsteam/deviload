@@ -183,6 +183,19 @@ pub async fn music_youtube_liked(window: tauri::WebviewWindow, limit: Option<usi
     }).await.map_err(|_| UNAVAILABLE.to_owned())?
 }
 
+/// The liked songs for the Qt player: the sign-in stays in Deviload's own file and is only read from there.
+#[cfg(feature = "music-core")]
+pub(crate) fn liked_from(session: &Path, limit: usize) -> Result<Value, String> {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    if !crate::cookies::has_saved_session_file(session, &["youtube.com", "youtu.be", "google.com"], crate::YOUTUBE_SIGNED_IN, now) { return Err(NO_SIGN_IN.into()); }
+    let _guard = ACTIVE.try_lock().map_err(|_| BUSY)?;
+    read("https://www.youtube.com/playlist?list=LM", session, limit.clamp(1, MAX_SONGS)).map(|list| liked_songs(&list))
+}
+
+/// The whole library for the Qt player.
+#[cfg(feature = "music-core")]
+pub(crate) fn library_from(session: &Path) -> Result<Value, String> { read_library(session) }
+
 #[cfg(test)]
 mod tests {
     use super::*;

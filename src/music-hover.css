@@ -50,6 +50,10 @@
 }
 /* The lifted card's shadow is its own coloured glow (music-delight.css), not a dark one. */
 
+/* The play button on covers: its veil fades in and out under the pointer instead of switching. */
+:root[data-theme] body #devil-music .music-cover-overlay {
+  transition: opacity 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+}
 /* The play button on covers: a small glass orb that pops in. */
 :root[data-theme] body #devil-music .music-cover-overlay {
   background: linear-gradient(180deg, transparent 30%, rgb(0 0 0/0.35));

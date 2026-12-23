@@ -358,3 +358,24 @@
     inset 0 1px 0 rgb(255 255 255 / 0.22),
     inset 0 0 0 1px rgb(255 255 255 / 0.07) !important;
 }
+
+/* The yt-dlp notice: "Update" and "Later" are one pair, the same height and type; "Update" keeps its own face. */
+:root[data-theme] body #engine-notice > button {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 38px;
+  min-height: 38px;
+  padding: 0 16px;
+  border-radius: var(--app-polish-round) !important;
+  font-size: 12.5px;
+  font-weight: 650;
+  line-height: 1;
+}
+/* The row under the link holds two fields (quality, file) and two buttons (folder, settings) drawn as one set of
+   rounded boxes (app-glass.css); the folder button had turned into a pill among them. */
+:root[data-theme] body main .download-picks button#destination-quick.destination-quick {
+  border-radius: 14px !important;
+}

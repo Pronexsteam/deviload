@@ -22,6 +22,19 @@ fn audio_path(raw: &str) -> Option<PathBuf> {
 
 fn entries(engine: &crate::Engine) -> Vec<(String, PathBuf, String)> {
     let jobs = engine.data.lock().unwrap().jobs.clone();
+    entries_in(&jobs)
+}
+
+/// The songs Deviload has downloaded, read from its queue file without touching it.
+#[cfg(feature = "music-core")]
+pub(crate) fn downloaded_in(dir: &Path) -> Vec<Value> {
+    let Some(queue) = std::fs::read(dir.join("queue.json")).ok().and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok()) else { return vec![] };
+    let jobs: Vec<crate::model::Job> = queue["jobs"].as_array().into_iter().flatten().filter_map(|job| serde_json::from_value(job.clone()).ok()).collect();
+    entries_in(&jobs).into_iter().filter(|(_, path, _)| !path.extension().is_some_and(|ext| ext == "mp4" || ext == "webm"))
+        .map(|(id, path, artist)| json!({"id": id, "title": path.file_stem().unwrap_or_default().to_string_lossy(), "artist": artist, "file": crate::music_local::shown(&path)})).collect()
+}
+
+fn entries_in(jobs: &[crate::model::Job]) -> Vec<(String, PathBuf, String)> {
     let mut entries = Vec::new();
     for job in jobs.iter().rev().filter(|job| job.status == "done" && !job.hidden_in_library && job.options.clip_start.is_none() && job.options.clip_end.is_none() && !job.options.split_chapters) {
         if let (Some(id), Some(path)) = (youtube_id(&job.url), audio_path(&job.file)) {

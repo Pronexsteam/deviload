@@ -3225,6 +3225,35 @@ body.music-focus .music-library-sidebar {
   }
 }
 
+/* A choice of speakers or a microphone. */
+.audio-device-row {
+  display: grid;
+}
+.audio-device-row [hidden] {
+  display: none;
+}
+.audio-device-row > label {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+}
+.audio-device-row select {
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+.audio-device-row > button {
+  justify-self: start;
+}
+.music-recognize-menu .audio-device-row {
+  padding: 0 12px 8px 46px;
+  font-size: 11.5px;
+}
+.music-recognize-menu .audio-device-row > label {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
+}
+
 /* Where the sound comes from, and the songs found before. */
 .music-recognize-menu {
   position: fixed;
@@ -3601,4 +3630,170 @@ body.music-focus .music-library-sidebar {
   margin: 0 0 0 auto;
   padding: 0;
   border-radius: 50%;
+}
+
+/* The player bar follows its own width, not the window's: with the sidebar open the bar is much narrower than
+   the window, and the song's name and the volume slider were the first to be cut. As it narrows, the volume slider
+   gets shorter and the buttons pack closer, so the name keeps room to read; only a really narrow bar hides the
+   slider. The theme rules size these controls with long selectors, so these match them. */
+.music-dock {
+  container: music-dock / inline-size;
+}
+@container music-dock (max-width: 1120px) {
+  :root[data-theme] body .music-dock .music-dock-extras > input[type="range"] {
+    width: 52px;
+    min-width: 52px;
+  }
+  :root[data-theme] body .music-dock .music-dock-extras > .music-dock-download {
+    display: none;
+  }
+}
+/* Only a really narrow bar gives up the slider; the speaker button still mutes. */
+@container music-dock (max-width: 760px) {
+  :root[data-theme] body .music-dock .music-dock-extras > input[type="range"] {
+    display: none;
+  }
+}
+@container music-dock (max-width: 1080px) {
+  /* The width that wins is music-ui-polish.css's `width: var(--polish-m) !important`: the size is set through it. */
+  :root[data-theme] body .music-dock .music-dock-extras {
+    --polish-m: 32px;
+    gap: 0;
+  }
+  :root[data-theme] body .music-dock .music-dock-extras > .music-icon-button {
+    width: 32px;
+    min-width: 32px;
+  }
+}
+@container music-dock (max-width: 860px) {
+  :root[data-theme] body .music-dock .music-dock-extras {
+    --polish-m: 28px;
+  }
+  :root[data-theme] body .music-dock .music-dock-extras > .music-icon-button {
+    width: 28px;
+    min-width: 28px;
+  }
+}
+
+/* Sync with phone (music-profile-ui.js): the choice of phone sits on one row; Android waits as coming soon. */
+.music-phone-sync-choice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.music-phone-sync-choice[hidden] {
+  display: none;
+}
+/* The sync window: a title and a line, two phone tiles, then the code and its note. */
+.icon[data-icon="phone-iphone"] {
+  --glyph: url("assets/icons/phone-iphone.svg");
+}
+.icon[data-icon="phone-android"] {
+  --glyph: url("assets/icons/phone-android.svg");
+}
+.music-sync-dialog {
+  display: none;
+}
+.music-sync-dialog[open] {
+  display: grid;
+  gap: 14px;
+  justify-items: center;
+  width: min(440px, 92vw);
+  padding: 28px 26px 22px;
+  text-align: center;
+  background:
+    radial-gradient(
+      120% 70% at 50% -10%,
+      color-mix(in srgb, var(--accent, #e0204a) 22%, transparent),
+      transparent 70%
+    ),
+    #121116;
+  border: 1px solid color-mix(in srgb, var(--accent, #e0204a) 30%, #ffffff14);
+  box-shadow:
+    0 30px 90px #000b,
+    0 0 60px -20px color-mix(in srgb, var(--accent, #e0204a) 55%, transparent);
+}
+.music-sync-dialog h2 {
+  margin: 0;
+  font-size: 22px;
+  letter-spacing: 0.01em;
+}
+.music-sync-dialog .music-sync-lead {
+  margin: -4px 0 6px;
+  max-width: 32ch;
+  color: #f3ece6b3;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.music-sync-dialog .music-phone-sync-choice {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  width: 100%;
+}
+.music-sync-dialog .music-phone-sync-choice[hidden] {
+  display: none;
+}
+.music-sync-dialog .music-sync-phone {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  min-height: 132px;
+  padding: 18px 12px 14px;
+  border: 1px solid #ffffff1f;
+  border-radius: 18px;
+  background: linear-gradient(170deg, #ffffff12, #ffffff05 60%);
+  color: #f7f0ec;
+  cursor: pointer;
+  transition:
+    transform 0.35s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.35s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.music-sync-dialog .music-sync-phone:not(:disabled):hover,
+.music-sync-dialog .music-sync-phone:not(:disabled):focus-visible {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--accent, #e0204a) 70%, #ffffff40);
+  box-shadow: 0 12px 34px -12px color-mix(in srgb, var(--accent, #e0204a) 80%, transparent);
+  outline: none;
+}
+.music-sync-dialog .music-sync-phone-icon {
+  width: 40px;
+  height: 40px;
+  margin-bottom: 4px;
+  color: color-mix(in srgb, var(--accent, #e0204a) 55%, #ffffff);
+}
+.music-sync-dialog .music-sync-phone strong {
+  font-size: 16px;
+}
+.music-sync-dialog .music-sync-phone small {
+  color: #f3ece699;
+  font-size: 12px;
+}
+.music-sync-dialog .music-sync-phone.is-soon {
+  cursor: default;
+  opacity: 0.55;
+}
+.music-sync-dialog .music-sync-phone.is-soon small {
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #ffffff14;
+  color: #f3ece6cc;
+}
+.music-sync-dialog .music-sync-code {
+  padding: 12px;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow:
+    0 0 0 1px #0002,
+    0 16px 40px -12px #000a;
+}
+.music-sync-dialog .music-backup-last {
+  margin: 0;
+  max-width: 34ch;
+  font-size: 13px;
+}
+.music-sync-dialog .music-backup-last:empty {
+  display: none;
 }

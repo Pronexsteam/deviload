@@ -212,6 +212,120 @@ export function wireMusicProfile({ invoke, read, restore }) {
       preview.hidden = false;
     }),
   );
+  // Syncing with Devil Music on a phone over Wi-Fi (music_sync.rs), in its own small window: "Sync with phone" (here,
+  // beside the music profile, and in the player's More menu through the deviload-phone-sync event) asks which phone.
+  // The iPhone gets a QR code with this computer's address and a one-time token; it reads this profile and sends
+  // back its liked songs and playlists, which are added here the way an imported collection is: nothing is
+  // replaced. Android is shown as coming soon. Closing the window ends the sync.
+  const sync = document.createElement("div"),
+    syncButton = document.createElement("button"),
+    syncDialog = document.createElement("dialog"),
+    syncTitle = document.createElement("h2"),
+    syncLead = document.createElement("p"),
+    syncClose = document.createElement("button"),
+    syncChoice = document.createElement("div"),
+    iphoneButton = document.createElement("button"),
+    androidButton = document.createElement("button"),
+    syncCode = document.createElement("div"),
+    syncNote = document.createElement("p");
+  sync.className = "setting-actions music-phone-sync";
+  syncButton.type = syncClose.type = iphoneButton.type = androidButton.type = "button";
+  syncButton.className = "outline small";
+  syncDialog.className = "music-library-dialog music-sync-dialog";
+  syncClose.className = "outline small music-sync-close";
+  syncChoice.className = "music-phone-sync-choice";
+  syncLead.className = "music-sync-lead";
+  // A phone tile: its picture, the name, and a line under it (the Android one says it is coming soon).
+  const tile = (node, glyph, name) => {
+    const picture = document.createElement("span"),
+      label = document.createElement("strong"),
+      line = document.createElement("small");
+    picture.className = "icon music-sync-phone-icon";
+    picture.dataset.icon = glyph;
+    label.textContent = name;
+    node.className = "music-sync-phone";
+    node.append(picture, label, line);
+    return line;
+  };
+  const iphoneLine = tile(iphoneButton, "phone-iphone", "iPhone"),
+    androidLine = tile(androidButton, "phone-android", "Android");
+  androidButton.disabled = true;
+  androidButton.classList.add("is-soon");
+  syncChoice.append(iphoneButton, androidButton);
+  syncCode.className = "music-sync-code";
+  syncCode.hidden = true;
+  syncNote.className = "music-backup-last";
+  syncDialog.append(syncTitle, syncLead, syncChoice, syncCode, syncNote, syncClose);
+  sync.append(syncButton);
+  backup.after(sync);
+  document.body.append(syncDialog);
+  let syncing = false;
+  const syncText = () => {
+    syncButton.textContent = syncTitle.textContent = t("Sync with phone");
+    syncLead.textContent = t("Your music goes to the phone, and its liked songs and playlists come back here.");
+    iphoneLine.textContent = "Devil Music";
+    androidLine.textContent = t("Coming soon");
+    syncClose.textContent = syncing ? t("Stop syncing") : t("Close");
+  };
+  syncText();
+  onLanguageChange(syncText);
+  async function stopSync(message = "") {
+    const was = syncing;
+    syncing = false;
+    syncCode.hidden = true;
+    syncCode.replaceChildren();
+    syncChoice.hidden = false;
+    syncNote.textContent = message;
+    syncText();
+    if (was) await invoke("music_sync_stop").catch(() => {});
+  }
+  function openSync() {
+    if (!syncDialog.open) {
+      syncNote.textContent = "";
+      syncDialog.showModal();
+    }
+  }
+  syncButton.addEventListener("click", openSync);
+  addEventListener("deviload-phone-sync", openSync);
+  syncClose.addEventListener("click", () => syncDialog.close());
+  syncDialog.addEventListener("close", () => {
+    if (syncing) stopSync();
+  });
+  iphoneButton.addEventListener("click", async () => {
+    iphoneButton.disabled = true;
+    try {
+      const { saved, taste } = read();
+      const { link } = await invoke("music_sync_start", { profile: exportMusicProfile(saved, taste) });
+      syncing = true;
+      syncText();
+      syncChoice.hidden = true;
+      syncCode.replaceChildren();
+      syncCode.hidden = false;
+      new window.QRCode(syncCode, {
+        text: link,
+        width: 200,
+        height: 200,
+        colorDark: "#111111",
+        colorLight: "#ffffff",
+        correctLevel: window.QRCode.CorrectLevel.M,
+      });
+      syncNote.textContent = t(
+        "Open Devil Music on your iPhone, go to Settings and scan this code. Both devices must be on the same Wi-Fi.",
+      );
+    } catch (error) {
+      syncNote.textContent = errorText(error);
+    } finally {
+      iphoneButton.disabled = false;
+    }
+  });
+  window.__TAURI__?.event?.listen?.("music-sync-received", async event => {
+    try {
+      await restore(mergeCollectionTransfer(read(), readCollectionTransfer(String(event.payload))));
+      await stopSync(t("Synced with your iPhone. Its liked songs and playlists were added here."));
+    } catch (error) {
+      status.textContent = errorText(error);
+    }
+  });
   // The weekly copy is made quietly a little after start, so it never slows the app down as it opens.
   if (window.__TAURI__?.core?.invoke)
     setTimeout(async () => {

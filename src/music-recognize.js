@@ -1,5 +1,6 @@
 import { t, errorText, onLanguageChange } from "./i18n.js";
 import { SAMPLE_RATE, shazamSignature, toInt16 } from "./music-recognize-signature.js";
+import { audioDevices, deviceRow } from "./audio-devices.js";
 
 // "What's playing?": a microphone button in the music search. It listens for a few seconds, turns the sound into a
 // fingerprint on this computer and sends only that fingerprint for recognition; the song found is then searched
@@ -12,9 +13,10 @@ export async function recordSamples({
   onLevel = () => {},
   media = navigator.mediaDevices,
   Context = window.AudioContext,
+  microphone = {},
 }) {
   const stream = await media.getUserMedia({
-    audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+    audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, ...microphone },
   });
   const context = new Context({ sampleRate: SAMPLE_RATE });
   const chunks = [];
@@ -130,6 +132,7 @@ export function wireMusicRecognize({
   record = recordSamples,
   like = null,
   storage = globalThis.localStorage,
+  devices = audioDevices(),
 }) {
   const button = document.createElement("button");
   button.type = "button";
@@ -209,7 +212,14 @@ export function wireMusicRecognize({
   });
   recentTitle.append(recentName, clearRecent);
   recent.className = "music-recognize-recent";
-  menu.append(sources.microphone.item, sources.computer.item, sources.file.item, recentTitle, recent);
+  menu.append(
+    sources.microphone.item,
+    deviceRow("input", { devices, notify }),
+    sources.computer.item,
+    sources.file.item,
+    recentTitle,
+    recent,
+  );
   requestAnimationFrame(() => {
     form.after(button);
     button.after(menu);
@@ -289,7 +299,7 @@ export function wireMusicRecognize({
   async function hear(source, signal) {
     if (source === "microphone") {
       notify(t("Listening… Hold the computer near the music."));
-      const { samples, rate } = await record({ signal, onLevel: level });
+      const { samples, rate } = await record({ signal, onLevel: level, microphone: devices.microphone() });
       if (quiet(samples))
         throw Object.assign(
           new Error(

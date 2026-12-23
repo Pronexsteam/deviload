@@ -1,0 +1,183 @@
+/* The themes of 2.21. Each is made of a ground and two lights (--t-ground, --t-a, --t-b, --t-c); every other colour
+   is mixed from them here, so a new theme is one short block. Unlike the older palettes they keep their own sky:
+   the playing cover only warms it a little instead of painting all themes the same. Backdrops are painted once. */
+:root[data-theme="aurora"]:not([data-variant]) {
+  --t-ground: #050b14;
+  --t-a: #6ff2c0;
+  --t-b: #8d7bff;
+  --t-c: #1fb6d6;
+}
+:root[data-theme="prism"]:not([data-variant]) {
+  --t-ground: #0b0b12;
+  --t-a: #c9b8ff;
+  --t-b: #ff9ecb;
+  --t-c: #7fdcff;
+}
+:root[data-variant="neon"] {
+  --t-ground: #0a0518;
+  --t-a: #ff4fd8;
+  --t-b: #6a5bff;
+  --t-c: #18d8ff;
+}
+:root[data-variant="ocean"] {
+  --t-ground: #02101c;
+  --t-a: #4fe3ff;
+  --t-b: #2f7bff;
+  --t-c: #0fb59a;
+}
+:root[data-variant="ember"] {
+  --t-ground: #100604;
+  --t-a: #ff8a3d;
+  --t-b: #ff3048;
+  --t-c: #ffc24d;
+}
+:root[data-variant="forest"] {
+  --t-ground: #07110c;
+  --t-a: #b7e36b;
+  --t-b: #2fae74;
+  --t-c: #e3c56c;
+}
+:root:is(
+    [data-theme="aurora"]:not([data-variant]),
+    [data-theme="prism"]:not([data-variant]),
+    [data-variant="neon"],
+    [data-variant="ocean"],
+    [data-variant="ember"],
+    [data-variant="forest"]
+  )[data-theme][data-theme] {
+  --theme-bg: var(--t-ground);
+  --theme-text: color-mix(in oklab, var(--t-a) 7%, #f7f8fb);
+  --theme-muted: color-mix(in oklab, var(--t-a) 22%, #a9afbd);
+  --theme-surface: color-mix(in oklab, var(--t-a) 7%, color-mix(in srgb, var(--t-ground) 78%, transparent));
+  --theme-surface-strong: color-mix(in oklab, var(--t-b) 14%, var(--t-ground));
+  --theme-input: color-mix(in srgb, var(--t-ground) 84%, transparent);
+  --theme-line: color-mix(in srgb, var(--t-a) 20%, transparent);
+  --theme-accent: var(--t-a);
+  --theme-accent-text: var(--t-ground);
+  --theme-hover: color-mix(in oklab, var(--t-a) 14%, color-mix(in srgb, var(--t-ground) 80%, transparent));
+  --theme-selected: color-mix(in oklab, var(--t-a) 22%, color-mix(in srgb, var(--t-ground) 78%, transparent));
+  --theme-shadow: inset 0 1px 0 #ffffff0b, 0 12px 32px #0006;
+  --atmosphere-panel: color-mix(
+    in srgb,
+    color-mix(in oklab, var(--t-b) 9%, var(--t-ground)) 72%,
+    transparent
+  );
+  --atmosphere-dock: color-mix(in srgb, color-mix(in oklab, var(--t-b) 9%, var(--t-ground)) 86%, transparent);
+  --atmosphere-base:
+    radial-gradient(60% 55% at 82% -8%, color-mix(in srgb, var(--t-a) 46%, transparent), transparent 70%),
+    radial-gradient(55% 60% at 4% 22%, color-mix(in srgb, var(--t-b) 52%, transparent), transparent 72%),
+    radial-gradient(70% 50% at 62% 112%, color-mix(in srgb, var(--t-c) 40%, transparent), transparent 70%),
+    var(--t-ground);
+  --ambient-light-art:
+    radial-gradient(ellipse at 25% 65%, var(--t-a), transparent 66%),
+    radial-gradient(ellipse at 80% 30%, var(--t-b), transparent 70%), var(--t-ground);
+  --music-pane: color-mix(in srgb, var(--t-ground) 60%, transparent);
+  --music-field: color-mix(in srgb, var(--t-ground) 66%, transparent);
+  --bg: var(--t-ground);
+  --panel: color-mix(in oklab, var(--t-b) 22%, var(--t-ground));
+  --ink: var(--theme-text);
+  --muted: var(--theme-muted);
+  --player-primary: var(--t-a);
+  --player-on-primary: var(--t-ground);
+  --brand-prism: linear-gradient(110deg, #fff, var(--t-a) 35%, var(--t-c) 65%, #fff);
+}
+/* Aurora hangs as curtains rather than spots. */
+:root[data-theme="aurora"][data-theme][data-theme][data-theme]:not([data-variant]) {
+  --atmosphere-base:
+    linear-gradient(
+      100deg,
+      transparent 18%,
+      color-mix(in srgb, var(--t-a) 34%, transparent) 30%,
+      transparent 46%
+    ),
+    linear-gradient(
+      82deg,
+      transparent 42%,
+      color-mix(in srgb, var(--t-b) 40%, transparent) 60%,
+      transparent 78%
+    ),
+    radial-gradient(90% 60% at 50% 0%, color-mix(in srgb, var(--t-c) 38%, transparent), transparent 75%),
+    var(--t-ground);
+}
+/* Prism splits one ray into a spectrum across the corner. */
+:root[data-theme="prism"][data-theme][data-theme][data-theme]:not([data-variant]) {
+  --atmosphere-base:
+    linear-gradient(
+      118deg,
+      transparent 40%,
+      #ff6b8b3d 47%,
+      #ffc46b3d 52%,
+      #7dffb83d 57%,
+      #6bc7ff4d 62%,
+      #a98bff4d 68%,
+      transparent 78%
+    ),
+    radial-gradient(60% 60% at 0% 0%, #7f6bff30, transparent 70%), var(--t-ground);
+}
+
+/* Sakura: a light theme over Light Glass, as Paper is. */
+:root[data-theme][data-variant="sakura"] {
+  --theme-bg: #fdf0f3;
+  --theme-text: #3a1f2b;
+  --theme-muted: #85606e;
+  --theme-line: rgb(150 60 95 / 0.18);
+  --theme-surface: rgb(255 250 251 / 0.68);
+  --theme-surface-strong: rgb(255 248 250 / 0.97);
+  --theme-input: rgb(255 252 253 / 0.84);
+  --theme-accent: #c93568;
+  --theme-accent-text: #fff;
+  --theme-hover: rgb(255 240 245 / 0.94);
+  --theme-selected: rgb(255 226 235 / 0.9);
+  --theme-shadow: 0 12px 36px rgb(150 50 90 / 0.1), inset 0 1px 0 rgb(255 255 255 / 0.8);
+  --bg: #fdf0f3;
+  --panel: #f6d6df;
+  --ink: #3a1f2b;
+  --muted: #85606e;
+  --player-primary: #c93568;
+  --player-on-primary: #fff;
+}
+:root[data-theme][data-variant="sakura"] body {
+  background-color: #fdf0f3;
+}
+:root[data-theme][data-variant="sakura"] body::before {
+  background:
+    radial-gradient(50% 45% at 88% 4%, #ff9dbb8c, transparent 70%),
+    radial-gradient(55% 50% at 4% 78%, #ffc9a680, transparent 72%),
+    radial-gradient(40% 40% at 45% 30%, #e6c8ff66, transparent 70%), #fdf0f3;
+  filter: none;
+}
+:root[data-theme][data-variant="sakura"] .theme-glass-scene {
+  display: none;
+}
+:root[data-theme][data-variant="sakura"] body:not(.cut-page):not(.convert-page) main[data-page] {
+  background: rgb(255 248 250 / 0.42);
+}
+
+[data-theme-choice="aurora"] .quick-theme-swatch {
+  background:
+    linear-gradient(100deg, transparent 15%, #6ff2c0b0 32%, transparent 50%),
+    linear-gradient(82deg, transparent 45%, #8d7bffc0 65%, transparent 85%), #071525;
+}
+[data-theme-choice="prism"] .quick-theme-swatch {
+  background: linear-gradient(118deg, #0b0b12 28%, #ff6b8b, #ffc46b, #7dffb8, #6bc7ff, #a98bff, #0b0b12 78%);
+}
+[data-theme-choice="neon"] .quick-theme-swatch {
+  background:
+    radial-gradient(at 85% 0%, #ff4fd8, transparent 60%),
+    radial-gradient(at 10% 100%, #18d8ff, transparent 60%), #1b0d45;
+}
+[data-theme-choice="ocean"] .quick-theme-swatch {
+  background: radial-gradient(at 80% 0%, #4fe3ff, transparent 62%), linear-gradient(160deg, #0b4a8f, #02101c);
+}
+[data-theme-choice="ember"] .quick-theme-swatch {
+  background: radial-gradient(at 50% 110%, #ffc24d, #ff5a2e 38%, #8b1020 62%, #100604 85%);
+}
+[data-theme-choice="forest"] .quick-theme-swatch {
+  background:
+    radial-gradient(at 80% 10%, #e3c56c, transparent 55%), linear-gradient(150deg, #2fae74, #07110c 80%);
+}
+[data-theme-choice="sakura"] .quick-theme-swatch {
+  background:
+    radial-gradient(at 85% 10%, #ff9dbb, transparent 60%),
+    radial-gradient(at 5% 95%, #ffc9a6, transparent 60%), #fdf0f3;
+}

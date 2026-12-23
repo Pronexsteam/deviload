@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SignPath artifact configuration "windows-exe" for the deviload project (paste it in SignPath under
+     Projects > deviload > Artifact configurations). GitHub hands each file over inside a zip, and every .exe
+     in it gets an Authenticode signature: Deviload.exe first, then the installer built around it. -->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <zip-file>
+    <pe-file-set>
+      <include path="*.exe" max-matches="unbounded" />
+      <for-each>
+        <authenticode-sign />
+      </for-each>
+    </pe-file-set>
+  </zip-file>
+</artifact-configuration>

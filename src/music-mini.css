@@ -532,3 +532,15 @@ html {
     animation: none;
   }
 }
+
+/* The app's mark before the name in the mini player's title bar; without its picture the name stands alone. */
+#mini-drag strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+#mini-drag .mini-mark {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}

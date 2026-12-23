@@ -29,6 +29,7 @@ import {
   diagnoseError,
   signInSite,
   isVideoJob,
+  isAudioQuality,
   isLibraryAudio,
   inLibrary,
   mediaIdentity,
@@ -60,9 +61,20 @@ import { initializeMusic } from "./music-profile-startup.js";
 import { wireReleaseNotes } from "./app-release-notes.js";
 import { wireSupporters } from "./supporters.js";
 import { wireAppearance, applyTheme } from "./appearance.js";
+import {
+  playEclipseIntro,
+  wireEclipseSky,
+  wireBrandMarks,
+  wireLivingSwitch,
+  currentBass,
+} from "./theme-eclipse.js";
+import { createSkyClock } from "./eclipse-clock.js";
+import { createEclipseLiving } from "./theme-eclipse-living.js";
+import { wireEclipseCycle, wireEclipseRims } from "./theme-eclipse-cycle.js";
 import { wireCustomTheme } from "./custom-theme.js";
 import { downloadAuthView } from "./account-status.js";
 import { wireGalleryDownloads } from "./gallery-download.js";
+import { createLibraryCovers, wireLibraryCard } from "./library-card.js";
 import { downloadMusic } from "./music-download.js";
 import { wireDownloadDetails, inspectionKey, sourceEstimate } from "./download-options.js";
 import { wireAppGlass } from "./app-glass.js";
@@ -413,6 +425,33 @@ $("notice-clear").addEventListener("click", () => {
 });
 wireAppearance();
 wireCustomTheme({ invoke, convertFileSrc, applyTheme });
+// The Eclipse theme's moon and corona, and the 2.20 intro, once, when its video ships with the app.
+wireEclipseSky();
+{
+  // The eclipse cycle moves while "Living background" is on (the default; slow enough for reduced motion too).
+  let living = null;
+  const motion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+  // Only in its own theme: running unseen behind the others it made the page draw on every display refresh.
+  const cycle = wireEclipseCycle({
+    moving: () => document.documentElement.dataset.variant === "eclipse" && (living?.living ?? true),
+  });
+  document.addEventListener("deviload-theme-change", () => cycle?.sync());
+  // The star layer's frames move the sky; the timer does while that layer rests.
+  const clock = createSkyClock({ cycling: () => living?.living ?? true });
+  living = createEclipseLiving({
+    bass: currentBass,
+    phase: () => cycle?.phase() ?? 0.45,
+    onFrame: () => clock.step(),
+  });
+  setInterval(() => clock.step(), 120);
+  wireLivingSwitch({ living, onChange: () => cycle?.sync() });
+  motion?.addEventListener?.("change", () => cycle?.sync());
+  document.addEventListener("visibilitychange", () => !document.hidden && cycle?.sync());
+  wireEclipseRims({ cycle, selectors: [".sidebar", ".music-dock", "#devil-music .music-toolbar"] });
+}
+// The mark in the sidebar, the page of downloads, the Devil Music hero and About (its loops play only when seen).
+wireBrandMarks();
+playEclipseIntro().catch(() => {});
 function syncSwitch(id, on) {
   $(id).setAttribute("aria-checked", String(on));
 }
@@ -560,8 +599,14 @@ try {
 } catch {
   setSidebarCollapsed(false);
 }
+// While it folds or unfolds, the page's columns change at once and the panel's own frame and labels ease into place
+// (app-glass.css, .sidebar-folding): animating the columns would lay out the whole page on every frame.
+let sidebarFolding = 0;
 $("sidebar-collapse").addEventListener("click", () => {
   const collapsed = !document.body.classList.contains("sidebar-collapsed");
+  document.body.classList.add("sidebar-folding");
+  clearTimeout(sidebarFolding);
+  sidebarFolding = setTimeout(() => document.body.classList.remove("sidebar-folding"), 480);
   setSidebarCollapsed(collapsed);
   try {
     localStorage.setItem(SIDEBAR_KEY, collapsed ? "1" : "0");
@@ -1170,8 +1215,10 @@ function setQuality(value) {
 function syncFormatHint() {
   $("format-hint").textContent = selectedFormat
     ? t("Stream {id} selected for this link.", { id: selectedFormat.id })
-    : ["mp3", "flac", "wav"].includes(quality)
-      ? t("Audio extraction. FLAC and WAV cannot restore quality the source never had.")
+    : isAudioQuality(quality)
+      ? quality === "opus"
+        ? t("Opus is saved exactly as the site sends it when the site has it, without converting.")
+        : t("Audio extraction. FLAC and WAV cannot restore quality the source never had.")
       : $("profile").value === "mobile"
         ? t("For phone: the result is an MP4, re-encoded when needed.")
         : $("container-select").value === "mp4"
@@ -1179,10 +1226,10 @@ function syncFormatHint() {
           : $("container-select").value === "webm"
             ? t("WebM is the open format of browsers. Streams that do not fit it are saved as MKV.")
             : t("Video is merged into MKV without re-encoding.");
-  $("container-field").hidden = ["mp3", "flac", "wav"].includes(quality);
+  $("container-field").hidden = isAudioQuality(quality);
 }
 function syncModeButtons() {
-  const audio = ["mp3", "flac", "wav"].includes(quality);
+  const audio = isAudioQuality(quality);
   for (const [id, selected] of [
     ["mode-video", !audio],
     ["mode-audio", audio],
@@ -2377,7 +2424,7 @@ function renderInspect(info, address) {
         if (!format.hasVideo) {
           downloadDetails.selectStream(format);
           setQuality("mp3");
-        } else if (["mp3", "flac", "wav"].includes(quality)) setQuality("best");
+        } else if (isAudioQuality(quality)) setQuality("best");
         document
           .querySelectorAll(".inspect-format")
           .forEach(peer => peer.classList.toggle("selected", peer === button));
@@ -3186,30 +3233,80 @@ let libraryEditingId = null;
 function saveLibraryMeta() {
   persistSection("library", libraryMeta);
 }
+// The watched channels and playlists; the library reads the collections they fill.
+let watches = [];
+// A file nobody has organised yet belongs to the collection chosen when it was downloaded.
 function libraryEntry(job) {
-  return libraryMeta[job.file] || { favorite: false, collection: "", tags: [] };
+  return libraryMeta[job.file] || { favorite: false, collection: job.options?.collection || "", tags: [] };
+}
+// Every collection in use: by files, by downloads on their way and by linked playlists.
+function collectionNames() {
+  return [
+    ...new Set(
+      [
+        ...Object.values(libraryMeta).map(item => item.collection),
+        ...jobs.filter(job => !libraryMeta[job.file]).map(job => job.options?.collection),
+        ...watches.map(watch => watch.collection),
+      ].filter(Boolean),
+    ),
+  ].sort((a, b) => a.localeCompare(b));
 }
 function refreshCollections() {
   const select = $("library-collection"),
     current = select.value;
-  const names = [
-    ...new Set(
-      Object.values(libraryMeta)
-        .map(item => item.collection)
-        .filter(Boolean),
-    ),
-  ].sort();
+  const names = collectionNames();
+  $("collection-names").replaceChildren(...names.map(name => new Option(name, name)));
   select.replaceChildren(new Option(t("All collections"), ""));
   for (const name of names) select.add(new Option(name, name));
   select.value = names.includes(current) ? current : "";
+  renderCollectionSync();
 }
+// The chosen collection's playlist: one press fetches what is missing; without one, a playlist can be linked.
+function renderCollectionSync() {
+  const name = $("library-collection").value,
+    linked = watches.filter(watch => watch.collection === name && watch.syncs),
+    button = $("collection-sync");
+  button.hidden = !name;
+  if (!name) return;
+  const icon = node("span", "icon");
+  icon.dataset.icon = linked.length ? "arrow-clockwise" : "link-simple";
+  icon.setAttribute("aria-hidden", "true");
+  button.replaceChildren(icon, linked.length ? t("Sync") : t("Link a playlist"));
+  button.title = linked.length
+    ? t("Download what is missing from {title}", { title: linked.map(watch => watch.title).join(", ") })
+    : t("New songs of the playlist will download into this collection");
+}
+async function syncWatches(list, button) {
+  button.disabled = true;
+  try {
+    let added = 0;
+    for (const watch of list) if (await invoke("watch_sync", { id: watch.id })) added++;
+    message(
+      added
+        ? t("Checking the playlist. Only what is missing will download.")
+        : t("This playlist is already in the queue."),
+    );
+    await refresh();
+  } catch (error) {
+    message(errorText(error), true);
+  } finally {
+    button.disabled = false;
+  }
+}
+$("collection-sync").addEventListener("click", () => {
+  const name = $("library-collection").value,
+    linked = watches.filter(watch => watch.collection === name && watch.syncs);
+  if (linked.length) return syncWatches(linked, $("collection-sync"));
+  setWatchMode("list");
+  $("watch-collection").value = name;
+  $("watch-dialog").showModal();
+  $("watch-url").focus();
+});
 // The collections and tags already in use, offered as one-click choices in Organize. The web view's own
 // "saved info" suggestions are turned off for these fields, so the list comes from the library.
 function libraryNames() {
   const entries = Object.values(libraryMeta);
-  const collections = [...new Set(entries.map(item => item.collection).filter(Boolean))].sort((a, b) =>
-    a.localeCompare(b),
-  );
+  const collections = collectionNames();
   const uses = new Map();
   for (const item of entries) for (const tag of item.tags || []) uses.set(tag, (uses.get(tag) || 0) + 1);
   const tags = [...uses.keys()].sort((a, b) => uses.get(b) - uses.get(a) || a.localeCompare(b)).slice(0, 24);
@@ -3422,7 +3519,10 @@ $("library-edit-save").addEventListener("click", () => {
   refreshCollections();
   renderMediaLibrary();
 });
-$("library-collection").addEventListener("change", renderMediaLibrary);
+$("library-collection").addEventListener("change", () => {
+  renderCollectionSync();
+  renderMediaLibrary();
+});
 try {
   $("library-sort").value = localStorage.getItem("deviload-library-sort") || "new";
 } catch {
@@ -3476,6 +3576,43 @@ $("library-tab").addEventListener("click", async () => {
   }
 });
 refreshCollections();
+const libraryCovers = createLibraryCovers((...args) => invoke(...args)),
+  openLibraryCard = wireLibraryCard({
+    invoke: (...args) => invoke(...args),
+    node,
+    lengthText,
+    sizeText: bigSizeText,
+    actions(host, job, close) {
+      const go = action => () => {
+        close();
+        action();
+      };
+      addAction(
+        host,
+        t("Watch"),
+        "primary small",
+        go(() => openPlayer(job.id)),
+        "",
+        "play",
+      );
+      addAction(
+        host,
+        t("Organize"),
+        "outline small",
+        go(() => openLibraryEdit(job)),
+        "",
+        "pencil-simple",
+      );
+      addAction(
+        host,
+        t("Show in folder"),
+        "outline small",
+        () => invoke("reveal_download", { id: job.id }).catch(error => message(errorText(error), true)),
+        "",
+        "folder-open",
+      );
+    },
+  });
 let libraryKey = "",
   libraryFiles = "";
 function renderMediaLibrary() {
@@ -3544,6 +3681,8 @@ function renderMediaLibrary() {
   ]);
   if (key === libraryKey) return;
   libraryKey = key;
+  refreshCollections();
+  libraryCovers.reset();
   const grid = $("media-library-grid");
   grid.replaceChildren();
   $("media-library-empty").hidden = visible.length > 0;
@@ -3595,6 +3734,18 @@ function renderMediaLibrary() {
       image.referrerPolicy = "no-referrer";
       image.addEventListener("error", () => image.remove());
       art.append(image);
+    }
+    if (!missing) {
+      libraryCovers.add(art, job, !!preview);
+      art.tabIndex = 0;
+      art.setAttribute("role", "button");
+      art.title = art.ariaLabel = t("File details");
+      art.addEventListener("click", () => openLibraryCard(job));
+      art.addEventListener("keydown", event => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        event.preventDefault();
+        openLibraryCard(job);
+      });
     }
     const type = node(
       "span",
@@ -3661,6 +3812,7 @@ function renderMediaLibrary() {
         "phone-qr",
       );
     addAction(moreActions, t("Organize"), "quiet", () => openLibraryEdit(job), "", "pencil-simple");
+    if (!missing) addAction(moreActions, t("File details"), "quiet", () => openLibraryCard(job), "", "files");
     if (!missing)
       addAction(
         moreActions,
@@ -3975,7 +4127,7 @@ function buildDownloadRequest() {
   if (
     clipEnabled &&
     $("clip-output").value === "gif" &&
-    (clipEnd - clipStart > 60 || ["mp3", "flac", "wav"].includes(quality))
+    (clipEnd - clipStart > 60 || isAudioQuality(quality))
   )
     throw new Error(t("GIF: pick video and a clip of up to 60 seconds."));
   const inputUrls = $("urls").value.trim().split(/\s+/).filter(Boolean);
@@ -4009,6 +4161,7 @@ function buildDownloadRequest() {
     nameRule: $("name-rule").value,
     formatId: selectedFormat?.id || "",
     formatHasAudio: !!selectedFormat?.hasAudio,
+    collection: $("download-collection").value.trim().slice(0, 40),
     ...downloadDetails.read(),
   };
   options.sourceSize =
@@ -4184,6 +4337,7 @@ $("add").addEventListener("click", async () => {
       $("preflight-status").hidden = true;
       $("record-length").value = "0";
       $("repeat-daily").checked = false;
+      $("download-collection").value = "";
       linkField.value = "";
       linkField.dispatchEvent(new Event("input"));
     }
@@ -4287,7 +4441,6 @@ $("autostart-toggle").addEventListener("click", async () => {
 });
 syncAutostart();
 // Watched channels and playlists
-let watches = [];
 function agoText(seconds) {
   const minutes = Math.round((Date.now() / 1000 - seconds) / 60);
   const format = new Intl.RelativeTimeFormat(locale(), { numeric: "auto" });
@@ -4308,13 +4461,14 @@ function renderWatches() {
       const quality = labelFor(watch.quality);
       const artist = watch.kind === "artist";
       const meta = [
+        watch.collection ? t("Collection: {name}", { name: watch.collection }) : "",
         artist ? t("Artist") + " · " + quality : quality,
         watch.checkedAt ? t("checked {time}", { time: agoText(watch.checkedAt) }) : t("not checked yet"),
         artist
           ? tn("{count} album in the queue", "{count} albums in the queue", watch.queued)
           : tn("{count} new video downloaded", "{count} new videos downloaded", watch.queued),
       ];
-      text.append(node("small", "", meta.join(" · ")));
+      text.append(node("small", "", meta.filter(Boolean).join(" · ")));
       if (watch.error) text.append(node("small", "watch-error", translateMessage(watch.error)));
       const check = node("button", "quiet small", t("Check now"));
       check.type = "button";
@@ -4350,7 +4504,15 @@ function renderWatches() {
       remove.addEventListener("click", () =>
         invoke("watch_remove", { id: watch.id }).catch(error => message(errorText(error), true)),
       );
-      row.append(text, check, remove);
+      row.append(text);
+      if (watch.syncs) {
+        const sync = node("button", "quiet small", t("Sync"));
+        sync.type = "button";
+        sync.title = t("Download what is missing from {title}", { title: watch.title });
+        sync.addEventListener("click", () => syncWatches([watch], sync));
+        row.append(sync);
+      }
+      row.append(check, remove);
       return row;
     }),
   );
@@ -4363,9 +4525,12 @@ async function refreshWatches() {
     watches = [];
   }
   renderWatches();
+  refreshCollections();
 }
 function labelFor(value) {
-  return { best: t("Best quality"), mp3: "MP3", flac: "FLAC", wav: "WAV" }[value] || value + "p";
+  return (
+    { best: t("Best quality"), mp3: "MP3", opus: "Opus", flac: "FLAC", wav: "WAV" }[value] || value + "p"
+  );
 }
 let watchMode = "list";
 function setWatchMode(mode) {
@@ -4390,6 +4555,7 @@ async function addWatch(address, button, artist = false) {
   let options;
   try {
     options = buildDownloadRequest().options;
+    if ($("watch-dialog").open) options.collection = $("watch-collection").value.trim().slice(0, 40);
   } catch (error) {
     message(errorText(error), true);
     return;
@@ -4435,7 +4601,8 @@ $("watch-add").addEventListener("click", async () => {
     $("watch-url").focus();
     return;
   }
-  if (await addWatch(address, $("watch-add"), watchMode === "artist")) $("watch-url").value = "";
+  if (await addWatch(address, $("watch-add"), watchMode === "artist"))
+    $("watch-url").value = $("watch-collection").value = "";
 });
 $("watch-url").addEventListener("keydown", event => {
   if (event.key === "Enter") {

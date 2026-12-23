@@ -1,6 +1,6 @@
 import { languagePreferences } from "./download-options.js";
 const choices = {
-  quality: ["best", "1080", "720", "480", "mp3", "flac", "wav"],
+  quality: ["best", "1080", "720", "480", "mp3", "opus", "flac", "wav"],
   profile: ["custom", "music", "archive", "mobile", "maximum"],
   container: ["mp4", "mkv", "webm"],
   folderRule: ["manual", "media", "source", "server", "author", "date", "playlist"],

@@ -2,19 +2,19 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
-const source=readFileSync(new URL('../src/player-controls.js',import.meta.url),'utf8').replaceAll('export ','');
+const source=readFileSync(new URL('../src/player-controls.js',import.meta.url),'utf8').replace(/^import .*$/m,'').replaceAll('export ','');
 function controls(){
- const listeners={},frames=new Map(),observed=[];let serial=0,queries=0,mutation,disconnected=false,resized;
+ const listeners={},frames=new Map(),observed=[];let beat=null;let serial=0,queries=0,mutation,disconnected=false,resized;
  const input=()=>({min:'0',max:'100',value:'0',isConnected:true,matches:()=>true,
   style:{values:new Map(),getPropertyValue(key){return this.values.get(key);},setProperty(key,value){this.values.set(key,value);}}});
  const seek=input(),volume=input(),nodes=[seek,volume];
  const document={hidden:false,documentElement:{},querySelectorAll:()=>{queries++;return nodes;},addEventListener:(name,fn)=>listeners[name]=fn};
  const api=runInNewContext(`(()=>{${source};return {registerPlaybackRange,isRangeDragging};})()`,{document,
-  window:{addEventListener:(name,fn)=>listeners[name]=fn},requestAnimationFrame:fn=>{frames.set(++serial,fn);return serial;},cancelAnimationFrame:id=>frames.delete(id),
+  window:{addEventListener:(name,fn)=>listeners[name]=fn},onBeat:fn=>{beat=fn;return()=>{beat=null;};},requestAnimationFrame:fn=>{frames.set(++serial,fn);return serial;},cancelAnimationFrame:id=>frames.delete(id),
   MutationObserver:class {constructor(fn){mutation=fn;}observe(){}disconnect(){disconnected=true;}},
   ResizeObserver:class {constructor(fn){resized=fn;}observe(target){observed.push(target);}},devicePixelRatio:1});
- return {api,document,seek,volume,nodes,listeners,input,get queries(){return queries;},get disconnected(){return disconnected;},get pending(){return frames.size;},
-  size:width=>resized(observed.map(target=>({target,contentRect:{width}}))),mutate:nodeType=>mutation([{addedNodes:[{nodeType}],removedNodes:[]}]),frame(){const [id,fn]=frames.entries().next().value||[];if(fn){frames.delete(id);fn();}}};
+ return {api,get beating(){return !!beat;},document,seek,volume,nodes,listeners,input,get queries(){return queries;},get disconnected(){return disconnected;},get pending(){return frames.size+(beat?1:0);},
+  size:width=>resized(observed.map(target=>({target,contentRect:{width}}))),mutate:nodeType=>mutation([{addedNodes:[{nodeType}],removedNodes:[]}]),frame(){const [id,fn]=frames.entries().next().value||[];if(fn){frames.delete(id);fn();}else beat?.();}};
 }
 test('playback paints smooth values without rescanning the document on every frame or text update',()=>{
  const h=controls();let position=0;h.api.registerPlaybackRange(h.seek,()=>++position);
@@ -70,4 +70,11 @@ test('a playing timeline is written only when it moves half a pixel, and not at 
  assert.equal(writes(),hidden,'a timeline out of sight is not written');
  h.listeners.input({target:h.seek});h.seek.value='40';h.listeners.input({target:h.seek});
  assert.equal(writes(),'40.0000%','a drag is painted at once');
+});
+
+test('a playing timeline waits for the beat between frames, a held one follows the hand on every frame',()=>{
+ const h=controls();h.api.registerPlaybackRange(h.seek,()=>1);h.listeners.playing({target:{paused:false,ended:false}});
+ h.frame();h.frame();assert.equal(h.beating,true);
+ h.listeners.pointerdown({target:h.seek});h.frame();assert.equal(h.beating,false);assert.equal(h.pending,1);
+ h.listeners.pointerup();h.frame();assert.equal(h.beating,true);
 });

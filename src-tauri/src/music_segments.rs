@@ -4,7 +4,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{io::Read, time::Duration};
 
-const CATEGORIES: &str = r#"["music_offtopic","sponsor","selfpromo"]"#;
+const CATEGORIES: &str = r#"["music_offtopic","sponsor","selfpromo","interaction"]"#;
 
 fn valid_id(id: &str) -> bool {
     id.len() == 11 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')

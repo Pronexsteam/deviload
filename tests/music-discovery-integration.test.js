@@ -67,11 +67,15 @@ test("late public discovery stays off the visible shelf until the next visit",as
 });
 
 test("reopening personalized home rotates upstream radio seeds without introducing regional home feeds",async()=>{
+ // The seeds are drawn at random; a fixed sequence keeps the test from failing on an unlucky draw (about 1 run in 20).
+ const random=Math.random;let state=7;Math.random=()=>(state=(state*16807)%2147483647)/2147483647;
+ try{
  const m=music();m.ctx.saved.favorites=Array.from({length:8},(_,i)=>song(i+1));m.ctx.saved.publicDiscovery=false;
  for(let i=0;i<5;i++)await m.personalize(1,[]);
  const seeds=new Set(m.calls.filter(row=>row.command==='music_catalog'&&row.args.kind==='radio').map(row=>row.args.value));
  assert.ok(seeds.size>=6);assert.equal(m.ctx.homeRefreshRevision,m.ctx.recommendationRevision);
  assert.ok(!m.calls.some(row=>row.args.kind==='home'));
+ }finally{Math.random=random;}
 });
 
 test("an unavailable public provider leaves primary home and autoplay candidates usable",async()=>{

@@ -13,6 +13,7 @@ import { Ranges } from './ranges.ts';
 import { continueFromReserve, mayRetryContinuation, continueDelay, type Transfer } from './reserve.ts';
 import { segmentIndex, sessionStart, SegmentPlacer, type SegmentIndex } from './segments.ts';
 import { clipFormat, clipHeights, clipHead, clipOffset, clipSlot, clipReach, linkSpeed, CLIP_OPENING } from './clip.ts';
+import { BLOCK, FilmFile, FilmStore, filmLevel, filmLevels, filmOffset, filmPicture, filmSound, filmVoices } from './film.ts';
 
 const SEEK_AHEAD = 524288, SEEK_SPACING = 300, SEEK_LIMIT = 24;
 // A SABR session that delivers nothing for this long hands the song to the reserve.
@@ -388,6 +389,88 @@ async function clipInfo(id:string,holder:Track):Promise<ClipInfo>{
   while(clipInfos.size>CLIP_INFOS)clipInfos.delete(clipInfos.keys().next().value!);
   return found;
 }
+// Cinema. A film's player answer is kept for as long as its addresses live, and asked again when one is refused.
+type FilmInfo={at:number;id:string;info:any;cpn:string;player:any;formats:any[];seconds:number};
+const filmInfos=new Map<string,FilmInfo>(),filmAsking=new Map<string,Promise<FilmInfo>>();
+const FILM_INFO_MS=4*3600000;
+const filmFolder=`./film/${crypto.randomUUID()}`;let filmStore:FilmStore|undefined;
+// What an earlier run left behind goes. Another player open right now may lose blocks of a film long paused; it
+// fetches them again.
+async function sweepFilms(){try{for await(const old of Deno.readDir('./film')){const path='./film/'+old.name;if(path===filmFolder)continue;const seen=(await Deno.stat(path)).mtime?.getTime()??0;if(Date.now()-seen>10*60000)await Deno.remove(path,{recursive:true}).catch(()=>{});}}catch{}}
+void sweepFilms();
+async function filmRoom(){
+  if(filmStore)return filmStore;
+  await Deno.mkdir(filmFolder,{recursive:true});return filmStore=new FilmStore(filmFolder);
+}
+class FilmRefused extends Error{constructor(readonly status:string,readonly reason:string){super(status);}}
+function filmInfo(id:string,fresh=false):Promise<FilmInfo>{
+  const known=filmInfos.get(id);if(known&&!fresh&&Date.now()-known.at<FILM_INFO_MS)return Promise.resolve(known);
+  const asking=filmAsking.get(id);if(asking)return asking;
+  const job=(async()=>{
+    let refused:FilmRefused|undefined;
+    for(let turn=0;turn<2;turn++){
+      const session=await clipSession(),info:any=await session.getBasicInfo(id,{client:'VISIONOS'}),state=info.playability_status;
+      const formats=info.streaming_data?.adaptive_formats??[];
+      if(state?.status==='OK'&&(formats.length||info.streaming_data?.hls_manifest_url)){
+        const found={at:Date.now(),id,info,cpn:info.cpn,player:session.session.player,formats,seconds:Number(info.basic_info?.duration)||0};
+        filmInfos.delete(id);filmInfos.set(id,found);while(filmInfos.size>8)filmInfos.delete(filmInfos.keys().next().value!);
+        return found;
+      }
+      const reason=String(state?.reason||'');refused=new FilmRefused(String(state?.status||'UNPLAYABLE'),reason.slice(0,200));
+      // A stale visitor is told to prove it is no robot: a new one is asked for, once.
+      if(turn||state?.status!=='LOGIN_REQUIRED'||!/bot/i.test(reason))break;
+      const before=clipClient;renewClipSession();if(clipClient===before)break;
+    }
+    throw refused!;
+  })();
+  filmAsking.set(id,job);void job.catch(()=>{}).finally(()=>filmAsking.delete(id));return job;
+}
+type FilmPart={file:FilmFile;id:string;key:string;slot:string;format:any};
+const films=new Map<string,FilmPart>();
+function dropFilm(place:string){const part=films.get(place);if(!part)return;films.delete(place);void part.file.remove();}
+async function filmPart(info:FilmInfo,format:any,kind:string,slot:string,at:number,idle:boolean):Promise<FilmPart>{
+  const key=[info.id,format.itag,format.is_drc?1:0,format.audio_track?.id??''].join(':'),place=slot+':'+kind;
+  const now=films.get(place);if(now?.key===key&&!now.file.closed&&!now.file.error){aimFilm(now,info,at);return now;}
+  // Opened ahead for the next place in the line: it only changes its place.
+  for(const [other,part]of films)if(other!==place&&other.startsWith('next:')&&part.key===key&&!part.file.closed&&!part.file.error&&slot!=='next'){films.delete(other);dropFilm(place);part.slot=slot;films.set(place,part);part.file.idle=idle;aimFilm(part,info,at);return part;}
+  const size=Number(format.content_length),store=await filmRoom();let asked=0;
+  const load=async(from:number,to:number,signal:AbortSignal,take:(at:number,bytes:Uint8Array)=>void)=>{
+    const current=filmInfos.get(info.id)??info,same=current.formats.find((f:any)=>f.itag===format.itag&&!!f.is_drc===!!format.is_drc&&(f.audio_track?.id??'')===(format.audio_track?.id??'')&&Number(f.content_length)===size)??format;
+    const url=new URL(await same.decipher(current.player));
+    if(url.protocol!=='https:'||!url.hostname.endsWith('.googlevideo.com'))throw Error('Invalid video source');
+    try{await videoBytes(url,current.cpn,from,to,signal,take);}
+    catch(error){
+      // The address grew old while the film stood still: one new answer serves every block that waits.
+      if(/Video HTTP 40[1-4]/.test(safe(error))&&Date.now()-asked>15000){asked=Date.now();await filmInfo(info.id,true).catch(()=>{});}
+      throw error;
+    }
+  };
+  const file=new FilmFile(info.id,size,info.seconds,String(format.mime_type).split(';')[0],load,store,kind==='sound'?180:90,kind==='sound'?1:3);
+  file.idle=idle;dropFilm(place);const part={file,id:info.id,key,slot,format};films.set(place,part);aimFilm(part,info,at);return part;
+}
+// The beginning holds the index; with it the exact place of the wanted second is known and fetched right after.
+function aimFilm(part:FilmPart,info:FilmInfo,at:number){
+  part.file.aim(0);if(!(at>1))return;
+  void part.file.read(0,Math.min(part.file.size,65536)).then(async head=>{
+    const end=Math.min(part.file.size,(Number(part.format.index_range?.end)||0)+1);let bytes=head;
+    while(bytes.length<end&&bytes.length<BLOCK){const more=await part.file.read(bytes.length,Math.min(65536,end-bytes.length));const both=new Uint8Array(bytes.length+more.length);both.set(bytes);both.set(more,bytes.length);bytes=both;}
+    if(!part.file.readers)part.file.aim(filmOffset(bytes,at,info.seconds,part.file.size));
+  }).catch(()=>{});
+}
+async function openFilm(cmd:any){
+  const slot=['film','film-b','next'].includes(cmd.slot)?cmd.slot:'film',what=cmd.what==='picture'||cmd.what==='sound'?cmd.what:'both',at=Math.max(0,Number(cmd.at)||0),idle=slot==='next';
+  const began=performance.now(),info=await filmInfo(cmd.id),basic=info.info.basic_info,address=(part:FilmPart)=>`http://127.0.0.1:${server.addr.port}/${part.file.token}`;
+  const about={id:cmd.id,title:String(basic?.title??''),channel:String(basic?.channel?.name??basic?.author??''),channelId:String(basic?.channel_id??basic?.channel?.id??''),seconds:info.seconds,live:!!basic?.is_live};
+  if(about.live)return {...about,stream:String(info.info.streaming_data?.hls_manifest_url??'')};
+  const levels=filmLevels(info.formats),data:any={...about,levels:levels.map(f=>({level:filmLevel(f),fps:Math.round(Number(f.fps)||0),rate:Number(f.bitrate)||0})),voices:filmVoices(info.formats).slice(0,40),
+    even:info.formats.some((f:any)=>f.has_audio&&f.is_drc),loudness:Number(filmSound(info.formats)?.loudness_db)||0,
+    words:(info.info.captions?.caption_tracks??[]).slice(0,60).map((c:any)=>({code:String(c.language_code),made:c.kind==='asr'})),
+    boards:(info.info.storyboards?.boards??[]).map((b:any)=>({url:b.template_url,wide:b.thumbnail_width,tall:b.thumbnail_height,count:b.thumbnail_count,every:b.interval,columns:b.columns,rows:b.rows}))};
+  if(what!=='sound'){const format=filmPicture(info.formats,Number(cmd.height)||1080);if(!format)throw Error('Unsupported video format');const part=await filmPart(info,format,'picture',slot,at,idle);data.picture=address(part);data.level=filmLevel(format);data.fps=Math.round(Number(format.fps)||0);data.wide=Number(format.width)||0;data.tall=Number(format.height)||0;}
+  if(what!=='picture'){const format=filmSound(info.formats,String(cmd.voice??''),!!cmd.even);if(format){const part=await filmPart(info,format,'sound',slot,at,idle);data.sound=address(part);data.voice=String(format.audio_track?.id??'');}}
+  data.speed=speed.value;data.ms=Math.round(performance.now()-began);return data;
+}
+
 type ClipRequest={id:string;height:number;slot:string;at:number;idle:boolean;ahead:boolean;span:number};
 type ClipOpening={track:Track;reused:boolean;buffered:boolean;timing:{session:number;player:number;head:number;total:number}};
 // Openings under way, by their placeholder: a second request for the same video joins the first instead of
@@ -535,16 +618,17 @@ const server=Deno.serve({hostname:'127.0.0.1',port:0,onListen:()=>{}},request=>{
   const url=new URL(request.url);
   if(url.hostname!=='127.0.0.1'||url.port!==String(server.addr.port))return new Response(null,{status:403});
   if(!['GET','HEAD'].includes(request.method))return new Response(null,{status:405});
-  const track=[...sessions.values(),...clips.values()].find(t=>'/'+t.token===url.pathname);
+  const film=[...films.values()].find(part=>'/'+part.file.token===url.pathname)?.file;
+  const track=film??[...sessions.values(),...clips.values()].find(t=>'/'+t.token===url.pathname);
   if(!track)return new Response(null,{status:404});
   let start:number,end:number;try{[start,end]=byteRange(request.headers.get('range'),track.size);}catch{return new Response(null,{status:416,headers:{'Content-Range':`bytes */${track.size}`}});}
-  const headers:HeadersInit={'Content-Type':track.video?'video/mp4':'audio/mp4','Content-Length':String(end-start+1),'Accept-Ranges':'bytes','Cache-Control':'no-store','Access-Control-Allow-Origin':'*'};
+  const headers:HeadersInit={'Content-Type':film?film.mime:track.video?'video/mp4':'audio/mp4','Content-Length':String(end-start+1),'Accept-Ranges':'bytes','Cache-Control':'no-store','Access-Control-Allow-Origin':'*'};
   if(request.headers.has('range'))headers['Content-Range']=`bytes ${start}-${end}/${track.size}`;
   if(request.method==='HEAD')return new Response(null,{status:request.headers.has('range')?206:200,headers});
   // A request that begins past the opening is a seek: the rest of the song is needed now.
   const seek=start>0&&start>=track.prefix.length;
   if(track.readers>=(track.video?16:6))return new Response(null,{status:503});track.readers++;let closed=false;const reader=++readerSerial;
-  const finish=()=>{if(!closed){closed=true;track.readers--;if(!track.video&&track.id!==selected&&track.readers===0)void track.remove();}};
+  const finish=()=>{if(!closed){closed=true;track.readers--;if(!track.video&&!film&&track.id!==selected&&track.readers===0)void track.remove();}};
   const body=new ReadableStream<Uint8Array>({async pull(controller){try{if(closed)return;const bytes=await track.read(start,Math.min(65536,end-start+1),reader,()=>closed,seek);if(closed)return;start+=bytes.length;controller.enqueue(bytes);if(start>end){finish();controller.close();}}catch(e){finish();controller.error(e);}},cancel(){finish();}});
   return new Response(body,{status:request.headers.has('range')?206:200,headers});
 });
@@ -584,6 +668,23 @@ async function command(cmd:any){
       const {track}=opening;
       emit({key:cmd.key,data:{url:`http://127.0.0.1:${server.addr.port}/${track.token}`,height:track.choice.height,heights:track.choice.heights,client:track.client,reused:opening.reused,buffered:opening.buffered,speed:speed.value,timing:opening.timing}});return;
     }
+    // Cinema: a film's picture and sound, how much of it is already here, and where its subtitles are.
+    if(cmd.action==='film'){
+      if(!cmd.id){for(const place of [...films.keys()])if(!cmd.slot||place===cmd.slot+':'+(cmd.what||'picture')||(!cmd.what&&place.startsWith(cmd.slot+':')))dropFilm(place);emit({key:cmd.key,data:null});return;}
+      if(!validId(cmd.id))throw Error('Invalid music request');
+      try{emit({key:cmd.key,data:await openFilm(cmd)});}
+      catch(error){if(error instanceof FilmRefused)emit({key:cmd.key,data:{id:cmd.id,refused:error.status,reason:error.reason}});else throw error;}
+      return;
+    }
+    if(cmd.action==='film_state'){
+      const picture=films.get((cmd.slot||'film')+':picture')?.file,sound=films.get((cmd.sound||'film')+':sound')?.file;
+      emit({key:cmd.key,data:{picture:picture?Math.round(picture.ready*10)/10:0,sound:sound?Math.round(sound.ready*10)/10:0,speed:speed.value,error:picture?.error||sound?.error||'',bytes:filmStore?.bytes??0}});return;
+    }
+    if(cmd.action==='film_words'){
+      if(!validId(cmd.id))throw Error('Invalid music request');
+      const tracks=(await filmInfo(cmd.id)).info.captions?.caption_tracks??[],track=tracks.find((c:any)=>c.language_code===cmd.code&&(c.kind==='asr')===!!cmd.made)??tracks.find((c:any)=>c.language_code===cmd.code);
+      emit({key:cmd.key,data:track?{url:String(track.base_url)}:null});return;
+    }
     if(cmd.action!=='play'||!validId(cmd.id))throw Error('Invalid music request');
     if(Number(cmd.generation)<foregroundGeneration)throw Error('Cancelled');
     if(!cmd.preload)foregroundGeneration=Number(cmd.generation)||foregroundGeneration;
@@ -604,4 +705,4 @@ for await(const chunk of Deno.stdin.readable.pipeThrough(new TextDecoderStream()
   buffer+=chunk;if(buffer.length>65536)break;
   let index;while((index=buffer.indexOf('\n'))>=0){const line=buffer.slice(0,index);buffer=buffer.slice(index+1);try{void command(JSON.parse(line));}catch{}}
 }
-stopped=true;guestIdle.hold();for(const track of sessions.values())track.cancel();for(const slot of [...clips.keys()])stopClip(slot);for(const track of keptClips)track.cancel();po?.terminate();await server.shutdown();
+stopped=true;guestIdle.hold();for(const track of sessions.values())track.cancel();for(const slot of [...clips.keys()])stopClip(slot);for(const track of keptClips)track.cancel();for(const part of films.values())part.file.cancel();if(filmStore)await Deno.remove(filmFolder,{recursive:true}).catch(()=>{});po?.terminate();await server.shutdown();

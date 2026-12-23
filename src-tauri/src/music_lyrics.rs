@@ -116,6 +116,33 @@ pub fn lyrics(title: &str, artist: &str, duration: f64, proxy: &str) -> Result<V
     Ok(json!({"plain":value["plainLyrics"],"synced":value["syncedLyrics"],"instrumental":value["instrumental"],"lines":timed_lines(value["lyricsfile"].as_str())}))
 }
 
+/// Other texts of a song, for the listener to choose from: what each is, without the text itself.
+#[cfg(feature = "music-core")]
+pub fn versions(query: &str, proxy: &str) -> Result<Value, String> {
+    if query.trim().is_empty() || query.len() > 400 { return Ok(json!([])); }
+    let found = ask("search", &[("q", query)], 2 * 1024 * 1024, proxy)?;
+    Ok(Value::Array(found.as_array().into_iter().flatten().take(20).filter(|one| one["id"].is_u64() && (one["syncedLyrics"].is_string() || one["plainLyrics"].is_string())).map(|one| json!({
+        "id": one["id"], "title": one["trackName"], "artist": one["artistName"], "album": one["albumName"], "duration": one["duration"],
+        "words": word_count(&timed_lines(one["lyricsfile"].as_str())) > 0, "synced": one["syncedLyrics"].is_string(), "lines": text_lines(one)})).collect()))
+}
+
+/// The one that was chosen.
+#[cfg(feature = "music-core")]
+pub fn version(id: u64, proxy: &str) -> Result<Value, String> {
+    let value = ask(&format!("get/{id}"), &[], 256 * 1024, proxy)?;
+    Ok(json!({"plain":value["plainLyrics"],"synced":value["syncedLyrics"],"instrumental":value["instrumental"],"lines":timed_lines(value["lyricsfile"].as_str())}))
+}
+
+#[cfg(feature = "music-core")]
+fn ask(path: &str, query: &[(&str, &str)], limit: usize, proxy: &str) -> Result<Value, String> {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let mut client = reqwest::blocking::Client::builder().user_agent("Deviload").timeout(Duration::from_secs(12)).connect_timeout(Duration::from_secs(5));
+    if !proxy.is_empty() { client = client.proxy(reqwest::Proxy::all(proxy).map_err(|e| e.to_string())?); }
+    let mut address = url::Url::parse(&format!("https://lrclib.net/api/{path}")).map_err(|e| e.to_string())?;
+    if !query.is_empty() { address.query_pairs_mut().extend_pairs(query); }
+    read_record(client.build().map_err(|e| e.to_string())?.get(address).send().map_err(|_| "Lyrics are unavailable right now.")?, limit)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

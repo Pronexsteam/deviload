@@ -102,7 +102,7 @@
     0 0 18px color-mix(in srgb, var(--player-primary, #9ad0ff) 45%, transparent);
 }
 
-/* The play orb. --orb-energy (0..1) follows the bass; --orb-x/--orb-y move the highlight with the pointer. */
+/* The play orb. Its .music-orb-glow follows the bass by opacity alone; --orb-x/--orb-y move the highlight with the pointer. */
 :root[data-theme]
   :is(.music-dock, .music-stage, body.music-mini-page, #music-now-playing.has-lyrics)
   .music-play-button:not(:disabled) {
@@ -121,14 +121,24 @@
   box-shadow:
     inset 0 2px 3px rgb(255 255 255/0.55),
     inset 0 -6px 12px rgb(0 0 0 / var(--orb-depth, 0.18)),
-    0 calc(8px + var(--orb-energy, 0) * 6px) calc(22px + var(--orb-energy, 0) * 26px)
-      color-mix(in srgb, var(--orb-glow) calc(35% + var(--orb-energy, 0) * 35%), transparent);
-  scale: calc(1 + var(--orb-energy, 0) * 0.02);
+    0 8px 22px color-mix(in srgb, var(--orb-glow) 35%, transparent);
   transition:
     scale 0.12s linear,
-    box-shadow 0.12s linear,
     background-color 0.4s,
     color 0.4s;
+}
+.music-orb-glow {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: 50%;
+  pointer-events: none;
+  opacity: 0;
+  will-change: opacity;
+  /* A shadow is drawn only outside its box, so the orb's own glass stays clear. */
+  box-shadow:
+    0 10px 44px 2px color-mix(in srgb, var(--orb-glow) 75%, transparent),
+    0 0 14px color-mix(in srgb, var(--orb-glow) 45%, transparent);
 }
 /* The orb's colour follows the theme. Coloured themes get a full gradient; neutral ones (Ambient, Light,
    Noir) get clear liquid glass with a breath of the cover's colour. */
@@ -217,7 +227,7 @@
   backdrop-filter: blur(10px) saturate(1.8) brightness(1.15);
 }
 :root[data-theme] :is(.music-dock, .music-stage, body.music-mini-page) .music-play-button:hover {
-  scale: calc(1.04 + var(--orb-energy, 0) * 0.02);
+  scale: 1.04;
 }
 :root[data-theme] :is(.music-dock, .music-stage, body.music-mini-page) .music-play-button:active {
   scale: 0.9;
@@ -263,7 +273,6 @@
   }
   :root[data-theme] :is(.music-dock, .music-stage, body.music-mini-page) .music-play-button {
     scale: 1;
-    --orb-energy: 0;
   }
   .music-orb-ripple {
     display: none;
@@ -598,7 +607,8 @@
   border-radius: 50%;
   background: radial-gradient(circle at 35% 30%, #fff, var(--player-primary, #ff4d5e) 62%);
   pointer-events: none;
-  animation: music-news-ripple 1.9s ease-out infinite;
+  /* Three ripples, then still: a shadow that never stops repaints the whole window on every frame. */
+  animation: music-news-ripple 1.9s ease-out 3;
 }
 [data-news][data-news-kind="pill"]::after {
   content: attr(data-news);
@@ -619,8 +629,8 @@
   text-transform: uppercase;
   white-space: nowrap;
   animation:
-    music-news-shine 2.8s ease-in-out infinite,
-    music-news-ripple 1.9s ease-out infinite;
+    music-news-shine 2.8s ease-in-out 2,
+    music-news-ripple 1.9s ease-out 3;
 }
 @keyframes music-news-ripple {
   0% {

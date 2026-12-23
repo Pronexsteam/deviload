@@ -54,9 +54,10 @@ try {
         Confirm-Checksum (Join-Path $bin 'yt-dlp.exe') 'https://github.com/yt-dlp/yt-dlp-nightly-builds/releases/latest/download/SHA2-256SUMS' 'yt-dlp.exe'
     }
     if ((Need 'ffmpeg.exe') -or (Need 'ffprobe.exe')) {
+        # The release branch, not the nightly build: a nightly once changed how streams are copied.
         $zip = Join-Path $temp 'ffmpeg.zip'
-        Get-File 'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip' $zip
-        Confirm-Checksum $zip 'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/checksums.sha256' 'ffmpeg-master-latest-win64-gpl.zip'
+        Get-File 'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n9.1-latest-win64-gpl-9.1.zip' $zip
+        Confirm-Checksum $zip 'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/checksums.sha256' 'ffmpeg-n9.1-latest-win64-gpl-9.1.zip'
         Expand-Archive -Path $zip -DestinationPath (Join-Path $temp 'ffmpeg') -Force
         foreach ($name in 'ffmpeg.exe', 'ffprobe.exe') {
             $file = Get-ChildItem -Path (Join-Path $temp 'ffmpeg') -Recurse -Filter $name | Select-Object -First 1

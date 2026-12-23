@@ -79,6 +79,31 @@ export function wireReleaseNotes(workspace) {
     // Every release with its notes, newest first.
     const releases = [
       {
+        version: "2.20.1",
+        changes: [
+          t(
+            "Deviload is now code-signed through the SignPath Foundation: Windows shows a verified publisher instead of an unknown app. Thank you for being with us!",
+          ),
+          t(
+            "Voice DJ: now and then a short line between songs, for the time of day, your song of the week or a new release. Turn it on with the new button on the player.",
+          ),
+          t(
+            'Daylist: a playlist for this part of the day that names itself, like "Friday evening chill indie", and changes four times a day.',
+          ),
+          t(
+            "Eclipse: an anniversary theme to go with the new icon, a slow solar eclipse behind the app, with stars, sparks and a player that moves with the music.",
+          ),
+          t(
+            "Sync with the iPhone over Wi-Fi by a QR code: your library goes to Devil Music on the phone, its likes and playlists come back.",
+          ),
+        ],
+        fixes: [
+          t(
+            'New videos of a watched playlist go into the playlist\'s folder with its numbering instead of "Single videos".',
+          ),
+        ],
+      },
+      {
         version: "2.19.0",
         changes: [
           t(
