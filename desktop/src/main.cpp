@@ -89,6 +89,7 @@ int main(int argc, char **argv) {
   Size size(root + "/size");
   QGuiApplication app(argc, argv);
   app.setApplicationName("DevilMusic");
+  app.setDesktopFileName("deviload");
   app.setApplicationVersion(APP_VERSION);
   app.styleHints()->setColorScheme(Qt::ColorScheme::Dark);
   const QStringList words = app.arguments();

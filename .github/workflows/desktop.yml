@@ -105,6 +105,8 @@ jobs:
       - name: The Windows installer
         if: matrix.name == 'windows'
         run: |
+          # The icon and the version sit in one resource; without it the shortcut on the desktop is blank.
+          inside="$(pwsh -NoProfile -Command '(Get-Item out/Deviload/deviload.exe).VersionInfo.ProductVersion')"; echo "deviload.exe $inside"; grep -q "VERSION $inside " desktop/CMakeLists.txt && test -n "$inside"
           mkdir -p desktop/installer/src-tauri/target/release
           mv out/Deviload/deviload.exe desktop/installer/src-tauri/target/release/deviload.exe
           (cd desktop/installer && npx --yes @tauri-apps/cli@2 bundle --bundles nsis)
