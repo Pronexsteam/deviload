@@ -57,11 +57,12 @@ GridView {
             readonly property string key: root.peeked
             property int turn: 0
             width: 320; height: 320
+            // The answer may come when the hall has been left and this is gone: then there is nobody to show it to.
             onKeyChanged: {
-                const mine = ++turn; moving = false; player.stop(); player.source = ""
+                const mine = ++turn, me = little; moving = false; player.stop(); player.source = ""
                 if (!key) return Core.call("cinemaFilm", { id: "", slot: "next" })
                 const item = Kino.items.find(one => one.id === key) ?? Kino.stars.find(one => one.id === key), at = item?.seconds > 60 ? item.seconds * 0.2 : 0
-                Core.call("cinemaFilm", { id: key, height: 360, at: at, slot: "next", what: "picture" }, data => { if (mine !== turn || !data?.picture) return; from = at; player.source = data.picture; player.play() })
+                Core.call("cinemaFilm", { id: key, height: 360, at: at, slot: "next", what: "picture" }, data => { if (me?.turn !== mine || !data?.picture) return; from = at; player.source = data.picture; player.play() })
             }
             property real from: 0
             Component.onCompleted: keyChanged()

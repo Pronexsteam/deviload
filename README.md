@@ -40,7 +40,7 @@ Deviload is free. If it saves you time, a coffee helps me keep building it.
 
 </div>
 
-![DevilMusic with the Eclipse theme: the cover of the song as a planet with a solar corona behind it that moves with the bass](docs/screenshots/music-2.20.webp)
+![DevilMusic in motion: the Black hole theme, the menu of sections, the main page scrolling, then a theme of your own made from a video](docs/screenshots/music-2.20-motion.webp)
 
 Deviload is a free, open-source app for listening to music, watching videos, saving them and making clips. Six sections live in one window and work with each other: a song you play can be saved, a film you watch can be downloaded, and a finished file opens in the editor or the converter in one click.
 
