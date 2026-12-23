@@ -32,6 +32,7 @@ struct RecognizeView: View {
                 }
             }
             .padding(24)
+            .devilPage()
             .navigationTitle(Text("What's Playing?"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { recognizer.stop(); dismiss() } } }

@@ -61,6 +61,7 @@ struct DetailView: View {
             }
         }
         .miniPlayerInset()
+        .devilPage()
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

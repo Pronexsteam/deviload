@@ -180,6 +180,7 @@ struct LocalFilesView: View {
         }
         .listStyle(.insetGrouped)
         .miniPlayerInset()
+        .devilPage()
         .navigationTitle(Text("On This iPhone"))
         .fileImporter(isPresented: $picking, allowedContentTypes: LocalLibrary.types, allowsMultipleSelection: true) { result in
             guard case .success(let urls) = result else { return }

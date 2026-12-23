@@ -34,8 +34,8 @@ extension View {
     func miniPlayerInset() -> some View { modifier(MiniPlayerInset()) }
 }
 
-/// Glass before iOS 26: material blur, a tint, a rim of light brighter at the top and a highlight across the top.
-/// It is still: nothing moves while idle (only a press changes it).
+/// Glass before iOS 26: material blur, a tint and one even hairline round it. No glare and nothing that moves:
+/// only a press changes it.
 struct LiquidGlass<S: InsettableShape>: ViewModifier {
     let shape: S
     var tint: Color?
@@ -47,20 +47,18 @@ struct LiquidGlass<S: InsettableShape>: ViewModifier {
                 ZStack {
                     shape.fill(.ultraThinMaterial)
                     if let tint { shape.fill(tint.opacity(0.55)) }
-                    // The highlight: light falling on the top of the glass.
-                    shape.fill(LinearGradient(colors: [.white.opacity(scheme == .dark ? 0.14 : 0.28), .clear], startPoint: .top, endPoint: .center))
                 }
             }
             .overlay {
-                // The rim: bright where the light comes from, fading toward the bottom.
-                shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.5), .white.opacity(0.08), .white.opacity(0.2)], startPoint: .top, endPoint: .bottom), lineWidth: 0.8)
+                shape.strokeBorder(scheme == .dark ? Color.white.opacity(0.12) : Color.black.opacity(0.08), lineWidth: 0.6)
                     .allowsHitTesting(false)
             }
-            .shadow(color: .black.opacity(scheme == .dark ? 0.3 : 0.12), radius: 10, y: 4)
+            .shadow(color: .black.opacity(scheme == .dark ? 0.28 : 0.10), radius: 12, y: 6)
     }
 }
 
-/// A capsule button of glass with an icon and a label that never wraps; it presses in and taps the finger.
+/// A capsule key with an icon and a label that never wraps: the main one is the colour of the words, the other one
+/// is glass. It presses in without a bounce and taps the finger.
 struct DevilGlassButtonStyle: ButtonStyle {
     var prominent = false
 
@@ -71,13 +69,25 @@ struct DevilGlassButtonStyle: ButtonStyle {
             .minimumScaleFactor(0.8)
             .padding(.horizontal, 18)
             .padding(.vertical, 12)
-            .foregroundStyle(prominent ? Color.white : Color.devil)
-            .capsuleGlass(tint: prominent ? Color.devil : nil)
-            .scaleEffect(configuration.isPressed ? 0.95 : 1)
-            .animation(.spring(response: 0.25, dampingFraction: 0.7), value: configuration.isPressed)
+            .foregroundStyle(prominent ? Color.page : Color.ink)
+            .modifier(KeyGround(prominent: prominent))
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .animation(Look.press, value: configuration.isPressed)
             .onChange(of: configuration.isPressed) { pressed in
                 if pressed { Haptics.tap() }
             }
+    }
+}
+
+private struct KeyGround: ViewModifier {
+    let prominent: Bool
+
+    func body(content: Content) -> some View {
+        if prominent {
+            content.background(Color.ink, in: Capsule())
+        } else {
+            content.capsuleGlass()
+        }
     }
 }
 
@@ -86,13 +96,12 @@ enum Haptics {
     static func soft() { UIImpactFeedbackGenerator(style: .soft).impactOccurred() }
 }
 
-/// A slowly moving field of the cover's colours behind the player: a mesh gradient on iOS 18, blurred colour
-/// clouds before it. The motion is an animated value, drawn by the GPU; nothing is laid out per frame.
+/// A still field of the cover's colours behind the player: a mesh gradient on iOS 18, blurred colour clouds before
+/// it. It does not move: the listener dislikes anything that shimmers all the time, and a still picture costs nothing.
 struct AmbientBackground: View {
     let palette: [UIColor]
     var dim: Double = 0.35
-    @Environment(\.scenePhase) private var scenePhase
-    @State private var drift = false
+    private let drift = false
 
     private var colors: [Color] {
         let base = palette.isEmpty ? [UIColor.darkGray] : palette
@@ -109,21 +118,7 @@ struct AmbientBackground: View {
             Color.black.opacity(dim)
         }
         .ignoresSafeArea()
-        .onAppear { move(scenePhase == .active) }
-        .onChange(of: scenePhase) { phase in move(phase == .active) }
-        .onDisappear { move(false) }
         .animation(.easeInOut(duration: 0.8), value: palette)
-    }
-
-    /// A very slow drift while the app is in front; still (and free) in the background.
-    private func move(_ active: Bool) {
-        if active {
-            withAnimation(.easeInOut(duration: 16).repeatForever(autoreverses: true)) { drift = true }
-        } else {
-            var still = Transaction()
-            still.disablesAnimations = true
-            withTransaction(still) { drift = false }
-        }
     }
 
     private var points: [SIMD2<Float>] {

@@ -47,6 +47,7 @@ struct SoundSheet: View {
                     Text("Tap Shuffle twice for smart shuffle: songs heard lately come later, and recommendations in the spirit of the queue join it.")
                 }
             }
+            .devilPage()
             .navigationTitle(Text("Sound"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }

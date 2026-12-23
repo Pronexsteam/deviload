@@ -142,8 +142,8 @@ extension Shelf {
 }
 
 extension Color {
-    /// The app's red, used sparingly (#ff2d55).
-    static let devil = Color(red: 1, green: 0.176, blue: 0.333)
+    /// The app's red (#f3314a), only for what is alive: progress, a like, the bars of a playing song.
+    static let devil = Color(red: 0.953, green: 0.192, blue: 0.290)
 }
 
 /// "3:05" for a song length or a playback position.

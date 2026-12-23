@@ -29,6 +29,7 @@ struct SearchView: View {
             }
             .listStyle(.plain)
             .miniPlayerInset()
+            .devilPageLit()
             .navigationTitle("Search")
             .searchable(text: $router.searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: Text("Artists, songs, albums"))
             .searchSuggestions {

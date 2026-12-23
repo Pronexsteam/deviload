@@ -18,6 +18,7 @@ struct SignInView: View {
         NavigationStack {
             SignInWebView(service: service, session: session)
                 .ignoresSafeArea(edges: .bottom)
+                .devilPage()
                 .navigationTitle(Text(verbatim: service.displayName))
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {

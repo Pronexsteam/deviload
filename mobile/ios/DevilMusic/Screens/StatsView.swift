@@ -35,6 +35,7 @@ struct StatsView: View {
             .padding(.vertical, 12)
         }
         .miniPlayerInset()
+        .devilPage()
         .navigationTitle(Text("Your Stats"))
         .task(id: period) { load() }
         .fullScreenCover(item: $wrapped) { story in WrappedView(stats: story.stats) }

@@ -287,6 +287,7 @@ struct LooksSheet: View {
                     Button { importing = true } label: { Label("Import Look", systemImage: "doc.badge.plus") }
                 }
             }
+            .devilPage()
             .navigationTitle(Text("Looks"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }

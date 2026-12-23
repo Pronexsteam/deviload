@@ -60,6 +60,7 @@ struct DesktopSyncView: View {
                 }
             }
             .padding(.top, 12)
+            .devilPage()
             .navigationTitle("Sync with Computer")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

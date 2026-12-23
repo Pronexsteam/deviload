@@ -20,13 +20,16 @@ struct DevilMusicApp: App {
         _library = StateObject(wrappedValue: library)
         _downloads = StateObject(wrappedValue: downloads)
         _player = StateObject(wrappedValue: player)
+        // A chosen tab is a lighter tone, not a colour.
+        UITabBar.appearance().tintColor = .label
+        UITabBar.appearance().unselectedItemTintColor = .secondaryLabel
     }
 
     var body: some Scene {
         WindowGroup {
             RootView()
                 .withStores(player: player, library: library, downloads: downloads, router: router)
-                .tint(Color.devil)
+                .tint(Color.ink)
                 .onAppear { NowPlayingBridge.shared.endLeftoverActivities() }
                 .onOpenURL { url in
                     guard url.scheme == "devilmusic" else { return }

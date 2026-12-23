@@ -34,6 +34,7 @@ struct LicensesView: View {
                 }
             }
         }
+        .devilPage()
         .navigationTitle(Text("Licenses"))
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -57,6 +58,7 @@ private struct LicenseTextView: View {
             }
             .padding(16)
         }
+        .devilPage()
         .navigationTitle(Text(verbatim: title))
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { if paragraphs.isEmpty { paragraphs = Self.read(file) } }

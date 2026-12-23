@@ -306,6 +306,7 @@ struct LyricCardSheet: View {
                 }
             }
             .padding()
+            .devilPage()
             .navigationTitle(Text("Lyric Card"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } } }

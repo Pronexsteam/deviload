@@ -33,6 +33,7 @@ struct LibraryView: View {
             }
             .listStyle(.insetGrouped)
             .miniPlayerInset()
+            .devilPageLit()
             .navigationTitle("Library")
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
@@ -240,6 +241,7 @@ struct SongListPage: View {
         }
         .listStyle(.plain)
         .miniPlayerInset()
+        .devilPage()
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -290,6 +292,7 @@ struct PlaylistView: View {
             }
             .listStyle(.plain)
             .miniPlayerInset()
+            .devilPage()
             .navigationTitle(list.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -379,6 +382,7 @@ struct PlaylistsView: View {
         }
         .listStyle(.insetGrouped)
         .miniPlayerInset()
+        .devilPage()
         .navigationTitle("Playlists")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .navigationBarTrailing) { EditButton() } }
@@ -525,6 +529,7 @@ struct CollectionsView: View {
             .padding(20)
         }
         .miniPlayerInset()
+        .devilPage()
         .navigationTitle(kind == .artist ? Text("Artists") : Text("Albums"))
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -576,6 +581,7 @@ struct DownloadsView: View {
         }
         .listStyle(.insetGrouped)
         .miniPlayerInset()
+        .devilPage()
         .navigationTitle("Downloaded")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -633,6 +639,7 @@ struct LookupView: View {
             ScrollView {
                 LoadState(failure: failure) { Task { await resolve() } }
             }
+            .devilPage()
             .navigationTitle(lookup.title)
             .navigationBarTitleDisplayMode(.inline)
             .task { await resolve() }
@@ -676,6 +683,7 @@ struct ItemsGridView: View {
             .padding(20)
         }
         .miniPlayerInset()
+        .devilPage()
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -710,6 +718,7 @@ struct AddToPlaylistSheet: View {
                     }
                 }
             }
+            .devilPage()
             .navigationTitle("Add to Playlist")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

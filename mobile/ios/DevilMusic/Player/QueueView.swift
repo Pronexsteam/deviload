@@ -65,6 +65,7 @@ struct QueueView: View {
                 }
             }
             .listStyle(.insetGrouped)
+            .devilPage()
             .navigationTitle("Queue")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
