@@ -46,12 +46,14 @@ extension View {
 /// The page colour, and over its top a still wash of the song's colour that fades out downwards.
 struct PageGround: View {
     let tone: UIColor?
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         ZStack(alignment: .top) {
             Color.page
             if let tone {
-                LinearGradient(colors: [Color(uiColor: tone).opacity(0.34), Color(uiColor: tone).opacity(0)], startPoint: .top, endPoint: .bottom)
+                // On ivory the same colour needs less of itself to be seen.
+                LinearGradient(colors: [Color(uiColor: tone).opacity(scheme == .dark ? 0.34 : 0.18), Color(uiColor: tone).opacity(0)], startPoint: .top, endPoint: .bottom)
                     .frame(height: 360)
             }
         }
