@@ -310,9 +310,9 @@ Window {
             Row {
                 id: pair
                 x: 7; anchors.verticalCenter: parent.verticalCenter; spacing: 2
-                // Only while a new version waits.
-                Text { visible: Fresh.version !== ""; anchors.verticalCenter: parent.verticalCenter; leftPadding: 6; rightPadding: 8; text: Fresh.bringing ? Math.round(Fresh.part * 100) + " %" : Fresh.file ? qsTr("Перезапустить") : qsTr("Обновить"); color: Ui.red; font.pixelSize: 13; font.weight: Font.Medium; HoverHandler { cursorShape: Qt.PointingHandCursor } TapHandler { onTapped: Fresh.go() } }
-                Text { visible: !Bring.both && doors.room > implicitWidth + 80 + (Fresh.version !== "" ? 120 : 0); anchors.verticalCenter: parent.verticalCenter; leftPadding: 6; rightPadding: 4; text: qsTr("Войти"); color: Ui.ink; font.pixelSize: 13; font.weight: Font.Medium; HoverHandler { cursorShape: Qt.PointingHandCursor } TapHandler { onTapped: Ui.open("bring") } }
+                // Only while a new version waits and the menu with its sign is put away.
+                Text { visible: Fresh.version !== "" && Ui.tucked; anchors.verticalCenter: parent.verticalCenter; leftPadding: 6; rightPadding: 8; text: Fresh.bringing ? Math.round(Fresh.part * 100) + " %" : Fresh.file ? qsTr("Перезапустить") : qsTr("Обновить"); color: Ui.red; font.pixelSize: 13; font.weight: Font.Medium; HoverHandler { cursorShape: Qt.PointingHandCursor } TapHandler { onTapped: Fresh.go() } }
+                Text { visible: !Bring.both && doors.room > implicitWidth + 80 + (Fresh.version !== "" && Ui.tucked ? 120 : 0); anchors.verticalCenter: parent.verticalCenter; leftPadding: 6; rightPadding: 4; text: qsTr("Войти"); color: Ui.ink; font.pixelSize: 13; font.weight: Font.Medium; HoverHandler { cursorShape: Qt.PointingHandCursor } TapHandler { onTapped: Ui.open("bring") } }
                 Repeater { model: ["youtube", "spotify"]; EnterButton { required property string modelData; service: modelData } }
             }
         }
@@ -488,6 +488,14 @@ Window {
             TapHandler { id: undoing; gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: { const back = toast.taken; toast.taken = null; toast.shown = false; back() } } }
         Text { id: note; x: 20; anchors.verticalCenter: parent.verticalCenter; color: Ui.ink; font.pixelSize: 14; textFormat: Text.PlainText }
         Timer { id: gone; interval: 2400; onTriggered: toast.shown = false }
+    }
+    // A new version, said in every section. Not over a film, an open project, the words of a song or the first steps.
+    Loader {
+        id: newer
+        readonly property bool on: Fresh.due && !Ui.guiding && !Ui.view && !home.cutting && !home.watching && !Ui.covered && !tabs.open
+        property real come: on ? 1 : 0; Behavior on come { NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
+        x: (Ui.tucked ? 0 : home.base) + 16 - (1 - come) * 24; anchors.bottom: parent.bottom; anchors.bottomMargin: (player.on ? Ui.bar + Ui.frame : 0) + 20; z: 6
+        active: come > 0; opacity: come; enabled: on; sourceComponent: Newer { behind: blurred }
     }
     Guide { id: leader; anchors.fill: parent; z: 60; stage: home; programs: tabs }
     // The one hint of all the buttons.
@@ -879,6 +887,10 @@ Window {
             else if (name === "probed") { probe.stop(); const all = probe.times.slice(2).sort((a, b) => a - b); console.warn("FRAMES", value, JSON.stringify({ n: all.length, mid: all[all.length >> 1]?.toFixed(1), p95: all[Math.floor(all.length * 0.95)]?.toFixed(1), most: all[all.length - 1]?.toFixed(1), late: all.filter(one => one > all[all.length >> 1] * 1.6).length, built: page.took + aside.took })) }
             else if (name === "folder") Files.add([value])
             else if (name === "guide") value === "news" ? Ui.news() : Ui.guide(value)
+            else if (name === "fresh") { const [version, part, file] = value.split(","); Fresh.version = version; Fresh.notes = version ? "https://github.com/Pronexsteam/deviload/releases/latest" : ""; Fresh.bringing = Number(part) > 0 && !file; Fresh.part = Number(part) || 0; Fresh.file = file ?? "" }
+            else if (name === "freshsay") console.warn("FRESH", JSON.stringify({ version: Fresh.version, due: Fresh.due, card: newer.on, come: newer.come, at: [newer.x, newer.y, newer.width, newer.height].map(Math.round) }))
+            else if (name === "freshlater") Fresh.later()
+            else if (name === "freshcan") Fresh.can = value === "1"
             else if (name === "guidenext") for (let n = Number(value); n > 0; n--) leader.next()
             else if (name === "repeat") Music.repeat = value
             else if (name === "press") { if (value === "?") console.warn("TYPED", home.typing, JSON.stringify(home.activeFocusItem?.text ?? "")); else System.press(home, value) }

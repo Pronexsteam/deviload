@@ -1,0 +1,4 @@
+# The program people get is desktop/ and src-tauri/. The first interface and its tests stay for the engine and the phone page,
+# and GitHub does not count them in the languages of the project.
+src/** linguist-vendored
+tests/** linguist-vendored

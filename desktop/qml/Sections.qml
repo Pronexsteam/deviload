@@ -167,7 +167,7 @@ Item {
         id: pins
         // However many there are: only the ones in sight are built, the wheel goes through them, and the key for a new one stays below.
         // In a low window that key would take the place of the covers: there it is the last of them.
-        readonly property real room: root.height - y - 108 - root.low
+        readonly property real room: root.height - y - 108 - (Fresh.version ? 60 : 0) - root.low
         readonly property bool roomy: room >= 216
         readonly property int shown: songs && Ui.page.name === "own" ? Music.lists.findIndex(one => one.id === Ui.page.about?.id) : -1
         // The open one glides out from under the soft edges into the middle.
@@ -208,6 +208,21 @@ Item {
     // What belongs to all of them.
     Lamp { id: lampB; round: 16; ink: root.overFilm ? "white" : Ui.ink }
     Column { property Item lamp: lampB; x: 6; anchors.bottom: parent.bottom; anchors.bottomMargin: root.low; spacing: 4
+        // A new version waits: the one coloured thing here, until it is put in.
+        Item {
+            id: newer
+            visible: Fresh.version !== ""; width: 72; height: 56
+            readonly property string tip: Fresh.trouble ? Fresh.trouble : qsTr("Вышла версия ") + Fresh.version
+            readonly property bool beside: true
+            function press() { Ui.hint(newer, false); if (!Fresh.bringing) Fresh.go() }
+            Accessible.role: Accessible.Button; Accessible.name: tip; Accessible.onPressAction: press()
+            Gem { anchors.fill: parent; radius: 16; body: 0; hand: nigh; press: take; lit: nigh.hovered }
+            Rectangle { anchors.horizontalCenter: parent.horizontalCenter; y: 5; width: 28; height: 28; radius: 14; color: Ui.red; Icon { anchors.centerIn: parent; name: Fresh.file ? "check" : "load"; ink: "white"; side: 16; stir: nigh.hovered } }
+            Text { anchors.horizontalCenter: parent.horizontalCenter; y: 36; width: 70; horizontalAlignment: Text.AlignHCenter; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 9; text: Fresh.bringing ? Math.round(Fresh.part * 100) + " %" : Fresh.file ? qsTr("Перезапустить") : qsTr("Обновить"); color: root.overFilm ? "white" : Ui.ink; font.pixelSize: 12; font.weight: Font.Medium; font.features: Ui.digits }
+            HoverHandler { id: nigh; cursorShape: Qt.PointingHandCursor; onHoveredChanged: Ui.hint(newer, hovered) }
+            TapHandler { id: take; gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: newer.press() }
+            Component.onDestruction: Ui.hint(newer, false)
+        }
         Tab { bare: true; spot: "look"; icon: "look"; name: qsTr("Оформление"); on: Ui.side === "looks" || root.aside && Ui.page.name === "themes"
             // The hall and the editor have no room for a panel: the home page has.
             onClicked: if (root.taken) { Ui.go_("music"); Ui.side = "looks" } else Ui.aside("looks") }

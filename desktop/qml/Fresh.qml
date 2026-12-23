@@ -5,7 +5,7 @@ import QtQuick
 Item {
     id: root
     readonly property string own: Qt.application.version
-    readonly property bool can: System.installed          // a copy from the installer; a folder copy is only told about news
+    property bool can: System.installed          // a copy from the installer; a folder copy is only told about news
     property bool calm: Store.get("updates") === false     // the listener turned the question off
     onCalmChanged: Store.set("updates", !calm)
     property string version: ""
@@ -16,12 +16,21 @@ Item {
     property string file: ""
     property string trouble: ""
     property real asked: 0
+    property real tried: 0
+    property bool missed: false
+    readonly property bool quiet: calm || startArgs.indexOf("--data") >= 0
+    // The card is said once a day for a version. What it brings is always shown, and so is what went wrong.
+    property string put_: Store.get("newerLater") ?? ""
+    readonly property bool due: version !== "" && !(put_.split(" ")[0] === version && Date.now() - Number(put_.split(" ")[1]) < 24 * 3600 * 1000)
+    function later() { put_ = version + " " + Date.now(); Store.set("newerLater", put_) }
+    /// Asks when the last answer is older than so many minutes; after a failure sooner.
+    function maybe(minutes) { if (!quiet && tried && Date.now() - tried > (missed ? Math.min(15, minutes) : minutes) * 60000) ask(false) }
     readonly property string line: trouble ? trouble : bringing ? qsTr("Скачиваю ") + version + ": " + Math.round(part * 100) + " %" : file ? qsTr("Версия ") + version + qsTr(" готова. Плеер перезапустится сам") : version ? qsTr("Вышла версия ") + version : asking ? qsTr("Проверяю…") : asked ? qsTr("Стоит последняя версия ") + own : qsTr("Сейчас ") + own
     function ask(loud) {
         if (asking || bringing || file) return
-        asking = true; trouble = ""
+        asking = true; trouble = ""; tried = Date.now()
         Core.call("updateCheck", { own: own }, (found, error) => {
-            asking = false
+            asking = false; missed = !!error
             if (error) { if (loud) trouble = qsTr("Не получилось проверить. Попробуйте позже"); return }
             asked = Date.now(); version = found?.version ?? ""; notes = found?.notes ?? ""
         })
@@ -46,6 +55,8 @@ Item {
     // After an update the news are told once. Someone who opens the program for the first time gets the guide instead.
     Timer { interval: 2200; running: startArgs.indexOf("--do") < 0 && startArgs.indexOf("--watch") < 0
         onTriggered: { const met = Store.get("newsMet"); if (met === root.own) return; Store.set("newsMet", root.own); if (met) Ui.news() } }
-    Timer { interval: 12000; running: !root.calm && startArgs.indexOf("--data") < 0; onTriggered: root.ask(false) }
-    Timer { interval: 6 * 3600 * 1000; repeat: true; running: !root.calm && startArgs.indexOf("--data") < 0; onTriggered: root.ask(false) }
+    Timer { interval: 12000; running: !root.quiet; onTriggered: root.ask(false) }
+    // Every hour, a quarter after a failure, and when somebody comes back to the window. Also right after the computer slept.
+    Timer { interval: 300000; repeat: true; running: !root.quiet; onTriggered: root.maybe(60) }
+    Connections { target: Qt.application; function onStateChanged() { if (Qt.application.state === Qt.ApplicationActive) root.maybe(30) } }
 }

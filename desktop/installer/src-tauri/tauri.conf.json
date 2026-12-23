@@ -2,7 +2,7 @@
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Deviload",
   "mainBinaryName": "deviload",
-  "version": "2.20.1",
+  "version": "2.20.2",
   "identifier": "com.deviload.desktop",
   "build": { "frontendDist": "../web" },
   "app": { "windows": [], "security": { "csp": null } },

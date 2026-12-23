@@ -171,6 +171,35 @@ jobs:
           path: out
           retention-days: 14
 
+  # What people have must turn into this one without a question. The release waits for it.
+  update:
+    needs: build
+    name: over ${{ matrix.from }} (${{ matrix.before }})
+    runs-on: windows-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { from: 2.19.0, before: window }
+          - { from: 2.19.0, before: silent }
+          - { from: 2.20.1, before: window }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-packages
+          path: out
+      - name: Put it over ${{ matrix.from }}
+        shell: pwsh
+        run: ./desktop/installer/over-older.ps1 -Setup (Get-Item out/*-setup.exe).FullName -From ${{ matrix.from }} -Before ${{ matrix.before }} -Pictures shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: update-${{ matrix.from }}-${{ matrix.before }}
+          path: shots
+          if-no-files-found: ignore
+
   # The same Mac app on an Apple processor. A look only: when GitHub has no such Mac free, nothing waits for it.
   apple:
     needs: build

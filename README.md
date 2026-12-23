@@ -11,15 +11,15 @@ DevilMusic · DevilCinema · Deviload · DevilFiles · DevilCut · DevilConvert
 Built with Qt and Rust · Windows, macOS and Linux · English, Russian and Spanish
 
 <p>
-<a href="https://github.com/Pronexsteam/deviload/releases/download/v2.20.1/Deviload-2.20.1-setup.exe"><img src="docs/downloads/windows.svg" width="264" alt="Windows download"></a>
-<a href="https://github.com/Pronexsteam/deviload/releases/download/v2.20.1/Deviload-2.20.1-macos.zip"><img src="docs/downloads/macos.svg" width="264" alt="macOS download"></a>
+<a href="https://github.com/Pronexsteam/deviload/releases/download/v2.20.2/Deviload-2.20.2-setup.exe"><img src="docs/downloads/windows.svg" width="264" alt="Windows download"></a>
+<a href="https://github.com/Pronexsteam/deviload/releases/download/v2.20.2/Deviload-2.20.2-macos.zip"><img src="docs/downloads/macos.svg" width="264" alt="macOS download"></a>
 <a href="#install-on-linux"><img src="docs/downloads/linux.svg" width="264" alt="Linux download"></a>
 <br>
 <a href="https://github.com/Pronexsteam/deviload/releases/download/devil-music-ios-v1.0.0/Devil-Music-native-unsigned.ipa"><img src="docs/downloads/iphone.svg" width="264" alt="Devil Music for iPhone"></a>
 <a href="https://github.com/Pronexsteam/DevilMusic/releases/download/v0.0.18/Devil-Music-0.0.18-android.apk"><img src="docs/downloads/android.svg" width="264" alt="Devil Music for Android"></a>
 </p>
 
-Desktop: **2.20.1** · iPhone: **1.0.0**, [how to install](#install-on-iphone) · Android: **0.0.18 preview**
+Desktop: **2.20.2** · iPhone: **1.0.0**, [how to install](#install-on-iphone) · Android: **0.0.18 preview**
 
 <p>
 <a href="https://github.com/Pronexsteam/deviload/releases/latest"><img src="https://img.shields.io/github/v/release/Pronexsteam/deviload?style=for-the-badge&amp;label=Release&amp;logo=github&amp;logoColor=white&amp;color=e8284c&amp;labelColor=161b22" height="48" alt="Latest release"></a>

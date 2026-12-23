@@ -1955,5 +1955,8 @@
  "В комнате есть друг со старой версией Deviload. Пока он не обновится, скорость у всех обычная.": "Someone in the room has an older Deviload. Until they update, everyone hears the normal speed.",
  "Настроение и скорость сейчас выбирает хозяин комнаты. Ваши вернутся, когда вы выйдете.": "The host picks the mood and the speed right now. Yours come back when you leave.",
  "Все в комнате слышат это настроение и эту скорость вместе с вами.": "Everyone in the room hears this mood and this speed with you.",
- "Эквалайзер, настроения и диджей": "Equalizer, moods and DJ"
+ "Эквалайзер, настроения и диджей": "Equalizer, moods and DJ",
+ "Скачана. Нужен только перезапуск": "Downloaded. It only needs a restart",
+ "Плеер перезапустится сам, всё останется на месте": "The player restarts by itself, everything stays in place",
+ "Скачайте её на странице выпуска": "Get it on the release page"
 }

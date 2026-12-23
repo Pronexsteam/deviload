@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import "news.mjs" as Told
-// What is new: this version in full, the earlier ones below it, each opened by a press.
+// What is new: this version and the one before it in full, the earlier ones below, each opened by a press.
 Popup {
     id: root
     anchors.centerIn: parent; width: 620; height: Math.min(parent.height - 96, 720); modal: true; padding: 0; focus: true
@@ -36,7 +36,7 @@ Popup {
                         required property var modelData
                         required property int index
                         readonly property var words: modelData[Ui.language] ?? modelData.en
-                        property bool wide: index === 0
+                        property bool wide: index < 2
                         width: all.width
                         Item {
                             width: parent.width; height: 48
