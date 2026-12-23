@@ -20,6 +20,8 @@ struct FullPlayerView: View {
         GeometryReader { geometry in
             let full = max(120, min(geometry.size.width - 56, geometry.size.height * 0.44))
             let side = looks.current.layout == .compact ? full * 0.62 : full
+            // A tall screen gives the keys more air; a short one keeps them together.
+            let air = max(0, min(1, (geometry.size.height - 600) / 180))
             VStack(spacing: 0) {
                 if player.showLyrics {
                     // Full-screen lyrics: the header, the lines, a grabber back to the player.
@@ -38,13 +40,13 @@ struct FullPlayerView: View {
                     } else {
                         LyricChip(clock: player.clock).padding(.top, 12)
                     }
-                    PlayerProgress(clock: player.clock).padding(.top, 8)
-                    controls.padding(.top, 14)
-                    bottomRow.padding(.top, 22)
+                    PlayerProgress(clock: player.clock).padding(.top, 4 + 6 * air)
+                    controls.padding(.top, 8 + 10 * air)
+                    bottomRow.padding(.top, 14 + 14 * air)
                 }
             }
             .padding(.horizontal, 28)
-            .padding(.bottom, 8)
+            .padding(.bottom, 14)
         }
         .foregroundStyle(.white)
         .lookFont(looks.current)
@@ -424,36 +426,99 @@ private struct RouteButton: UIViewRepresentable {
     func updateUIView(_ uiView: AVRoutePickerView, context: Context) {}
 }
 
-/// The scrubbable progress bar with its times. It alone follows the clock, so the player around it (and its menus)
-/// does not redraw on every tick.
+/// The line of the song with its times. It alone follows the clock, so the player around it (and its menus) does
+/// not redraw on every tick. While a finger is on it the time is read from the finger; when it is let go, the line
+/// stays there until the player has arrived, so nothing jumps back.
 private struct PlayerProgress: View {
     @ObservedObject var clock: PlaybackClock
     @EnvironmentObject private var player: PlayerModel
     @State private var scrubbing = false
+    /// Let go, and waiting for the player to get there.
+    @State private var settling = false
     @State private var scrubValue: Double = 0
 
     var body: some View {
         let length = max(clock.duration, 1)
-        let position = scrubbing ? scrubValue : min(clock.elapsed, length)
-        VStack(spacing: 4) {
-            Slider(value: Binding(get: { position }, set: { scrubValue = $0 }), in: 0...length, onEditingChanged: { editing in
-                if editing {
-                    scrubValue = position
-                    scrubbing = true
-                } else {
-                    player.seek(to: scrubValue)
-                    scrubbing = false
+        let position = scrubbing || settling ? scrubValue : min(clock.elapsed, length)
+        VStack(spacing: 2) {
+            TimeLine(value: position, length: length, enabled: player.phase == .ready) { value in
+                scrubValue = value
+                scrubbing = true
+            } onEnd: { value in
+                scrubValue = value
+                scrubbing = false
+                settling = true
+                player.seek(to: value)
+                // If the player never reports the new place (a stream that failed), the line is given back anyway.
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 2_000_000_000)
+                    settling = false
                 }
-            })
-            .tint(.white)
-            .disabled(player.phase != .ready)
+            }
             HStack {
                 Text(verbatim: timeText(position))
                 Spacer()
                 Text(verbatim: "-" + timeText(max(0, clock.duration - position)))
             }
             .font(.caption.monospacedDigit())
-            .foregroundStyle(.white.opacity(0.65))
+            .foregroundStyle(.white.opacity(scrubbing ? 0.95 : 0.65))
+        }
+        .onChange(of: clock.elapsed) { elapsed in
+            if settling && abs(elapsed - scrubValue) < 1.5 { settling = false }
+        }
+    }
+}
+
+/// A thin line that thickens under the finger, without a ball. The whole height of 32 points answers the finger.
+private struct TimeLine: View {
+    let value: Double
+    let length: Double
+    let enabled: Bool
+    let onDrag: (Double) -> Void
+    let onEnd: (Double) -> Void
+    @State private var held = false
+
+    var body: some View {
+        GeometryReader { box in
+            let width = max(box.size.width, 1)
+            let part = CGFloat(min(max(value / length, 0), 1))
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.white.opacity(0.26))
+                Capsule().fill(Color.white).frame(width: max(held ? 8 : 4, width * part))
+            }
+            .frame(height: held ? 8 : 4)
+            .frame(maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { drag in
+                        guard enabled else { return }
+                        if !held {
+                            held = true
+                            Haptics.soft()
+                        }
+                        onDrag(Double(min(max(drag.location.x / width, 0), 1)) * length)
+                    }
+                    .onEnded { drag in
+                        guard held else { return }
+                        held = false
+                        onEnd(Double(min(max(drag.location.x / width, 0), 1)) * length)
+                    }
+            )
+            .animation(Look.press, value: held)
+        }
+        .frame(height: 32)
+        .opacity(enabled ? 1 : 0.5)
+        .accessibilityElement()
+        .accessibilityLabel(Text("Position in the song"))
+        .accessibilityValue(Text(verbatim: timeText(value)))
+        .accessibilityAdjustableAction { direction in
+            guard enabled else { return }
+            switch direction {
+            case .increment: onEnd(min(length, value + 10))
+            case .decrement: onEnd(max(0, value - 10))
+            @unknown default: break
+            }
         }
     }
 }
