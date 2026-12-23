@@ -96,14 +96,33 @@ struct HomeView: View {
     /// The first thing on the page: the song to go on with, the one that plays or the last one heard.
     @ViewBuilder
     private var hero: some View {
-        if let song = player.current ?? library.snapshot.recent.first {
-            let isCurrent = player.current == song
-            HomeHero(song: song, isCurrent: isCurrent, isPlaying: isCurrent && (player.isPlaying || player.isStarting)) {
-                if isCurrent { player.togglePlay() } else { player.play(library.snapshot.recent, startAt: song) }
-            } open: {
-                if isCurrent { player.showFullPlayer = true } else { player.play(library.snapshot.recent, startAt: song) }
-            }
+        if let song = leadingSong {
+            HomeHero(
+                song: song,
+                isCurrent: player.current == song,
+                isPlaying: player.current == song && (player.isPlaying || player.isStarting),
+                toggle: { toggleLeading(song) },
+                open: { openLeading(song) }
+            )
             .padding(.horizontal, Look.margin)
+        }
+    }
+
+    private var leadingSong: MediaItem? { player.current ?? library.snapshot.recent.first }
+
+    private func toggleLeading(_ song: MediaItem) {
+        if player.current == song {
+            player.togglePlay()
+        } else {
+            player.play(library.snapshot.recent, startAt: song)
+        }
+    }
+
+    private func openLeading(_ song: MediaItem) {
+        if player.current == song {
+            player.showFullPlayer = true
+        } else {
+            player.play(library.snapshot.recent, startAt: song)
         }
     }
 

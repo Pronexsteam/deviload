@@ -436,25 +436,28 @@ private struct PlayerProgress: View {
     /// Let go, and waiting for the player to get there.
     @State private var settling = false
     @State private var scrubValue: Double = 0
+    /// Gives the line back if the player never reports the new place; a new drag calls it off.
+    @State private var release: Task<Void, Never>?
 
     var body: some View {
         let length = max(clock.duration, 1)
         let position = scrubbing || settling ? scrubValue : min(clock.elapsed, length)
         VStack(spacing: 2) {
-            TimeLine(value: position, length: length, enabled: player.phase == .ready) { value in
+            TimeLine(value: position, length: length, enabled: player.phase == .ready, onDrag: { value in
+                release?.cancel()
                 scrubValue = value
                 scrubbing = true
-            } onEnd: { value in
+            }, onEnd: { value in
+                release?.cancel()
                 scrubValue = value
                 scrubbing = false
                 settling = true
                 player.seek(to: value)
-                // If the player never reports the new place (a stream that failed), the line is given back anyway.
-                Task { @MainActor in
+                release = Task { @MainActor in
                     try? await Task.sleep(nanoseconds: 2_000_000_000)
-                    settling = false
+                    if !Task.isCancelled { settling = false }
                 }
-            }
+            })
             HStack {
                 Text(verbatim: timeText(position))
                 Spacer()
@@ -489,7 +492,8 @@ private struct TimeLine: View {
             .frame(height: held ? 8 : 4)
             .frame(maxHeight: .infinity)
             .contentShape(Rectangle())
-            .gesture(
+            // On its own 32 points the line comes before the swipe that closes the player.
+            .highPriorityGesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { drag in
                         guard enabled else { return }
