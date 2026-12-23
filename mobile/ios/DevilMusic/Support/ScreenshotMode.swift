@@ -26,7 +26,17 @@ enum ScreenshotMode {
     static func ready(_ name: String) {
         guard scene == name,
               let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
-        try? Data(name.utf8).write(to: folder.appendingPathComponent("screenshot-ready-\(name)"))
+        // The content is there; the covers come after it. The screen is ready when no picture is on its way any
+        // more, or after ten seconds at most.
+        Task {
+            try? await Task.sleep(nanoseconds: 800_000_000)
+            var waited = 0
+            while !ImagePipeline.shared.isIdle && waited < 20 {
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                waited += 1
+            }
+            try? Data(name.utf8).write(to: folder.appendingPathComponent("screenshot-ready-\(name)"))
+        }
     }
 
     /// Marks a screen ready after a pause (a web page or a sheet that settles on its own).
@@ -187,22 +197,35 @@ enum ScreenshotDriver {
 
     /// Well-known songs for the pictures, by their YouTube Music ids, with the catalogue's own covers. Nothing is searched,
     /// so the pictures do not depend on what a search returns that day; the covers load from the network.
-    private static let hits: [(id: String, title: String, artists: [String], seconds: UInt32, cover: String)] = [
-        ("J7p4bzqLvCw", "Blinding Lights", ["The Weeknd"], 202, "https://yt3.googleusercontent.com/R_cjQK3wwLPEzri1jerx-79zgzGocoKvwGU3NMONaTsaMM0Idd641pfB8r5jgfpn6I8JAoFtf9RBIcI=w544-h544-l90-rj"),
-        ("OsfAnsMY21M", "Levitating", ["Dua Lipa"], 204, "https://yt3.googleusercontent.com/UpJ_IhBqyhQV9b2UGcDxxWDm14kRQ2eY1o9S96AGsbE7Ol8isbpbPA0Yefvg8S8ZGAX9L1g4xaj21zVJ=w544-h544-l90-rj"),
-        ("nujn6wbr-e8", "As It Was", ["Harry Styles"], 168, "https://yt3.googleusercontent.com/F618Qwn2yRlYhCqlMtEMnFHajg4rGZSGeWOF4ro7l3I9R6y7aGfowqqiNQqj6CgVR0yepTK6T5aRSfAF=w544-h544-l90-rj"),
-        ("4D7u5KF7SP8", "Get Lucky (feat. Pharrell Williams and Nile Rodgers)", ["Daft Punk", "Pharrell Williams", "Nile Rodgers"], 370, "https://yt3.googleusercontent.com/N55arCGj69gtw6thXK8JUPisxoVYiwuIEQ7I6SGlkEyNcSJ7xIWPe76Vuu1SiUqRyx5w9qvR_zV8fV3CWQ=w544-h544-l90-rj"),
-        ("WKZO-CWeOVA", "BIRDS OF A FEATHER", ["Billie Eilish"], 211, "https://yt3.googleusercontent.com/mXJjWX4E6Gpr03CUYl18PdVXlczmoL2Tm-LEBGafIr_8smlHnl8AHniJu0_7Y80e-aeloJxcryQQx0ZJ=w544-h544-l90-rj"),
-        ("BSTsnWoslP4", "Bohemian Rhapsody", ["Queen"], 355, "https://yt3.googleusercontent.com/nLn1gxvYiZqzXOY9HyUXVXbFtmR5nhY8sDpbvBT1aw-Ejjsz__Nz90sZoc4nZgff2sf8WjowuVRVBlBTww=w544-h544-l90-rj"),
-        ("3_g2un5M350", "Starboy (feat. Daft Punk)", ["The Weeknd"], 231, "https://yt3.googleusercontent.com/dcxXIIlest09vnvKznWM9VWQXu1EL7lKxBzXGzwgmVjmMNBm1dEWT_0qn1xrEZYyKF_qRE1TLq8P_JY_mQ=w544-h544-l90-rj"),
-        ("Kx7B-XvmFtE", "Believer", ["Imagine Dragons"], 205, "https://yt3.googleusercontent.com/weYQWfEwWNPOuAm34geXN1LkSYPlsJay78NnQgHC3PKsyZcdvBHIsMtqoFh3rioA4XgMdHMQd3h6vH6mbA=w544-h544-l90-rj"),
-        ("XqoanTj5pNY", "Someone Like You", ["Adele"], 286, "https://yt3.googleusercontent.com/ep9CisZ7lNiZJk7zYAdBcT0TUgs898yKs87UT98q3byr3aaNnF-KzHr0T66X41RqAkuCcY7kUYZnd2BL=w544-h544-l90-rj"),
-        ("7CTJcHjkq0E", "Billie Jean", ["Michael Jackson"], 294, "https://yt3.googleusercontent.com/R7pwf7-lcPvK3dxv8jMkUd4SlbVmrM-nZOFEJqnHGLQFBl4lqj1gyeWSFO5X9HZxgUhTh4KM8n0l7j_k=w544-h544-l90-rj"),
+    private struct Hit {
+        let id: String
+        let title: String
+        let artists: [String]
+        let seconds: UInt32
+        let cover: String
+    }
+
+    private static let hits: [Hit] = [
+        Hit(id: "J7p4bzqLvCw", title: "Blinding Lights", artists: ["The Weeknd"], seconds: 202, cover: "https://yt3.googleusercontent.com/R_cjQK3wwLPEzri1jerx-79zgzGocoKvwGU3NMONaTsaMM0Idd641pfB8r5jgfpn6I8JAoFtf9RBIcI=w544-h544-l90-rj"),
+        Hit(id: "OsfAnsMY21M", title: "Levitating", artists: ["Dua Lipa"], seconds: 204, cover: "https://yt3.googleusercontent.com/UpJ_IhBqyhQV9b2UGcDxxWDm14kRQ2eY1o9S96AGsbE7Ol8isbpbPA0Yefvg8S8ZGAX9L1g4xaj21zVJ=w544-h544-l90-rj"),
+        Hit(id: "nujn6wbr-e8", title: "As It Was", artists: ["Harry Styles"], seconds: 168, cover: "https://yt3.googleusercontent.com/F618Qwn2yRlYhCqlMtEMnFHajg4rGZSGeWOF4ro7l3I9R6y7aGfowqqiNQqj6CgVR0yepTK6T5aRSfAF=w544-h544-l90-rj"),
+        Hit(id: "4D7u5KF7SP8", title: "Get Lucky (feat. Pharrell Williams and Nile Rodgers)", artists: ["Daft Punk", "Pharrell Williams", "Nile Rodgers"], seconds: 370, cover: "https://yt3.googleusercontent.com/N55arCGj69gtw6thXK8JUPisxoVYiwuIEQ7I6SGlkEyNcSJ7xIWPe76Vuu1SiUqRyx5w9qvR_zV8fV3CWQ=w544-h544-l90-rj"),
+        Hit(id: "WKZO-CWeOVA", title: "BIRDS OF A FEATHER", artists: ["Billie Eilish"], seconds: 211, cover: "https://yt3.googleusercontent.com/mXJjWX4E6Gpr03CUYl18PdVXlczmoL2Tm-LEBGafIr_8smlHnl8AHniJu0_7Y80e-aeloJxcryQQx0ZJ=w544-h544-l90-rj"),
+        Hit(id: "BSTsnWoslP4", title: "Bohemian Rhapsody", artists: ["Queen"], seconds: 355, cover: "https://yt3.googleusercontent.com/nLn1gxvYiZqzXOY9HyUXVXbFtmR5nhY8sDpbvBT1aw-Ejjsz__Nz90sZoc4nZgff2sf8WjowuVRVBlBTww=w544-h544-l90-rj"),
+        Hit(id: "3_g2un5M350", title: "Starboy (feat. Daft Punk)", artists: ["The Weeknd"], seconds: 231, cover: "https://yt3.googleusercontent.com/dcxXIIlest09vnvKznWM9VWQXu1EL7lKxBzXGzwgmVjmMNBm1dEWT_0qn1xrEZYyKF_qRE1TLq8P_JY_mQ=w544-h544-l90-rj"),
+        Hit(id: "Kx7B-XvmFtE", title: "Believer", artists: ["Imagine Dragons"], seconds: 205, cover: "https://yt3.googleusercontent.com/weYQWfEwWNPOuAm34geXN1LkSYPlsJay78NnQgHC3PKsyZcdvBHIsMtqoFh3rioA4XgMdHMQd3h6vH6mbA=w544-h544-l90-rj"),
+        Hit(id: "XqoanTj5pNY", title: "Someone Like You", artists: ["Adele"], seconds: 286, cover: "https://yt3.googleusercontent.com/ep9CisZ7lNiZJk7zYAdBcT0TUgs898yKs87UT98q3byr3aaNnF-KzHr0T66X41RqAkuCcY7kUYZnd2BL=w544-h544-l90-rj"),
+        Hit(id: "7CTJcHjkq0E", title: "Billie Jean", artists: ["Michael Jackson"], seconds: 294, cover: "https://yt3.googleusercontent.com/R7pwf7-lcPvK3dxv8jMkUd4SlbVmrM-nZOFEJqnHGLQFBl4lqj1gyeWSFO5X9HZxgUhTh4KM8n0l7j_k=w544-h544-l90-rj"),
     ]
 
     private static func someSongs() async -> [MediaItem] {
-        hits.map { MediaItem(id: $0.id, kind: .song, title: $0.title, subtitle: $0.artists.joined(separator: ", "), artists: $0.artists,
-                             artworkUrl: $0.cover, durationSeconds: $0.seconds, videoId: nil) }
+        var songs: [MediaItem] = []
+        for hit in hits {
+            // The same initialiser as LocalLibrary and Models use.
+            songs.append(MediaItem(id: hit.id, kind: .song, title: hit.title, subtitle: hit.artists.joined(separator: ", "), artists: hit.artists,
+                                   artworkUrl: hit.cover, durationSeconds: hit.seconds, videoId: nil))
+        }
+        return songs
     }
 
     /// A few liked songs, a playlist and some history, so the library pages have something to show.

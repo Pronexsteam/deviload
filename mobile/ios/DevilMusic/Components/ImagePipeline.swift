@@ -11,6 +11,21 @@ final class ImagePipeline: @unchecked Sendable {
     /// Decoded covers by address and decoded size (a row's small copy never stands in for the player's large one).
     private let memory = NSCache<NSString, UIImage>()
     private let session: URLSession
+    /// How many pictures are on their way: the screenshot run waits until there are none.
+    private let countLock = NSLock()
+    private var loading = 0
+
+    var isIdle: Bool {
+        countLock.lock()
+        defer { countLock.unlock() }
+        return loading == 0
+    }
+
+    private func count(_ by: Int) {
+        countLock.lock()
+        loading += by
+        countLock.unlock()
+    }
 
     private init() {
         memory.countLimit = 400
@@ -45,6 +60,8 @@ final class ImagePipeline: @unchecked Sendable {
 
     func image(_ url: URL, maxPixels: CGFloat? = nil) async -> UIImage? {
         if let hit = cached(url, maxPixels: maxPixels) { return hit }
+        count(1)
+        defer { count(-1) }
         guard let (data, response) = try? await session.data(from: url),
               (response as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? false,
               var decoded = UIImage(data: data) else { return nil }

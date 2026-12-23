@@ -313,8 +313,8 @@ jobs:
               sleep 1
             done
             [ -f "$data/Documents/screenshot-ready-$scene" ] || echo "::warning::$scene did not report ready within ${WAIT:-60} s"
-            # Covers load after the content; give them a moment.
-            sleep 3
+            # The app reports ready only when its covers have loaded (or after ten seconds); one more for the last frame.
+            sleep 1
             xcrun simctl io "$SIM" screenshot "$shots/$file.png"
           }
           shoot home home light

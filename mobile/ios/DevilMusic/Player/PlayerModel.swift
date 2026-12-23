@@ -1058,6 +1058,11 @@ final class PlayerModel: ObservableObject {
     /// Unison community lyrics) and replaces them when it fits.
     func loadLyrics() {
         guard let song = current, lyrics == .idle else { return }
+        // A picture for the public shows no words of a real song: made-up lines stand in for them.
+        if ScreenshotMode.isActive {
+            lyrics = .loaded(Lyrics(lines: [], plain: "These words belong to no song.\nThey stand here for the picture.\n\nA line, and another line,\nand the place where the chorus would be.\n\nThen the second verse,\nas quiet as the first.", instrumental: false))
+            return
+        }
         lyrics = .loading
         let selection = token
         let length = duration > 0 ? duration : Double(song.durationSeconds ?? 0)
