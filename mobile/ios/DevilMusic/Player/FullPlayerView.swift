@@ -161,7 +161,7 @@ struct FullPlayerView: View {
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .shadow(color: .black.opacity(0.35), radius: 24, y: 12)
         .scaleEffect(shrink)
-        .animation(.spring(response: 0.45, dampingFraction: 0.75), value: shrink)
+        .animation(.easeOut(duration: 0.3), value: shrink)
         .frame(maxWidth: .infinity)
     }
 
@@ -222,16 +222,18 @@ struct FullPlayerView: View {
             Button { Haptics.tap(); player.togglePlay() } label: {
                 ZStack {
                     if player.isStarting {
-                        ProgressView().tint(.white).scaleEffect(1.4)
+                        ProgressView().tint(.black).scaleEffect(1.3)
                     } else {
                         Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                            .font(.system(size: 34, weight: .bold))
+                            .font(.system(size: 30, weight: .bold))
                             .contentTransitionSymbol()
                     }
                 }
-                .frame(width: 78, height: 78)
+                // The one solid thing on the song's colours: a circle in the colour of the words.
+                .foregroundStyle(Color.black.opacity(0.88))
+                .frame(width: 76, height: 76)
+                .background(Color(red: 0.965, green: 0.961, blue: 0.953), in: Circle())
                 .contentShape(Circle())
-                .floatingSurface(cornerRadius: 39)
             }
             .buttonStyle(PressScale())
             .accessibilityLabel(player.isPlaying || player.isStarting ? Text("Pause") : Text("Play"))
@@ -362,7 +364,7 @@ private struct PlayerModeSwitch: View {
         }
         .padding(3)
         .capsuleGlass()
-        .animation(.spring(response: 0.32, dampingFraction: 0.78), value: clip.mode)
+        .animation(.easeOut(duration: 0.2), value: clip.mode)
         .overlay(alignment: .top) {
             if let hint = clip.hint {
                 Text(hint)
@@ -460,9 +462,9 @@ private struct PlayerProgress: View {
 struct PressScale: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed ? 0.9 : 1)
+            .scaleEffect(configuration.isPressed ? 0.95 : 1)
             .opacity(configuration.isPressed ? 0.8 : 1)
-            .animation(.spring(response: 0.22, dampingFraction: 0.65), value: configuration.isPressed)
+            .animation(Look.press, value: configuration.isPressed)
     }
 }
 

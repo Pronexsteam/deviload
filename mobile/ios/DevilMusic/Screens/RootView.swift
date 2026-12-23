@@ -89,11 +89,11 @@ struct RootView: View {
             if player.current != nil {
                 MiniPlayerBar(style: .floating)
                     .padding(.horizontal, 10)
-                    .padding(.bottom, 49 + 8)
+                    .padding(.bottom, 49 + 10)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
-        .animation(.spring(response: 0.4, dampingFraction: 0.85), value: player.current != nil)
+        .animation(.easeOut(duration: 0.28), value: player.current != nil)
     }
 }
 
