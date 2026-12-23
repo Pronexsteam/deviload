@@ -163,8 +163,9 @@ enum ScreenshotDriver {
         case "engine":
             let store = LinkDownloads.shared
             router.tab = .downloads
-            store.screenshotDownload("https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_1MB.mp4", mode: .video, quality: .best)
-            store.screenshotDownload("https://www.youtube.com/watch?v=jNQXAC9IVRw", mode: .video, quality: .p480)
+            // NASA's own clips: a file from its picture library through yt-dlp, a YouTube video through the core.
+            store.screenshotDownload("https://images-assets.nasa.gov/video/GSFC_20170419_EarthFleet_m12586_2017/GSFC_20170419_EarthFleet_m12586_2017~small.mp4", mode: .video, quality: .best)
+            store.screenshotDownload("https://www.youtube.com/watch?v=4czjS9h4Fpg", mode: .video, quality: .p480)
             store.loadVersions()
             await waitUntil(seconds: 170) { store.jobs.allSatisfy { !$0.isActive } }
             for job in store.jobs { Diagnostics.note("Screenshot download \(job.engine.rawValue) \(job.state.rawValue) \(job.file ?? "") \(job.error ?? "")") }
@@ -184,9 +185,24 @@ enum ScreenshotDriver {
         }
     }
 
+    /// Well-known songs for the pictures, by their YouTube Music ids, with the catalogue's own covers. Nothing is searched,
+    /// so the pictures do not depend on what a search returns that day; the covers load from the network.
+    private static let hits: [(id: String, title: String, artists: [String], seconds: UInt32, cover: String)] = [
+        ("J7p4bzqLvCw", "Blinding Lights", ["The Weeknd"], 202, "https://yt3.googleusercontent.com/R_cjQK3wwLPEzri1jerx-79zgzGocoKvwGU3NMONaTsaMM0Idd641pfB8r5jgfpn6I8JAoFtf9RBIcI=w544-h544-l90-rj"),
+        ("OsfAnsMY21M", "Levitating", ["Dua Lipa"], 204, "https://yt3.googleusercontent.com/UpJ_IhBqyhQV9b2UGcDxxWDm14kRQ2eY1o9S96AGsbE7Ol8isbpbPA0Yefvg8S8ZGAX9L1g4xaj21zVJ=w544-h544-l90-rj"),
+        ("nujn6wbr-e8", "As It Was", ["Harry Styles"], 168, "https://yt3.googleusercontent.com/F618Qwn2yRlYhCqlMtEMnFHajg4rGZSGeWOF4ro7l3I9R6y7aGfowqqiNQqj6CgVR0yepTK6T5aRSfAF=w544-h544-l90-rj"),
+        ("4D7u5KF7SP8", "Get Lucky (feat. Pharrell Williams and Nile Rodgers)", ["Daft Punk", "Pharrell Williams", "Nile Rodgers"], 370, "https://yt3.googleusercontent.com/N55arCGj69gtw6thXK8JUPisxoVYiwuIEQ7I6SGlkEyNcSJ7xIWPe76Vuu1SiUqRyx5w9qvR_zV8fV3CWQ=w544-h544-l90-rj"),
+        ("WKZO-CWeOVA", "BIRDS OF A FEATHER", ["Billie Eilish"], 211, "https://yt3.googleusercontent.com/mXJjWX4E6Gpr03CUYl18PdVXlczmoL2Tm-LEBGafIr_8smlHnl8AHniJu0_7Y80e-aeloJxcryQQx0ZJ=w544-h544-l90-rj"),
+        ("BSTsnWoslP4", "Bohemian Rhapsody", ["Queen"], 355, "https://yt3.googleusercontent.com/nLn1gxvYiZqzXOY9HyUXVXbFtmR5nhY8sDpbvBT1aw-Ejjsz__Nz90sZoc4nZgff2sf8WjowuVRVBlBTww=w544-h544-l90-rj"),
+        ("3_g2un5M350", "Starboy (feat. Daft Punk)", ["The Weeknd"], 231, "https://yt3.googleusercontent.com/dcxXIIlest09vnvKznWM9VWQXu1EL7lKxBzXGzwgmVjmMNBm1dEWT_0qn1xrEZYyKF_qRE1TLq8P_JY_mQ=w544-h544-l90-rj"),
+        ("Kx7B-XvmFtE", "Believer", ["Imagine Dragons"], 205, "https://yt3.googleusercontent.com/weYQWfEwWNPOuAm34geXN1LkSYPlsJay78NnQgHC3PKsyZcdvBHIsMtqoFh3rioA4XgMdHMQd3h6vH6mbA=w544-h544-l90-rj"),
+        ("XqoanTj5pNY", "Someone Like You", ["Adele"], 286, "https://yt3.googleusercontent.com/ep9CisZ7lNiZJk7zYAdBcT0TUgs898yKs87UT98q3byr3aaNnF-KzHr0T66X41RqAkuCcY7kUYZnd2BL=w544-h544-l90-rj"),
+        ("7CTJcHjkq0E", "Billie Jean", ["Michael Jackson"], 294, "https://yt3.googleusercontent.com/R7pwf7-lcPvK3dxv8jMkUd4SlbVmrM-nZOFEJqnHGLQFBl4lqj1gyeWSFO5X9HZxgUhTh4KM8n0l7j_k=w544-h544-l90-rj"),
+    ]
+
     private static func someSongs() async -> [MediaItem] {
-        let page = try? await Core.find(ScreenshotMode.query, filter: .songs)
-        return page?.shelves.flatMap(\.items).filter(\.isPlayable) ?? []
+        hits.map { MediaItem(id: $0.id, kind: .song, title: $0.title, subtitle: $0.artists.joined(separator: ", "), artists: $0.artists,
+                             artworkUrl: $0.cover, durationSeconds: $0.seconds, videoId: nil) }
     }
 
     /// A few liked songs, a playlist and some history, so the library pages have something to show.

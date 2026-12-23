@@ -150,7 +150,7 @@ struct LinkDownloadsView: View {
         .background {
             // Its own host, so it never competes with the player sheet.
             Color.clear.sheet(isPresented: $store.shareSample) {
-                ShareCard(title: "Making fresh pasta in 60 seconds", link: "https://vm.tiktok.com/ZMexample/", stage: .choose)
+                ShareCard(title: "Perseverance Rover\u{2019}s Descent and Touchdown on Mars (Official NASA Video)", link: "https://www.youtube.com/watch?v=4czjS9h4Fpg", stage: .choose)
                     .presentationDetents([.height(340)])
                     .presentationDragIndicator(.hidden)
             }

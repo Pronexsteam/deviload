@@ -700,27 +700,31 @@ final class LinkDownloads: ObservableObject {
             job.created = now
             return job
         }
-        var running = sample("Sunset over the bay, 4K drone", "TikTok", "@skyline.films", .video, .running)
+        var running = sample("NASA\u{2019}s Vantage Point to View Earth", "nasa.gov", "NASA Goddard", .video, .running)
+        running.thumbnail = "https://images-assets.nasa.gov/video/GSFC_20170419_EarthFleet_m12586_2017/GSFC_20170419_EarthFleet_m12586_2017~medium.jpg"
         running.fraction = 0.62
         running.received = 41_200_000
         running.total = 66_500_000
         running.speed = 3_400_000
         running.eta = 8
-        var queued = sample("Late night lo-fi session", "SoundCloud", "Nightdrive", .audio, .queued)
+        var queued = sample("The Weeknd - Blinding Lights (Official Audio)", "YouTube", "The Weeknd", .audio, .queued)
+        queued.thumbnail = "https://yt3.googleusercontent.com/R_cjQK3wwLPEzri1jerx-79zgzGocoKvwGU3NMONaTsaMM0Idd641pfB8r5jgfpn6I8JAoFtf9RBIcI=w544-h544-l90-rj"
         queued.created = now
-        var video = sample("How the city wakes up", "Instagram", "citymornings", .video, .finished)
+        var video = sample("Perseverance Rover\u{2019}s Descent and Touchdown on Mars (Official NASA Video)", "YouTube", "NASA", .video, .finished)
+        video.thumbnail = "https://i.ytimg.com/vi/4czjS9h4Fpg/hqdefault.jpg"
         video.height = 1080
         video.size = 54_200_000
-        video.file = "How the city wakes up.mp4"
+        video.file = "Perseverance Rover\u{2019}s Descent and Touchdown on Mars.mp4"
         var audio = sample("Daft Punk - Get Lucky (Official Audio)", "YouTube", "Daft Punk", .audio, .finished)
+        audio.thumbnail = "https://yt3.googleusercontent.com/N55arCGj69gtw6thXK8JUPisxoVYiwuIEQ7I6SGlkEyNcSJ7xIWPe76Vuu1SiUqRyx5w9qvR_zV8fV3CWQ=w544-h544-l90-rj"
         audio.size = 6_100_000
         audio.file = "Daft Punk - Get Lucky (Official Audio).m4a"
         var failed = sample("Private video", "X", "", .video, .failed)
         failed.error = String(localized: "This video is private or was removed.")
         jobs = [running, queued, video, audio, failed]
-        link = "https://vm.tiktok.com/ZMexample/"
-        preview = LinkPreview(url: link, engine: .ytdlp, videoID: nil, title: "Making fresh pasta in 60 seconds", uploader: "@pasta.daily",
-                              site: "TikTok", duration: 61, thumbnail: "", heights: [1080, 720, 480], videoCompatible: true,
+        link = "https://www.youtube.com/watch?v=4czjS9h4Fpg"
+        preview = LinkPreview(url: link, engine: .ytdlp, videoID: nil, title: "Perseverance Rover\u{2019}s Descent and Touchdown on Mars (Official NASA Video)", uploader: "NASA",
+                              site: "YouTube", duration: nil, thumbnail: "https://i.ytimg.com/vi/4czjS9h4Fpg/hqdefault.jpg", heights: [1080, 720, 480], videoCompatible: true,
                               audioCompatible: true, hasVideo: true, count: 1)
         clipboardOffer = true
     }
