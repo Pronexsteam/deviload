@@ -6,7 +6,8 @@ import "vault.mjs" as Vaults
 Popup {
     id: root
     anchors.centerIn: parent; width: 660; height: body.height + 56; modal: true; padding: 0; focus: true
-    background: Rectangle { color: Ui.sheet; radius: 30; border.color: Ui.line }
+    Overlay.modal: Rectangle { color: "#80000000" }
+    background: Sheet { radius: 20 }
     enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 160 } NumberAnimation { property: "scale"; from: 0.94; to: 1; duration: 220; easing.type: Easing.OutCubic } }
     exit: Transition { NumberAnimation { property: "opacity"; to: 0; duration: 120 } }
     readonly property var choice: Cut.choice
@@ -18,12 +19,12 @@ Popup {
     readonly property bool graded: choice.format !== "wav" && choice.format !== "flac"
     readonly property var rates: [24, 25, 30, 50, 60]
     function show() { title.text = Cut.title || Cut.project.name; Cut.trouble = ""; open() }
-    component Head: Text { color: Ui.soft; font.pixelSize: 13; font.weight: Font.DemiBold }
+    component Head: Text { color: Ui.soft; font.pixelSize: 13; font.weight: Font.Medium }
     contentItem: Item {
         Column {
             id: body
             x: 28; y: 28; width: parent.width - 56; spacing: 18
-            Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: Cut.saving ? qsTr("Сохраняю видео") : Cut.made ? qsTr("Готово") : qsTr("Сохранить видео"); color: Ui.ink; font.pixelSize: 26; font.weight: Font.Light }
+            Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: Cut.saving ? qsTr("Сохраняю видео") : Cut.made ? qsTr("Готово") : qsTr("Сохранить видео"); color: Ui.ink; font.pixelSize: 24; font.weight: Font.DemiBold; font.letterSpacing: -0.7 }
             // ---- What it will be
             Column { visible: !Cut.saving && !Cut.made; width: parent.width; spacing: 18
                 Column { width: parent.width; spacing: 8; Head { text: qsTr("Имя файла") }
@@ -55,7 +56,7 @@ Popup {
                     Rectangle { anchors.fill: parent; radius: 6; color: Ui.wash(0.14) }
                     Rectangle { height: parent.height; radius: 6; width: Math.max(12, parent.width * Cut.part); Behavior on width { NumberAnimation { duration: 320; easing.type: Easing.OutCubic } } gradient: Gradient { orientation: Gradient.Horizontal; GradientStop { position: 0; color: Ui.deep } GradientStop { position: 1; color: Ui.red } } } }
                 Item { width: parent.width; height: 43
-                    Text { anchors.verticalCenter: parent.verticalCenter; color: Ui.ink; font.pixelSize: 15; text: Math.round(Cut.part * 100) + "%" + (Cut.remains > 1 ? qsTr(" · ещё ") + Sums.clock(Cut.remains) : "") }
+                    Text { anchors.verticalCenter: parent.verticalCenter; color: Ui.ink; font.pixelSize: 14; text: Math.round(Cut.part * 100) + "%" + (Cut.remains > 1 ? qsTr(" · ещё ") + Sums.clock(Cut.remains) : "") }
                     Row { anchors.right: parent.right; spacing: 10; Pill { label: qsTr("Остановить"); onClicked: Cut.stop() } Pill { label: qsTr("Свернуть"); onClicked: root.close() } } } }
             // ---- Done
             Column { visible: !Cut.saving && !!Cut.made; width: parent.width; spacing: 18

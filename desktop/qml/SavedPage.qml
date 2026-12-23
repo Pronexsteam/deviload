@@ -1,15 +1,18 @@
 import QtQuick
+import "fast.mjs" as Fast
 // Everything that plays without the internet: the listener's folders, songs saved here, songs Deviload has downloaded.
 Page {
     id: root
     title: qsTr("Скачанное")
     note: (songs.length ? Ui.plural(songs.length, qsTr("песня"), qsTr("песни"), qsTr("песен")) + qsTr(" играют без интернета") : "") + (Files.scanning ? (songs.length ? " · " : "") + qsTr("читаю папку: ") + Files.scanned : "")
     empty: qsTr("Скачайте песню через «⋯» или добавьте папку с музыкой")
+    hollow: qsTr("Музыка, которая играет без интернета"); sign: "s-kept-0"; offers: true
+    deed: Component { Pill { main: true; name: "folder"; label: qsTr("Добавить папку"); onClicked: Ui.pick("folder") } }
     readonly property string mark: Files.kept.length + "|" + Files.theirs.length + "|" + Files.local.length + "|" + (Files.local[Files.local.length - 1]?.id ?? "")
     onMarkChanged: build()
     Component.onCompleted: { build(); Files.shared() }
     function build() {
-        const at = contentY, out = [], all = [], seen = new Set()
+        const at = contentY, out = [], all = [], seen = new Fast.Set()
         const put = (name, list) => {
             const rest = list.filter(item => !seen.has(item.id) && seen.add(item.id))
             if (!rest.length) return

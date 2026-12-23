@@ -13,7 +13,7 @@ Panel {
         width: parent.width; height: 196
         function spot(n) { return Math.log(Tone.places[n] / 30) / Math.log(600) * width }
         function high(value) { return 85 - value / 15 * 71 }
-        Rectangle { width: parent.width; height: 170; radius: 18; color: Ui.wash(0.05); border.color: Ui.line }
+        Rectangle { width: parent.width; height: 170; radius: 14; color: Ui.wash(0.05); border.color: Ui.line }
         ShaderEffect {
             id: hill
             width: parent.width; height: 170
@@ -46,10 +46,10 @@ Panel {
                 x: field.spot(index); y: field.high(value)
                 Accessible.role: Accessible.Slider; Accessible.name: Tone.places[index] + qsTr(" Гц")
                 Rectangle { anchors.centerIn: parent; width: knob.hot ? 20 : 13; height: width; radius: width / 2; color: Tone.bypass ? Ui.soft : Ui.red; border.width: 2.5; border.color: Ui.light ? "white" : "#fff4f6"; Behavior on width { SpringAnimation { spring: 5; damping: 0.34 } } }
-                Text { visible: knob.hot; x: Math.max(4 - knob.x, Math.min(field.width - knob.x - width - 4, -width / 2)); y: knob.y < 40 ? 14 : -32; text: (Tone.bands[knob.index] > 0 ? "+" : "") + String(Tone.bands[knob.index]).replace(".", qsTr(",")) + qsTr(" дБ"); color: Ui.ink; font.pixelSize: 12; font.weight: Font.Bold }
+                Text { visible: knob.hot; x: Math.max(4 - knob.x, Math.min(field.width - knob.x - width - 4, -width / 2)); y: knob.y < 40 ? 14 : -32; text: (Tone.bands[knob.index] > 0 ? "+" : "") + String(Tone.bands[knob.index]).replace(".", qsTr(",")) + qsTr(" дБ"); color: Ui.ink; font.pixelSize: 12; font.weight: Font.DemiBold }
             }
         }
-        Repeater { model: 6; Text { required property int index; x: field.spot(index) - width / 2; y: 176; text: Tone.places[index] < 1000 ? Tone.places[index] : String(Tone.places[index] / 1000).replace(".", qsTr(",")) + qsTr("к"); color: field.near === index ? Ui.ink : Ui.soft; font.pixelSize: 11 } }
+        Repeater { model: 6; Text { required property int index; x: field.spot(index) - width / 2; y: 176; text: Tone.places[index] < 1000 ? Tone.places[index] : String(Tone.places[index] / 1000).replace(".", qsTr(",")) + qsTr("к"); color: field.near === index ? Ui.ink : Ui.soft; font.pixelSize: 12 } }
         MouseArea {
             width: parent.width; height: 170; hoverEnabled: true; preventStealing: true; cursorShape: pressed ? Qt.ClosedHandCursor : Qt.PointingHandCursor
             property real from: 0

@@ -1,4 +1,60 @@
 set(ICONS
+  icons/s-dots-0.svg
+  icons/s-dots-1.svg
+  icons/s-home-0.svg
+  icons/s-home-1.svg
+  icons/s-shelf-0.svg
+  icons/s-shelf-1.svg
+  icons/s-heart-0.svg
+  icons/s-heart-1.svg
+  icons/s-kept-0.svg
+  icons/s-kept-1.svg
+  icons/s-clock-0.svg
+  icons/s-clock-1.svg
+  icons/s-more-0.svg
+  icons/s-more-1.svg
+  icons/s-subs-0.svg
+  icons/s-subs-1.svg
+  icons/s-later-0.svg
+  icons/s-later-1.svg
+  icons/s-add-0.svg
+  icons/s-add-1.svg
+  icons/s-run-0.svg
+  icons/s-run-1.svg
+  icons/s-done-0.svg
+  icons/s-done-1.svg
+  icons/s-bad-0.svg
+  icons/s-bad-1.svg
+  icons/s-bell-0.svg
+  icons/s-bell-1.svg
+  icons/s-film-0.svg
+  icons/s-film-1.svg
+  icons/s-note-0.svg
+  icons/s-note-1.svg
+  icons/s-photo-0.svg
+  icons/s-photo-1.svg
+  icons/s-reel-0.svg
+  icons/s-reel-1.svg
+  icons/s-down-0.svg
+  icons/s-music-0.svg
+  icons/s-music-1.svg
+  icons/s-cinema-0.svg
+  icons/s-cinema-1.svg
+  icons/s-load-0.svg
+  icons/s-load-1.svg
+  icons/s-files-0.svg
+  icons/s-files-1.svg
+  icons/s-cut-0.svg
+  icons/s-cut-1.svg
+  icons/s-convert-0.svg
+  icons/s-convert-1.svg
+  icons/s-look-0.svg
+  icons/s-look-1.svg
+  icons/s-gear-0.svg
+  icons/s-gear-1.svg
+  icons/s-ear-0.svg
+  icons/s-room-0.svg
+  icons/s-room-1.svg
   icons/play.svg
   icons/pause.svg
   icons/next.svg
@@ -10,6 +66,7 @@ set(ICONS
   icons/card.svg
   icons/keys.svg
   icons/desk.svg
+  icons/direct.svg
   icons/heart.svg
   icons/loved.svg
   icons/home.svg
@@ -36,6 +93,7 @@ set(ICONS
   icons/phone.svg
   icons/room.svg
   icons/link.svg
+  icons/share.svg
   icons/words.svg
   icons/gear.svg
   icons/grow.svg

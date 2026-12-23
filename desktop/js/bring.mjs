@@ -1,4 +1,5 @@
 // Finding a song from another service in YouTube Music: which of the answers is really it. No drawing, no network.
+import { Set, Map } from "./fast.mjs";
 const LETTERS = /[^0-9a-z\u00DF-\u024F\u0370-\u1FFF\u3040-\u30FF\u3400-\u9FFF\uAC00-\uD7AF]+/g;
 export function flat(text) { return String(text ?? "").normalize("NFKC").toLowerCase().replace(/ё/g, qsTr("е")).replace(LETTERS, " ").trim() }
 // Without the accents too: "Beyoncé" is also written "Beyonce".

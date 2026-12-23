@@ -1,5 +1,7 @@
 import QtQuick
-// A row of the storefront that scrolls sideways: films, channels, or one's own files.
+import "halls.mjs" as Halls
+// A row of the storefront that scrolls sideways: films, channels, or one's own files. Whole cards from the first line of the
+// page to the last. A card is built on its own time, so a row that comes into sight does not stop the picture.
 Column {
     id: root
     required property var view
@@ -9,35 +11,36 @@ Column {
     property bool people: false
     property bool files: false
     signal all()
-    spacing: 12
+    readonly property var fit: Halls.frames(width, people ? 104 : 236, 16, people ? 4 : 2)
+    readonly property bool more: items.length > fit.many
+    onFitChanged: Qt.callLater(() => row.positionViewAtBeginning())
+    spacing: 14
     Item {
-        width: parent.width - 18; height: 28
-        Text { text: root.title; color: Ui.ink; font.pixelSize: 21; font.weight: Font.Bold; width: parent.width - 220; elide: Text.ElideRight }
-        Row { anchors.right: parent.right; spacing: 4
-            Text { visible: !!root.note; text: root.note; color: every.hovered ? Ui.ink : Ui.soft; font.pixelSize: 13; height: 34; rightPadding: 10; verticalAlignment: Text.AlignVCenter; HoverHandler { id: every; cursorShape: Qt.PointingHandCursor } TapHandler { onTapped: root.all() } }
-            Press { visible: row.contentWidth > row.width; name: "left"; opacity: row.atXBeginning ? 0.35 : 1; onClicked: root.slide(-1) }
-            Press { visible: row.contentWidth > row.width; name: "right"; opacity: row.atXEnd ? 0.35 : 1; onClicked: root.slide(1) } }
+        width: parent.width; height: 28
+        Text { anchors.verticalCenter: parent.verticalCenter; text: root.title; color: Ui.ink; font.pixelSize: 20; font.weight: Font.DemiBold; width: parent.width - 220; elide: Text.ElideRight; textFormat: Text.PlainText }
+        Row { anchors.right: parent.right; anchors.rightMargin: root.more ? -10 : 0; anchors.verticalCenter: parent.verticalCenter; spacing: 4
+            Text { visible: !!root.note; text: root.note; color: every.hovered ? Ui.ink : Ui.soft; font.pixelSize: 13; height: 34; rightPadding: root.more ? 10 : 0; verticalAlignment: Text.AlignVCenter; Accessible.role: Accessible.Button; Accessible.name: text; Accessible.onPressAction: root.all(); HoverHandler { id: every; cursorShape: Qt.PointingHandCursor } TapHandler { onTapped: root.all() } }
+            Press { visible: root.more; name: "left"; tip: qsTr("Назад"); opacity: row.atXBeginning ? 0.35 : 1; onClicked: root.slide(-1) }
+            Press { visible: root.more; name: "right"; tip: qsTr("Дальше"); opacity: row.atXEnd ? 0.35 : 1; onClicked: root.slide(1) } }
     }
-    readonly property real cell: people ? 116 : 262
-    function slide(way) { glide.stop(); glide.from = row.contentX; glide.to = Math.max(0, Math.min(row.contentWidth - row.width, row.contentX + way * Math.max(1, Math.floor(row.width / cell)) * cell)); glide.start() }
-    NumberAnimation { id: glide; target: row; property: "contentX"; duration: 440; easing.type: Easing.OutCubic }
+    function slide(way) { glide.stop(); glide.from = row.contentX; glide.to = Math.max(0, Math.min(row.contentWidth - row.width, row.contentX + way * fit.many * (fit.side + fit.gap))); glide.start() }
+    NumberAnimation { id: glide; target: row; property: "contentX"; duration: 333; easing.type: Easing.OutCubic }
     ListView {
         id: row
-        // The cards lean out of the row a little; there is room for it.
-        x: -8; width: parent.width; height: root.people ? 128 : Math.round((root.cell - 18) * 9 / 16) + (root.files ? 40 : 98); leftMargin: 8; topMargin: 6; orientation: ListView.Horizontal; clip: true; boundsBehavior: Flickable.StopAtBounds; model: root.items; cacheBuffer: 300
+        width: parent.width; height: root.people ? root.fit.side + 30 : Math.round(root.fit.side * 9 / 16) + (root.files ? 48 : 92); orientation: ListView.Horizontal; spacing: root.fit.gap; clip: true; boundsBehavior: Flickable.StopAtBounds; model: root.items; cacheBuffer: 0
         delegate: Loader {
             id: place
             required property var modelData
-            width: root.cell; height: row.height; sourceComponent: root.people ? person : root.files ? file : film
-            Component { id: film; KinoCard { item: place.modelData; view: root.view } }
-            Component { id: file; Item { id: own
-                Cover { id: art; width: parent.width - 18; height: width * 9 / 16; radius: 18; picture: Vault.face(place.modelData); rim: over.hovered ? 1 : 0.35; scale: over.hovered ? 1.03 : 1; Behavior on scale { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } } }
-                Text { y: art.height + 10; width: art.width; elide: Text.ElideRight; text: place.modelData.title; color: Ui.ink; font.pixelSize: 14; font.weight: Font.DemiBold; textFormat: Text.PlainText }
-                HoverHandler { id: over; cursorShape: Qt.PointingHandCursor } TapHandler { onTapped: Vault.start(place.modelData.key) } } }
-            Component { id: person; Item {
-                Cover { x: 14; width: 78; height: 78; radius: 39; picture: place.modelData.image; rim: 0.6; scale: here.hovered ? 1.07 : 1; Behavior on scale { NumberAnimation { duration: 240; easing.type: Easing.OutBack } } }
-                Text { y: 88; width: 106; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; text: place.modelData.title; color: Ui.ink; font.pixelSize: 12; font.weight: Font.DemiBold; textFormat: Text.PlainText }
-                HoverHandler { id: here; cursorShape: Qt.PointingHandCursor } TapHandler { onTapped: Kino.visit(place.modelData) } TapHandler { acceptedButtons: Qt.RightButton; onTapped: point => Kino.menu(place.modelData, parent.mapToItem(null, point.position)) } } }
+            asynchronous: true
+            width: root.fit.side; height: row.height; sourceComponent: root.people ? person : root.files ? file : film
+            opacity: status === Loader.Ready ? 1 : 0; Behavior on opacity { NumberAnimation { duration: 120 } }
+            Component { id: film; KinoCard { item: place.modelData; view: root.view; wide: width } }
+            Component { id: file; Still { side: place.width; picture: Vault.face(place.modelData); title: place.modelData.title; note: place.modelData.channel || Halls.size(place.modelData.bytes); badge: place.modelData.duration > 0 ? Halls.clock(place.modelData.duration) : ""; deed: "play"; onChosen: Vault.start(place.modelData.key) } }
+            Component { id: person; Item { id: who
+                Cover { x: 8; width: parent.width - 16; height: width; radius: width / 2; picture: place.modelData.image; rim: 0 }
+                Rectangle { x: 8; width: parent.width - 16; height: width; radius: width / 2; color: "black"; opacity: hit.pressed ? 0.3 : here.hovered ? 0.16 : 0; Behavior on opacity { NumberAnimation { duration: 110 } } }
+                Text { y: parent.height - 18; width: parent.width; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; text: place.modelData.title; color: Ui.ink; font.pixelSize: 12; font.weight: Font.Medium; textFormat: Text.PlainText }
+                HoverHandler { id: here; cursorShape: Qt.PointingHandCursor } TapHandler { id: hit; gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: Kino.visit(place.modelData) } TapHandler { acceptedButtons: Qt.RightButton; onTapped: point => Kino.menu(place.modelData, who.mapToItem(null, point.position)) } } }
         }
     }
 }

@@ -15,5 +15,5 @@ void main() {
   vec3 o = mix(a.rgb, b.rgb, smoothstep(0.25, 0.75, f)); o = mix(o, c.rgb, smoothstep(0.35, 0.9, q.y * r.x * 1.8));
   o = o * (0.20 + 0.42 * f * f + 0.10 * beat);
   o *= 1. - 0.42 * smoothstep(0.2, 0.95, length((qt_TexCoord0 - vec2(0.68, 0.38)) * vec2(1., 1.1)));
-  o += (hash(gl_FragCoord.xy + fract(time)) - 0.5) / 160.; fragColor = vec4(o, 1.) * qt_Opacity;
+  o += (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 255.; fragColor = vec4(o, 1.) * qt_Opacity;
 }

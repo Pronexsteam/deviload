@@ -16,5 +16,5 @@ void main() {
   vec2 q = p * 21. + vec2(time * 0.04, -time * 0.07) + lean, i = floor(q); float s = hash(i);
   if (s > 0.90) o += a.rgb * smoothstep(0.045, 0., length(fract(q) - 0.5 + 0.3 * vec2(sin(time * 0.3 + s * 30.), cos(time * 0.24 + s * 50.)))) * cone * 0.42;
   o *= 1. - 0.30 * smoothstep(0.5, 1., qt_TexCoord0.y);
-  o += (hash(gl_FragCoord.xy + fract(time)) - 0.5) / 160.; fragColor = vec4(o, 1.) * qt_Opacity;
+  o += (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 255.; fragColor = vec4(o, 1.) * qt_Opacity;
 }

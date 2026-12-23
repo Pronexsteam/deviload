@@ -13,7 +13,7 @@ Item {
     function put(save) { const next = Ui.ownHand.slice(); next[at] = String(now); Ui.ownHand = next; Ui.trying = !save; if (save) Store.set("ownHand", next) }
     function start(three) { Ui.choose("ownHand", Array.from(three).slice(0, 3).map(String)); take(at) }
     Component.onCompleted: take(0)
-    Rectangle { anchors.fill: parent; radius: 20; color: Ui.wash(0.09); opacity: 0.6 }
+    Rectangle { anchors.fill: parent; radius: 14; color: Ui.wash(0.09); opacity: 0.6 }
     Column {
         x: 20; y: 20; spacing: 10; width: 190
         Repeater {
@@ -22,18 +22,18 @@ Item {
                 id: slot
                 required property int index
                 required property string modelData
-                width: 190; height: 52; radius: 16; color: root.at === index ? Ui.wash(0.2) : over.hovered ? Ui.wash(0.12) : "transparent"; border.width: root.at === index ? 1 : 0; border.color: Ui.edge
+                width: 190; height: 52; radius: 12; color: root.at === index ? Ui.wash(0.2) : over.hovered ? Ui.wash(0.12) : "transparent"; border.width: root.at === index ? 1 : 0; border.color: Ui.edge
                 Accessible.role: Accessible.RadioButton; Accessible.name: modelData; Accessible.checked: root.at === index; Accessible.onPressAction: root.take(index)
                 Rectangle { x: 10; anchors.verticalCenter: parent.verticalCenter; width: 32; height: 32; radius: 16; color: Ui.ownHand[slot.index]; border.width: 2; border.color: "#60ffffff" }
                 Column { x: 54; anchors.verticalCenter: parent.verticalCenter
-                    Text { text: slot.modelData; color: Ui.ink; font.pixelSize: 14; font.weight: Font.DemiBold }
+                    Text { text: slot.modelData; color: Ui.ink; font.pixelSize: 14; font.weight: Font.Medium }
                     Text { text: [qsTr("кнопки и кольцо"), qsTr("отблески"), qsTr("фон без файла")][slot.index]; color: Ui.soft; font.pixelSize: 12 } }
                 HoverHandler { id: over; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.take(slot.index) }
             }
         }
         Rectangle {
-            width: 190; height: 34; radius: 17; color: Ui.wash(0.12); border.width: code.activeFocus ? 1 : 0; border.color: Ui.edge
+            width: 190; height: 34; radius: 14; color: Ui.wash(0.12); border.width: code.activeFocus ? 1 : 0; border.color: Ui.edge
             TextField {
                 id: code
                 anchors.fill: parent; leftPadding: 16; background: null; color: Ui.ink; font.pixelSize: 14; maximumLength: 7; selectByMouse: true
@@ -48,9 +48,9 @@ Item {
     Item {
         id: field
         x: 234; y: 20; width: Math.min(360, root.width - 234 - 20 - 230); height: 180
-        Rectangle { anchors.fill: parent; radius: 14; color: Qt.hsva(root.h, 1, 1, 1) }
-        Rectangle { anchors.fill: parent; radius: 14; gradient: Gradient { orientation: Gradient.Horizontal; GradientStop { position: 0; color: "#ffffffff" } GradientStop { position: 1; color: "#00ffffff" } } }
-        Rectangle { anchors.fill: parent; radius: 14; gradient: Gradient { GradientStop { position: 0; color: "#00000000" } GradientStop { position: 1; color: "#ff000000" } } }
+        Rectangle { anchors.fill: parent; radius: 12; color: Qt.hsva(root.h, 1, 1, 1) }
+        Rectangle { anchors.fill: parent; radius: 12; gradient: Gradient { orientation: Gradient.Horizontal; GradientStop { position: 0; color: "#ffffffff" } GradientStop { position: 1; color: "#00ffffff" } } }
+        Rectangle { anchors.fill: parent; radius: 12; gradient: Gradient { GradientStop { position: 0; color: "#00000000" } GradientStop { position: 1; color: "#ff000000" } } }
         Rectangle { width: 22; height: 22; radius: 11; color: root.now; border.width: 3; border.color: "white"; x: root.s * field.width - 11; y: (1 - root.v) * field.height - 11 }
         MouseArea {
             anchors.fill: parent; preventStealing: true; cursorShape: Qt.CrossCursor
@@ -60,7 +60,7 @@ Item {
     }
     Rectangle {
         id: hues
-        x: field.x; y: 218; width: field.width; height: 18; radius: 9
+        x: field.x; y: 218; width: field.width; height: 18; radius: 10
         gradient: Gradient { orientation: Gradient.Horizontal
             GradientStop { position: 0; color: "#ff0000" } GradientStop { position: 0.1667; color: "#ffff00" } GradientStop { position: 0.3333; color: "#00ff00" } GradientStop { position: 0.5; color: "#00ffff" }
             GradientStop { position: 0.6667; color: "#0000ff" } GradientStop { position: 0.8333; color: "#ff00ff" } GradientStop { position: 1; color: "#ff0000" } }

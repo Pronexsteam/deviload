@@ -24,7 +24,7 @@ Item {
         wasPlaying = Music.wanted; if (wasPlaying) Music.toggle()
         Ui.sawStory(Ui.days); tune()
     }
-    Component.onDestruction: { one.stop(); two.stop(); Beat.listen(Music.deck); if (wasPlaying && !Music.wanted) Music.toggle() }
+    Component.onDestruction: { one.source = two.source = ""; Beat.listen(Music.deck); if (wasPlaying && !Music.wanted) Music.toggle() }
     Connections { target: Music; function onWantedChanged() { if (Music.wanted && !root.leaving) { root.wasPlaying = false; Ui.view = "" } } }
     function go(to) {
         if (to >= slides.length) { Ui.view = ""; return }
@@ -79,7 +79,7 @@ Item {
         const put = url => {
             if (at !== mine || leaving) return
             const next = lead.song ? (lead === one ? two : one) : lead
-            next.stop(); next.song = song.id; next.sought = next.again = false; next.loud = 0; next.set = true; next.source = url; lead = next; heard = 0; Beat.listen(next, true); next.play()
+            next.stop(); next.song = song.id; next.sought = next.again = false; next.loud = 0; next.set = true; next.source = url; lead = next; heard = 0; Beat.listen(next); next.play()
             // Told to the helper as the song that is heard, or the next one would push it out.
             if (!/^file:/.test(String(url))) Core.call("stream", { id: song.id }, () => ahead()); else ahead()
         }
@@ -164,10 +164,10 @@ Item {
         signal clicked()
         width: label ? words.width + 40 : 54; height: 54; scale: hand.pressed ? 0.95 : over.hovered ? 1.04 : 1; Behavior on scale { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
         Accessible.role: Accessible.Button; Accessible.name: said; Accessible.onPressAction: clicked()
-        Rectangle { anchors.fill: parent; radius: 27; color: "#ffffff" }
+        Rectangle { anchors.fill: parent; radius: 20; color: "#ffffff" }
         Row { id: words; anchors.centerIn: parent; spacing: 9
             Image { width: 20; height: 20; sourceSize: Qt.size(40, 40); anchors.verticalCenter: parent.verticalCenter; source: "image://icon/" + deed.name + "/16121a" }
-            Text { visible: !!deed.label; text: deed.label; color: "#16121a"; font.pixelSize: 19; font.weight: Font.Bold } }
+            Text { visible: !!deed.label; text: deed.label; color: "#16121a"; font.pixelSize: 20; font.weight: Font.DemiBold } }
         HoverHandler { id: over; cursorShape: Qt.PointingHandCursor }
         MouseArea { id: hand; anchors.fill: parent; onClicked: deed.clicked() }
     }

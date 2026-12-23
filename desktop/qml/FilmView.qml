@@ -35,7 +35,7 @@ Item {
     // It is being left: nothing sounds while the picture fades.
     readonly property bool here: Ui.view === "film"
     onHereChanged: if (here) { if (player.source == "" && !photo) read() } else { save(); player.pause(); if (rested && !Music.playing) Music.toggle(); rested = false }
-    Component.onDestruction: player.stop()
+    Component.onDestruction: player.source = ""
 
     function toggle() { if (photo || failed) return; if (playing) player.pause(); else { if (player.duration - player.position < 300) player.position = 0; player.play() } flash.show(playing ? "play" : "pause"); stir() }
     function step(by) { if (photo) return go(by > 0 ? 1 : -1); player.position = Math.max(0, Math.min(player.duration - 100, player.position + by * 1000)); stir() }
@@ -116,7 +116,7 @@ Item {
         Press { x: 22; y: 40; name: "left"; ink: "white"; side: 24; tip: qsTr("К файлам (Esc)"); onClicked: Ui.view = "" }
         Column {
             x: 72; y: 42; width: parent.width - 260
-            Text { width: parent.width; elide: Text.ElideRight; text: root.item?.title ?? ""; color: "white"; font.pixelSize: 17; font.weight: Font.DemiBold; textFormat: Text.PlainText }
+            Text { width: parent.width; elide: Text.ElideRight; text: root.item?.title ?? ""; color: "white"; font.pixelSize: 16; font.weight: Font.DemiBold; textFormat: Text.PlainText }
             Text { width: parent.width; elide: Text.ElideRight; text: root.item ? [root.item.channel, Sums.bytes(root.item.bytes), root.photo && picture.sourceSize.width ? picture.sourceSize.width + "×" + picture.sourceSize.height : ""].filter(one => one).join(" · ") : ""; color: "#d0ffffff"; font.pixelSize: 13; textFormat: Text.PlainText }
         }
         Item {
@@ -128,7 +128,7 @@ Item {
                 visible: !root.photo; width: parent.width; clear: true; knob: 4.5; value: player.duration ? player.position / player.duration : 0; hint: part => Sums.clock(part * player.duration / 1000)
                 onMoved: part => player.position = part * player.duration; onWheel: by => root.step(by * 5)
             }
-            Row {
+            KeysRow { ink: "white";
                 y: 26; spacing: 4
                 Press { visible: !root.photo; name: root.playing ? "pause" : "play"; ink: "white"; side: 30; tip: root.playing ? qsTr("Пауза (пробел)") : qsTr("Смотреть (пробел)"); onClicked: root.toggle() }
                 Press { enabled: !!Vault.near(-1); opacity: Vault.near(-1) ? 1 : 0.35; name: "back"; ink: "white"; side: 24; anchors.verticalCenter: parent.verticalCenter; tip: qsTr("Прошлый файл"); onClicked: root.go(-1) }
@@ -138,7 +138,7 @@ Item {
                     onDragChanged: if (held) { Music.muted = false; Music.volume = drag } onMoved: part => { Music.muted = false; Music.volume = part } onWheel: by => Music.louder(by * 0.05) }
                 Text { visible: !root.photo; leftPadding: 14; anchors.verticalCenter: parent.verticalCenter; text: Sums.clock((line.held ? line.drag * player.duration : player.position) / 1000) + " / " + Sums.clock(player.duration / 1000); color: "white"; font.pixelSize: 13 }
             }
-            Row {
+            KeysRow { ink: "white";
                 y: 28; anchors.right: parent.right; spacing: 4
                 Press { readonly property bool fav: Vault.marks.get(root.key)?.fav ?? false; name: fav ? "loved" : "heart"; ink: "white"; on: fav; side: 24; tip: qsTr("В избранное"); onClicked: Vault.love(root.key) }
                 Press { name: "folder"; ink: "white"; side: 24; tip: qsTr("Показать в папке"); onClicked: System.reveal(root.item.file) }
@@ -151,7 +151,7 @@ Item {
             id: box
             property bool shown: !!root.menu; visible: opacity > 0; opacity: shown ? 1 : 0; scale: shown ? 1 : 0.9; transformOrigin: Item.BottomRight; clip: true
             Behavior on opacity { NumberAnimation { duration: 140 } } Behavior on scale { NumberAnimation { duration: 240; easing.type: Easing.OutBack } } Behavior on height { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
-            width: 270; height: shown ? choices.height + 16 : height; radius: 18; color: "#f0151013"; border.color: "#30ffffff"
+            width: 270; height: shown ? choices.height + 16 : height; radius: 14; color: "#f0151013"; border.color: "#30ffffff"
             anchors.right: parent.right; anchors.rightMargin: 62; anchors.bottom: bar.top; anchors.bottomMargin: 8
             function named(track, n) { const name = track.stringValue(MediaMetaData.Title) || track.stringValue(MediaMetaData.Language); return name || qsTr("Дорожка ") + (n + 1) }
             readonly property var texts: root.beside.map((one, n) => ({ name: one[1], on: root.chosen === n && root.words.length > 0, run: () => { root.speak(n); Store.set("filmWords", true) } }))

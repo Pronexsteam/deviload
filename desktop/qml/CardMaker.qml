@@ -28,7 +28,7 @@ Popup {
     Overlay.modal: Rectangle { color: "#a0000000" }
     background: Item {
         RectangularShadow { anchors.fill: parent; radius: 32; blur: 60; offset.y: 20; color: "#b0000000"; cached: true }
-        Rectangle { anchors.fill: parent; radius: 32; color: Ui.sheet; border.color: Ui.line }
+        Sheet { anchors.fill: parent; lift: parent.parent; radius: 20 }
         Gem { anchors.fill: parent; radius: 32; body: 0.3 }
     }
     enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 180 } NumberAnimation { property: "scale"; from: 0.9; to: 1; duration: 340; easing.type: Easing.OutBack; easing.overshoot: 0.8 } }
@@ -36,12 +36,12 @@ Popup {
     contentItem: Item {
         Item {
             x: 32; y: 32; width: 460; height: 575
-            RectangularShadow { anchors.fill: parent; radius: 26; blur: 40; offset.y: 12; color: "#80000000"; cached: true }
+            RectangularShadow { anchors.fill: parent; radius: 20; blur: 40; offset.y: 12; color: "#80000000"; cached: true }
             Item {
                 id: sheet
                 width: 460; height: 575
                 layer.enabled: true; layer.samples: 4; layer.textureSize: Qt.size(1080, 1350); layer.smooth: true
-                layer.effect: ShaderEffect { property real radius: 26; property size box: Qt.size(width, height); fragmentShader: "/shaders/round.frag.qsb" }
+                layer.effect: ShaderEffect { property real radius: 20; property size box: Qt.size(width, height); fragmentShader: "/shaders/round.frag.qsb" }
                 Rectangle { anchors.fill: parent; gradient: Gradient {
                     GradientStop { position: 0; color: root.pale ? "#fffaf3" : Qt.darker(root.first, 7) }
                     GradientStop { position: 1; color: root.pale ? Qt.tint("#fff3e6", Qt.rgba(root.first.r, root.first.g, root.first.b, 0.18)) : "#050305" } } }
@@ -59,20 +59,20 @@ Popup {
                 Column {
                     x: 36; width: parent.width - 72; spacing: 3
                     y: face.y + face.height + (root.look === 1 ? 62 : 22)
-                    Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; maximumLineCount: 2; wrapMode: Text.Wrap; text: root.song?.title ?? ""; color: root.pale ? "#2a211c" : "white"; font.pixelSize: face.words ? 19 : 28; font.weight: Font.Bold; textFormat: Text.PlainText }
+                    Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; maximumLineCount: 2; wrapMode: Text.Wrap; text: root.song?.title ?? ""; color: root.pale ? "#2a211c" : "white"; font.pixelSize: face.words ? 19 : 28; font.weight: Font.DemiBold; textFormat: Text.PlainText }
                     Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; text: Music.byline(root.song); color: root.pale ? "#75665c" : "#c8ffffff"; font.pixelSize: face.words ? 13 : 17; textFormat: Text.PlainText }
                     Item { width: 1; height: 12 }
                     Repeater { model: root.picked; Text { required property int modelData; width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; text: Verse.lines[modelData]?.text ?? ""; color: root.pale ? Qt.darker(root.first, 1.7) : "white"; font.pixelSize: root.picked.length > 2 ? 19 : 25; font.weight: Font.DemiBold; textFormat: Text.PlainText } }
                 }
                 Row { anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: parent.bottom; anchors.bottomMargin: 20; spacing: 7
                     Rectangle { width: 11; height: 11; radius: 6; color: root.first; anchors.verticalCenter: parent.verticalCenter }
-                    Text { text: "DevilMusic"; color: root.pale ? "#75665c" : "#b0ffffff"; font.pixelSize: 12; font.weight: Font.DemiBold } }
+                    Text { text: "DevilMusic"; color: root.pale ? "#75665c" : "#b0ffffff"; font.pixelSize: 12; font.weight: Font.Medium } }
             }
         }
         Column {
             x: 524; y: 32; width: 344; spacing: 14
             Item { width: parent.width; height: 36
-                Text { text: qsTr("Карточка песни"); color: Ui.ink; font.pixelSize: 24; font.weight: Font.Light }
+                Text { text: qsTr("Карточка песни"); color: Ui.ink; font.pixelSize: 20; font.weight: Font.DemiBold; font.letterSpacing: -0.7 }
                 Press { anchors.right: parent.right; name: "close"; onClicked: root.close() } }
             Chips { labels: [qsTr("Обложка"), qsTr("Затмение"), qsTr("Светлая")]; at: root.look; onPicked: index => { root.made = ""; root.look = index; Store.set("cardLook", index) } }
             Text { text: Verse.lines.length ? qsTr("Строчки на карточке, до четырёх подряд") : Verse.status === "loading" ? qsTr("Ищу слова…") : qsTr("У этой песни слов не нашлось"); color: Ui.soft; font.pixelSize: 13 }
@@ -89,7 +89,7 @@ Popup {
                     readonly property bool on: root.picked.includes(index)
                     width: list.width - 12; height: modelData.text ? 34 : 0; visible: height > 0
                     Gem { anchors.fill: parent; radius: 12; body: 0; chosen: row.on; hand: over; press: tap }
-                    Text { x: 12; width: parent.width - 24; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight; text: row.modelData.text; color: row.on ? Ui.red : Ui.ink; font.pixelSize: 14; textFormat: Text.PlainText }
+                    Text { x: 12; width: parent.width - 24; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight; text: row.modelData.text; color: Ui.ink; font.pixelSize: 14; textFormat: Text.PlainText }
                     HoverHandler { id: over; cursorShape: Qt.PointingHandCursor }
                     TapHandler { id: tap; onTapped: root.take(row.index) }
                 }

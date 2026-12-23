@@ -1,5 +1,7 @@
 // Icons in the theme's colour, and the colours of a cover.
 #pragma once
+#include <QThreadPool>
+#include <QSaveFile>
 #include <QFile>
 #include <QGuiApplication>
 #include <QImageReader>
@@ -69,13 +71,27 @@ class Tint : public QObject {
     return out;
   }
 
+signals:
+  void kept();
+
 public:
   Tint(QNetworkAccessManager *net, QJSEngine *js, QObject *parent) : QObject(parent), network(net), engine(js) {}
-  /// The colours of what a film shows right now; empty while there is no picture.
-  Q_INVOKABLE QVariantList film(QObject *output) const {
-    auto *sink = qobject_cast<QVideoSink *>(output);
-    const QImage image = sink ? sink->videoFrame().toImage() : QImage();
+  /// The colours of a small picture that was taken of a film; empty while there is no picture.
+  Q_INVOKABLE QVariantList seen(const QVariant &picture) const {
+    const QImage image = picture.value<QImage>();
     return image.isNull() ? QVariantList() : colours(image);
+  }
+  /// Lays what a film shows right now on the disk, to stand where the film itself is not played; "kept" says when it is there.
+  /// To make a picture of a whole frame takes 20 ms and a graphics device of its own, so the window's thread has no part in it.
+  Q_INVOKABLE void keep(QObject *output, const QUrl &place) {
+    auto *sink = qobject_cast<QVideoSink *>(output);
+    if (!sink || !sink->videoFrame().isValid()) return;
+    QThreadPool::globalInstance()->start([this, frame = sink->videoFrame(), path = place.toLocalFile()] {
+      const QImage image = frame.toImage();
+      QSaveFile file(path);
+      if (!image.isNull() && file.open(QIODevice::WriteOnly) && image.scaledToWidth(qMin(1280, image.width()), Qt::SmoothTransformation).save(&file, "JPG", 90) && file.commit())
+        QMetaObject::invokeMethod(this, &Tint::kept);
+    });
   }
   Q_INVOKABLE void of(const QUrl &url, const QJSValue &reply) {
     if (url.isLocalFile()) {

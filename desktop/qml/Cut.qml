@@ -11,12 +11,34 @@ Item {
     property var old: ({})                                      // Deviload's own, only looked at
     property string now: ""
     readonly property bool editing: !!now
+    property string shelf: "video"      // what lies beside the picture: "video" or "audio"
     property var project: Sums.whole(null)
     readonly property var list: Object.keys(all).map(id => ({ id: id, data: all[id], theirs: false })).concat(Object.keys(old).filter(id => !all[id]).map(id => ({ id: id, data: old[id], theirs: true }))).filter(one => one.data?.clips?.length).sort((a, b) => b.data.updated - a.data.updated)
     property bool opened: false
     function open() { if (opened) return; opened = true; Vault.open(); Core.call("cutOld", {}, data => { if (data) old = Sums.fromDeviload(data) }); Core.call("cutOptions", {}, data => hevc = data?.hevc === true) }
     property bool hevc: false
-    function fresh(keys) { load(Sums.id(), null); if (keys?.length) put(keys, 0) }
+    function fresh(keys) { load(Sums.id(), null); if (keys?.length) { doing = wish; put(keys, 0) } wish = "" }
+    /// A line about a project: how many clips, and what else is in it.
+    function about(entry) { return Ui.plural(entry.data.clips.length, qsTr("клип"), qsTr("клипа"), qsTr("клипов")) + (entry.data.music ? qsTr(" · с музыкой") : "") + (entry.theirs ? qsTr(" · из Deviload") : "") }
+    // ---- Ways to begin that do the first work by themselves. The way is chosen on the first page; it is carried out as soon as
+    // the video is on the line and has been listened to.
+    readonly property var wishes: [
+        { id: "beat", sign: "bolt", name: qsTr("В ритм песни"), note: qsTr("Склейки встанут под удары") },
+        { id: "quiet", sign: "mic", name: qsTr("Без пауз"), note: qsTr("Вырежет тишину из рассказа") },
+        { id: "tall", sign: "phone", name: qsTr("Для сторис"), note: qsTr("Вертикально, края размыты") }]
+    property string wish: ""
+    property string doing: ""
+    onWavesChanged: carry_()
+    function carry_() {
+        const one = project.clips[0]
+        if (!doing || !editing || !one) return
+        if (doing === "tall") { doing = ""; change({ canvas: "9:16", fit: "blur" }); return Music.said(qsTr("Кадр вертикальный. Остальное видео размыто по краям")) }
+        if (doing === "quiet" && waves[one.key]) { doing = ""; pick(one.id); return hush() }
+        if (doing === "beat") {
+            if (!project.music) { if (shelf !== "audio") { shelf = "audio"; Music.said(qsTr("Теперь выберите песню слева, и склейки встанут под неё")) } return }
+            if (waves[project.music.key]) { doing = ""; dance(4) }
+        }
+    }
     function load(id, data) {
         end(); rest(); now = id; project = Sums.whole(data); past = []; ahead = []; before = null; picked = []; pickedSound = ""; pickedMusic = false; head = 0; made = ""; title = ""; sync()
         for (const one of project.clips.concat(project.sounds)) know(one.key)
@@ -24,7 +46,7 @@ Item {
         fitted(); sought(true)
     }
     function edit(id) { load(id, all[id] ?? old[id]) }
-    function leave() { end(); rest(); store(); full = false; now = "" }
+    function leave() { end(); rest(); store(); full = false; now = ""; doing = "" }
     function forget(id) {
         const was = all, next = Object.assign({}, all); delete next[id]
         all = next; Store.set("cuts", all)
@@ -175,6 +197,7 @@ Item {
             for (const one of good) hear(one.key)
             if (first) { fitted(); seek(0) } else seek(spots.get(good[0].id).at)
             if (tunes.length) setMusic(tunes[0])
+            carry_()
         }
         for (const key of left) know(key, () => { if (!--waits) done() })
     }
@@ -183,6 +206,7 @@ Item {
         hear(key); know(key)
         change({ music: key ? { key: key, volume: 0.6, start: 0 } : null })
         if (key) pickMusic()
+        carry_()
     }
     function dropMusic() { change({ music: null }) }
     function setMusicPart(part, live) { const next = { music: Object.assign({}, project.music, part) }; if (live) { begin(); set_(next) } else change(next) }

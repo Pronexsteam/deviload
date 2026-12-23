@@ -261,6 +261,8 @@ fn ranged_url(source: &url::Url, start: u64, end: u64) -> url::Url {
 }
 
 struct Entry { source: Arc<Source>, created: Instant }
+// A film may be watched for hours, a song is asked for anew.
+impl Entry { fn lives(&self) -> bool { self.created.elapsed() < if self.source.mime == "video/mp4" { STREAM_LIFETIME * 5 } else { STREAM_LIFETIME } } }
 struct Relay { port: u16, entries: Arc<Mutex<HashMap<String, Entry>>>, stopped: Arc<AtomicBool> }
 impl Drop for Relay { fn drop(&mut self) { self.stopped.store(true, Ordering::Relaxed); } }
 static RELAY: OnceLock<Mutex<Option<Relay>>> = OnceLock::new();
@@ -317,7 +319,7 @@ impl Relay {
 
     fn insert(&self, source: Arc<Source>) -> String {
         let mut entries = self.entries.lock().unwrap();
-        entries.retain(|_, entry| entry.created.elapsed() < STREAM_LIFETIME);
+        entries.retain(|_, entry| entry.lives());
         if let Some((token,_)) = entries.iter().find(|(_,entry)| Arc::ptr_eq(&source,&entry.source)) { return format!("http://127.0.0.1:{}/{token}",self.port); }
         if entries.len() >= MAX_STREAMS {
             if let Some(oldest) = entries.iter().max_by_key(|(_,entry)| entry.created.elapsed()).map(|(token,_)| token.clone()) { entries.remove(&oldest); }
@@ -379,7 +381,7 @@ fn serve(mut stream: TcpStream, registry: &Mutex<HashMap<String,Entry>>, port: u
     }
     if host != format!("127.0.0.1:{port}") { return error(&mut stream,"403 Forbidden"); }
     let source = registry.lock().unwrap().get(path.strip_prefix('/').unwrap_or(""))
-        .filter(|entry| entry.created.elapsed() < STREAM_LIFETIME).map(|entry|entry.source.clone());
+        .filter(|entry| entry.lives()).map(|entry|entry.source.clone());
     let Some(source) = source else { return error(&mut stream,"404 Not Found"); };
     let Ok((start,end)) = range(requested, source.size) else {
         return write!(stream,"HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */{}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",source.size);
@@ -392,8 +394,13 @@ fn serve(mut stream: TcpStream, registry: &Mutex<HashMap<String,Entry>>, port: u
     if requested.is_some() { write!(stream,"Content-Range: bytes {start}-{end}/{}\r\n",source.size)?; }
     stream.write_all(b"\r\n")?;
     if method == "HEAD" { return Ok(()); }
+    // A film that rests reads nothing for as long as it rests, and its next piece is brought while this one is being read.
+    let film = source.mime == "video/mp4";
+    if film { stream.set_write_timeout(None)?; }
     loop {
         if source.cancelled.load(Ordering::Relaxed){return Err(std::io::ErrorKind::Interrupted.into());}
+        let next = offset + chunk.len() as u64;
+        if film && next <= end { let source = source.clone(); thread::spawn(move || { let _ = source.fetch_chunk(next); }); }
         let from = start.saturating_sub(offset) as usize;
         let to = (end - offset + 1).min(chunk.len() as u64) as usize;
         stream.write_all(&chunk[from..to])?;

@@ -66,7 +66,7 @@ Item {
         picks = all; Store.set("texts", all); const list = others; songId = ""; russian = {}; latin = {}; read(); others = list
     }
     property int readers: 0            // who is showing them; nobody: nothing is asked for
-    onReadersChanged: read()
+    onReadersChanged: Qt.callLater(read)       // later: whoever counts itself in is often in the middle of asking for the lines
     Connections { target: Music; function onSongChanged() { root.read() }
         // Read before the length was known: now the right recording can be asked for.
         function onDurationChanged() { if (root.guessed && Music.duration > 0 && Music.song?.id === root.songId) { root.songId = ""; root.read() } } }

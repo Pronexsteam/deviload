@@ -9,7 +9,7 @@ Item {
     readonly property var sound: Cut.sound
     readonly property string mode: clip ? "clip" : sound ? "sound" : Cut.pickedMusic && Cut.project.music ? "music" : "frame"
     readonly property bool first: clip ? Cut.spots.get(clip.id)?.n === 0 : true
-    component Head: Text { color: Ui.soft; font.pixelSize: 12; font.weight: Font.DemiBold }
+    component Head: Text { color: Ui.soft; font.pixelSize: 12; font.weight: Font.Medium }
     // A name, a value and a bar. A double click on the name puts it back.
     component Knob: Item {
         id: knob
@@ -32,8 +32,8 @@ Item {
         signal clicked()
         width: (parent.width - 8) / 2; height: 38
         Accessible.role: Accessible.CheckBox; Accessible.name: label; Accessible.checked: on; Accessible.onPressAction: clicked()
-        Gem { anchors.fill: parent; radius: 14; body: 0.8; chosen: mark.on; hand: hand; press: tap }
-        Row { anchors.centerIn: parent; spacing: 7; Icon { visible: !!mark.name; anchors.verticalCenter: parent.verticalCenter; name: mark.name; side: 16; ink: mark.on ? "red" : "ink"; stir: hand.hovered } Text { text: mark.label; color: Ui.ink; font.pixelSize: 13; font.weight: Font.Medium } }
+        Gem { anchors.fill: parent; radius: 12; body: 0.8; chosen: mark.on; hand: hand; press: tap }
+        Row { anchors.centerIn: parent; spacing: 7; Icon { visible: !!mark.name; anchors.verticalCenter: parent.verticalCenter; name: mark.name; side: 16; ink: mark.on ? "ink" : "soft"; stir: hand.hovered } Text { text: mark.label; color: Ui.ink; font.pixelSize: 13; font.weight: Font.Medium } }
         HoverHandler { id: hand; cursorShape: Qt.PointingHandCursor }
         TapHandler { id: tap; onTapped: mark.clicked() }
     }
@@ -45,7 +45,7 @@ Item {
     Column {
         id: top_
         x: 16; y: 14; width: parent.width - 32; spacing: 10
-        Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; color: Ui.ink; font.pixelSize: 15; font.weight: Font.DemiBold
+        Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; color: Ui.ink; font.pixelSize: 14; font.weight: Font.Medium
             text: root.mode === "clip" ? Cut.picked.length > 1 ? qsTr("Выбрано клипов: ") + Cut.picked.length : Cut.name(root.clip.key) : root.mode === "sound" ? Cut.name(root.sound.key) : root.mode === "music" ? Cut.name(Cut.project.music.key) : qsTr("Кадр") }
         Chips { visible: root.mode === "clip"; labels: [qsTr("Вид"), qsTr("Звук"), qsTr("Текст"), qsTr("Переход")]; at: Cut.tab; onPicked: index => Cut.tab = index }
     }
@@ -77,7 +77,7 @@ Item {
                     Accessible.role: Accessible.RadioButton; Accessible.name: modelData[0]; Accessible.onPressAction: pick()
                     function pick() { Cut.look({ brightness: modelData[1], contrast: modelData[2], saturation: modelData[3], warmth: modelData[4] }) }
                     scale: tap.pressed ? 0.95 : 1; Behavior on scale { NumberAnimation { duration: 140 } }
-                    Rectangle { width: parent.width; height: parent.height - 18; radius: 9; color: "transparent"; border.width: 2; border.color: mood.on ? Ui.red : hand.hovered ? Ui.edge : Ui.wash(0.16); z: 2 }
+                    Rectangle { width: parent.width; height: parent.height - 18; radius: 10; color: "transparent"; border.width: 2; border.color: mood.on ? Ui.key : hand.hovered ? Ui.edge : Ui.wash(0.16); z: 2 }
                     ShaderEffect {
                         x: 2; y: 2; width: parent.width - 4; height: parent.height - 22; visible: still.status === Image.Ready
                         property var src: still
@@ -94,7 +94,7 @@ Item {
                         property real shade: 0
                         fragmentShader: "/shaders/shot.frag.qsb"
                     }
-                    Text { anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: parent.bottom; text: mood.modelData[0]; color: mood.on ? Ui.red : Ui.soft; font.pixelSize: 11 }
+                    Text { anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: parent.bottom; text: mood.modelData[0]; color: mood.on ? Ui.ink : Ui.soft; font.pixelSize: 12 }
                     HoverHandler { id: hand; cursorShape: Qt.PointingHandCursor }
                     TapHandler { id: tap; onTapped: mood.pick() }
                 } }
@@ -160,6 +160,13 @@ Item {
                 Repeater { model: [["16:9", "YouTube 16:9"], ["9:16", qsTr("Сторис 9:16")], ["1:1", qsTr("Квадрат 1:1")], ["4:5", qsTr("Лента 4:5")], ["source", qsTr("Как у видео")]]; Mark { required property var modelData; label: modelData[1]; on: Cut.project.canvas === modelData[0]; onClicked: Cut.change({ canvas: modelData[0] }) } } } }
         Column { width: parent.width; spacing: 8; Head { text: qsTr("Если форма не совпала") }
             Chips { labels: [qsTr("Поля"), qsTr("Обрезать"), qsTr("Размыть")]; at: ["fit", "fill", "blur"].indexOf(Cut.project.fit); onPicked: index => Cut.change({ fit: ["fit", "fill", "blur"][index] }) } }
-        Text { width: parent.width; wrapMode: Text.Wrap; lineHeight: 1.3; color: Ui.soft; font.pixelSize: 13; text: qsTr("Нажмите на клип, звук или музыку внизу, и здесь появятся их настройки.") }
+        Column { visible: Cut.project.clips.length > 1; width: parent.width; spacing: 8; Head { text: qsTr("Между всеми клипами") }
+            // What stands at every joint, when it is the same at all of them.
+            Grid { width: parent.width; columns: 2; spacing: 8; readonly property string same: { const all = Cut.project.clips.slice(1).map(one => one.look.transition ?? "none"); return all.length && all.every(one => one === all[0]) ? all[0] : "" } id: joined
+                Repeater { model: Sums.TRANSITIONS.slice(0, 4); Mark { required property var modelData; label: modelData[1]; on: joined.same === modelData[0]; onClicked: Cut.joinAll(modelData[0]) } } } }
+        Column { visible: Cut.project.clips.length > 0; width: parent.width; spacing: 8; Head { text: qsTr("Сразу для всего видео") }
+            Mark { visible: !Cut.project.music && !!Music.song; width: parent.width; name: "note"; label: qsTr("Песня из плеера под видео"); onClicked: Cut.takeSong(Music.song) }
+            Mark { visible: Cut.project.clips.length > 1; width: parent.width; name: "theme"; label: qsTr("Вид и звук всех клипов"); onClicked: { Cut.picked = Cut.project.clips.map(one => one.id); Cut.tab = 0 } } }
+        Text { visible: Cut.project.clips.length < 2; width: parent.width; wrapMode: Text.Wrap; lineHeight: 1.3; color: Ui.soft; font.pixelSize: 13; text: qsTr("Нажмите на клип, звук или музыку внизу, и здесь появятся их настройки.") }
     } }
 }

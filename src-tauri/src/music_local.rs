@@ -10,7 +10,7 @@ pub mod exact;
 pub mod equivalent;
 
 #[derive(Clone, Default, Deserialize, Serialize)]
-struct Entry { id: String, path: PathBuf, size: u64, modified: u128, hash: String, title: String, artist: String, album: String, duration: f64, image: bool, #[serde(default)] needs_scan:bool, #[serde(default)] lossless: Option<bool> }
+struct Entry { id: String, path: PathBuf, size: u64, modified: u128, hash: String, title: String, artist: String, album: String, duration: f64, image: bool, #[serde(default)] needs_scan:bool, #[serde(default)] own_tags:bool, #[serde(default)] lossless: Option<bool> }
 // Lossless audio: FLAC, ALAC, plain PCM (WAV/AIFF) and the other bit-exact codecs. MP3, AAC, Ogg and Opus are not.
 fn lossless_codec(codec:&str)->bool { matches!(codec,"flac"|"alac"|"wavpack"|"ape"|"tta"|"mlp"|"truehd") || codec.starts_with("pcm_") }
 // Files scanned before the codec was recorded: only extensions that are always lossless count; an .m4a may be AAC.
@@ -24,6 +24,8 @@ static SCANNING: AtomicBool = AtomicBool::new(false);
 static CANCEL: AtomicBool = AtomicBool::new(false);
 fn state() -> &'static Mutex<State> { STATE.get_or_init(|| Mutex::new(State::default())) }
 pub fn local_id(id: &str) -> bool { id.strip_prefix("local:").is_some_and(|s| s.len()==64 && s.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())) }
+// Songs of these kinds that were read before their tags were looked for in the right place are read once more.
+fn stream_tagged(path:&Path)->bool { path.extension().and_then(|v|v.to_str()).is_some_and(|s| ["ogg","opus"].contains(&s.to_ascii_lowercase().as_str())) }
 fn supported(path: &Path) -> bool { path.extension().and_then(|v|v.to_str()).is_some_and(|s| ["mp3","flac","wav","m4a","ogg","opus","aac","aiff","aif","alac","wma"].contains(&s.to_ascii_lowercase().as_str())) }
 fn stamp(path: &Path) -> Result<(u64,u128),String> { let m=path.metadata().map_err(|e|e.to_string())?;Ok((m.len(),m.modified().map_err(|e|e.to_string())?.duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos())) }
 fn load(dir: &Path) -> Result<(),String> {
@@ -59,10 +61,12 @@ pub fn capture_until(cmd: &mut std::process::Command, limit: u64, stop: &AtomicB
     use std::io::{Seek, SeekFrom};temp.seek(SeekFrom::Start(0)).map_err(|e|e.to_string())?;let mut data=Vec::new();temp.take(limit+1).read_to_end(&mut data).map_err(|e|e.to_string())?;if data.len() as u64>limit{return Err("Local music metadata could not be read.".into());}Ok(data)
 }
 fn inspect(path: &Path, dir: &Path, hash: &str) -> Result<(String,String,String,f64,bool,bool),String> {
-    let probe=crate::binary("ffprobe")?;let bytes=capture(crate::command(&probe).args(["-v","error","-protocol_whitelist","file,pipe","-max_alloc","33554432","-show_entries","format=duration:format_tags=title,artist,album:stream=codec_type,codec_name:stream_disposition=attached_pic","-of","json"]).arg(path),262144)?;
+    let probe=crate::binary("ffprobe")?;let bytes=capture(crate::command(&probe).args(["-v","error","-protocol_whitelist","file,pipe","-max_alloc","33554432","-show_entries","format=duration:format_tags=title,artist,album:stream=codec_type,codec_name:stream_tags=title,artist,album:stream_disposition=attached_pic","-of","json"]).arg(path),262144)?;
     let info:Value=serde_json::from_slice(&bytes).map_err(|e|e.to_string())?;
     if !info["streams"].as_array().is_some_and(|a|a.iter().any(|s|s["codec_type"]=="audio")){return Err("The selected file has no audio.".into());}
-    let tag=|key:&str|info["format"]["tags"].as_object().and_then(|tags|tags.iter().find(|(k,_)|k.eq_ignore_ascii_case(key))).and_then(|(_,v)|v.as_str()).unwrap_or("").chars().filter(|c|!c.is_control()).take(240).collect::<String>();
+    // Ogg and Opus keep their tags with the stream, everything else with the file.
+    let mut tags=vec![&info["format"]["tags"]];if let Some(streams)=info["streams"].as_array(){tags.extend(streams.iter().filter(|s|s["codec_type"]=="audio").map(|s|&s["tags"]));}
+    let tag=|key:&str|tags.iter().filter_map(|tags|tags.as_object()).flatten().find(|(k,v)|k.eq_ignore_ascii_case(key)&&v.as_str().is_some_and(|v|!v.trim().is_empty())).and_then(|(_,v)|v.as_str()).unwrap_or("").chars().filter(|c|!c.is_control()).take(240).collect::<String>();
     let title=tag("title");let title=if title.is_empty(){path.file_stem().unwrap_or_default().to_string_lossy().chars().take(240).collect()}else{title};
     let duration=info["format"]["duration"].as_str().and_then(|v|v.parse::<f64>().ok()).filter(|v|v.is_finite()&&*v>0.).unwrap_or(0.);
     let art=dir.join("music-local-art");fs::create_dir_all(&art).map_err(|e|e.to_string())?;
@@ -89,11 +93,11 @@ fn scan(roots: Vec<PathBuf>) -> Result<(),String> {
         state().lock().unwrap().scanned+=1;
         let result=(||{
             let (size,modified)=stamp(&path)?;
-            if by_path.get(&path).is_some_and(|e|!e.needs_scan&&e.size==size&&e.modified==modified){return Ok(());}
+            if by_path.get(&path).is_some_and(|e|!e.needs_scan&&e.size==size&&e.modified==modified&&(e.own_tags||!e.artist.is_empty()||!stream_tagged(&e.path))){return Ok(());}
             let hash=fingerprint(&path)?;
             let id=by_path.get(&path).map(|e|e.id.clone()).or_else(||by_hash.get(&hash).cloned()).or_else(||seen_hash.get(&hash).cloned()).unwrap_or_else(||format!("local:{hash}"));
             let (title,artist,album,duration,image,lossless)=inspect(&path,&dir,&hash)?;
-            let entry=Entry{id:id.clone(),path,size,modified,hash:hash.clone(),title,artist,album,duration,image,needs_scan:false,lossless:Some(lossless)};seen_hash.insert(hash,id.clone());
+            let entry=Entry{id:id.clone(),path,size,modified,hash:hash.clone(),title,artist,album,duration,image,needs_scan:false,own_tags:true,lossless:Some(lossless)};seen_hash.insert(hash,id.clone());
             let mut s=state().lock().map_err(|e|e.to_string())?;s.index.entries.insert(id,entry);s.changed+=1;
             if s.changed%100==0 {save(&s)?;}Ok::<(),String>(())
         })();

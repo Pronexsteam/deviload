@@ -18,7 +18,6 @@ Item {
     property bool steady: false
     readonly property real shift: steady || bypass || Music.away ? 1 : feel[3]
     readonly property bool active: !flat || !!mood
-    readonly property bool working: !bypass && !Music.away && (!flat || feel[4] > 0 || feel[5] > 0)
     readonly property string now: { const same = one => one[2].every((value, n) => value === bands[n]), found = presets.find(same); return found ? found[0] : own.find(one => one.bands.every((value, n) => value === bands[n]))?.name ?? "" }
     readonly property string name: { const parts = []; if (!flat) parts.push(presets.find(one => one[0] === now)?.[1] ?? (now || qsTr("Свой звук"))); if (mood) parts.push(feel[1]); return parts.join(" + ") || qsTr("Как есть") }
     function set_(values) { bands = values; keep.restart(); bypass = false }
@@ -29,10 +28,6 @@ Item {
     Timer { id: keep; interval: 400; onTriggered: Store.set("bands", root.bands) }
     readonly property var whole: [bands, bypass, mood]
     onWholeChanged: tell()
-    onWorkingChanged: tell()
     Component.onCompleted: tell()
-    function tell() { Sound.shape(bypass ? [] : bands, bypass ? 0 : feel[4], bypass ? 0 : feel[5]); Sound.on = working || joins }
-    // Songs that follow each other without a gap are joined in our own way of the sound too.
-    readonly property bool joins: Music.seamless && Music.cross === 0 && !Music.mixing && !Music.away
-    onJoinsChanged: tell()
+    function tell() { Sound.shape(bypass ? [] : bands, bypass ? 0 : feel[4], bypass ? 0 : feel[5]) }
 }

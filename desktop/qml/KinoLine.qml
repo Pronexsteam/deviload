@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Shapes
 import "kino.mjs" as Sums
+import "hand.mjs" as Hand
 // The line of a film: its chapters, what is ready, where it is rewatched most, the advertising, and a picture of the
 // place under the pointer.
 Item {
@@ -11,13 +12,14 @@ Item {
     readonly property var chapters: Kino.info?.chapters?.length > 1 ? Array.from(Kino.info.chapters) : []
     readonly property var heat: Kino.info?.heat?.length > 20 ? Sums.smooth(Array.from(Kino.info.heat)) : []
     readonly property bool held: touch.pressed
-    readonly property bool hot: touch.containsMouse || held
+    readonly property bool hot: near.hovered || held
     property real drag: 0
     // The place glides: between two reports of the player it keeps moving, a jump is a quick slide, and after a drag the
     // head waits where it was let go.
     property bool waits: false
     readonly property real goal: length > 0 ? Math.max(0, Math.min(1, held || waits ? drag : deck.place / length)) : 0
     property real part: 0
+    property var way: null       // the head on its way after the hand (see Slide.qml)
     onVisibleChanged: part = goal
     onLengthChanged: { waits = false; part = goal }
     Timer { id: patience; interval: 2500; onTriggered: root.waits = false }
@@ -25,11 +27,13 @@ Item {
         running: root.visible && (root.deck.playing || root.held || Math.abs(root.goal - root.part) > 0.00002)
         onTriggered: {
             const dt = Math.min(0.05, frameTime), rate = root.deck.playing && !root.held && !root.waits && root.length > 1 ? 1 / root.length : 0, next = root.part + rate * dt, off = root.goal - next
+            if (root.held) { if (!root.way) root.way = Hand.begin(root.part * root.width, root.drag * root.width); root.part = Hand.follow(root.way, root.drag * root.width, dt) / Math.max(1, root.width); return }
+            root.way = null
             if (root.waits && Math.abs(root.deck.place / root.length - root.drag) < 0.004) root.waits = false
-            root.part = Math.abs(off) < 0.00002 ? root.goal : next + off * (1 - Math.exp(-dt * (root.held ? 34 : !rate || Math.abs(off) > rate * 1.2 ? 15 : 1.5)))
+            root.part = Math.abs(off) < 0.00002 ? root.goal : next + off * (1 - Math.exp(-dt * (!rate || Math.abs(off) > rate * 1.2 ? 15 : 1.5)))
         }
     }
-    readonly property real pointed: Math.max(0, Math.min(1, touch.mouseX / Math.max(1, width)))
+    property real pointed: 0
     readonly property real at: (held ? drag : pointed) * length
     // The pieces between the chapters; without them the line is one piece.
     readonly property var pieces: { if (!chapters.length || !(length > 0)) return [[0, 1]]; const all = chapters.map(one => one.at / length).filter(one => one < 1); if (all[0] > 0) all.unshift(0); return all.map((one, n) => [one, all[n + 1] ?? 1]) }
@@ -62,7 +66,7 @@ Item {
         }
     }
     Repeater { model: root.length > 0 ? root.deck.ads : []; Rectangle { required property var modelData; anchors.verticalCenter: parent?.verticalCenter; x: root.width * modelData.start / root.length; width: Math.max(3, root.width * (modelData.end - modelData.start) / root.length); height: root.hot ? 5 : 3.5; radius: 2; color: "#f0c94a" } }
-    Rectangle { visible: !root.slim; x: root.part * root.width - width / 2; anchors.verticalCenter: parent.verticalCenter; width: root.hot ? 15 : 0; height: width; radius: width / 2; color: "white"; Behavior on width { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } } }
+    Rectangle { visible: !root.slim; x: root.part * root.width - width / 2; anchors.verticalCenter: parent.verticalCenter; width: root.held ? 18 : root.hot ? 15 : 0; height: width; radius: width / 2; color: "white"; Behavior on width { NumberAnimation { duration: 220; easing.type: Easing.OutBack; easing.overshoot: 1.4 } } }
     // The picture of that place.
     Item {
         id: peep
@@ -75,20 +79,21 @@ Item {
         width: 208; height: frame.visible ? frame.height + 48 : 46; x: Math.max(0, Math.min(root.width - width, (root.held ? root.drag : root.pointed) * root.width - width / 2)); y: -height - (root.heat.length ? 32 : 6)
         Rectangle {
             id: frame
-            visible: !!peep.last; width: 208; height: peep.last ? Math.round(peep.last.tall * peep.big) + 8 : 0; radius: 14; color: "#f0100b0d"; border.color: "#40ffffff"
+            visible: !!peep.last; width: 208; height: peep.last ? Math.round(peep.last.tall * peep.big) + 8 : 0; radius: 12; color: "#f0100b0d"; border.color: "#40ffffff"
             Item { x: 4; y: 4; width: 200; height: parent.height - 8; clip: true
                 Image { source: peep.last?.url ?? ""; x: -(peep.last?.x ?? 0) * peep.big; y: -(peep.last?.y ?? 0) * peep.big; width: (peep.last?.across ?? 0) * peep.big; height: implicitWidth > 0 ? implicitHeight * width / implicitWidth : 0; asynchronous: true; retainWhileLoading: true; smooth: true } }
         }
-        Text { anchors.horizontalCenter: parent.horizontalCenter; y: (frame.visible ? frame.height : 0) + 5; width: Math.min(implicitWidth, 230); elide: Text.ElideRight; text: peep.chapter?.title ?? ""; color: "white"; font.pixelSize: 13; font.weight: Font.DemiBold; textFormat: Text.PlainText; style: Text.Outline; styleColor: "#80000000" }
+        Text { anchors.horizontalCenter: parent.horizontalCenter; y: (frame.visible ? frame.height : 0) + 5; width: Math.min(implicitWidth, 230); elide: Text.ElideRight; text: peep.chapter?.title ?? ""; color: "white"; font.pixelSize: 13; font.weight: Font.Medium; textFormat: Text.PlainText; style: Text.Outline; styleColor: "#80000000" }
         Text { anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: parent.bottom; anchors.bottomMargin: 2; text: Sums.clock(root.at); color: "white"; font.pixelSize: 13; style: Text.Outline; styleColor: "#80000000" }
     }
+    HoverHandler { id: near; enabled: root.length > 0; margin: 4; cursorShape: Qt.PointingHandCursor; onPointChanged: if (hovered) root.pointed = Math.max(0, Math.min(1, point.position.x / Math.max(1, root.width))) }
     MouseArea {
         id: touch
-        anchors.fill: parent; anchors.topMargin: -4; anchors.bottomMargin: -4; enabled: root.length > 0; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; preventStealing: true
+        anchors.fill: parent; anchors.topMargin: -4; anchors.bottomMargin: -4; enabled: root.length > 0; preventStealing: true
         function part(x) { return Math.max(0, Math.min(1, x / width)) }
-        onPressed: mouse => root.drag = part(mouse.x)
+        onPressed: mouse => { root.way = null; root.drag = part(mouse.x) }
         onPositionChanged: mouse => { if (pressed) root.drag = part(mouse.x) }
-        onReleased: { root.waits = true; patience.restart(); root.deck.seek(root.drag * root.length) }
+        onReleased: { root.pointed = root.drag; root.waits = true; patience.restart(); root.deck.seek(root.drag * root.length) }
         onCanceled: root.waits = false
         onWheel: event => root.deck.step(event.angleDelta.y > 0 ? 5 : -5)
     }

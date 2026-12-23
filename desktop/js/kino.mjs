@@ -1,5 +1,6 @@
 // What the cinema works out by itself: links, times, what to advise, what comes next, which quality fits. No drawing, no network.
 import { said } from "./vault.mjs";
+import { Set, Map } from "./fast.mjs";
 export { said };
 export const TOPICS = [[qsTr("Природа"), qsTr("дикая природа документальный фильм")], [qsTr("Космос"), qsTr("космос документальный фильм")], [qsTr("Наука"), qsTr("научно популярное")], [qsTr("Технологии"), qsTr("технологии обзор")], [qsTr("Путешествия"), "walking tour 4K"], [qsTr("Кино"), qsTr("короткометражный фильм")], [qsTr("Анимация"), "animated short film award"], [qsTr("Истории"), qsTr("документальная история")], [qsTr("Игры"), qsTr("разбор игры")], [qsTr("Музыка живьём"), "full concert live 4K"]];
 // Who makes good films on each topic, in the viewer's tongue. A search by general words brings what shouts the loudest.
@@ -259,11 +260,19 @@ export function still(boards, seconds, length, wide) {
     const sheet = Math.floor(n / page), at = n % page;
     return { url: board.url.replace("$M", String(sheet)), x: at % board.columns * board.wide, y: Math.floor(at / board.columns) * board.tall, wide: board.wide, tall: board.tall, across: board.columns * board.wide };
 }
-/// The advertising the viewers of SponsorBlock have marked, of a film of this very length.
-export function inserts(data, length) {
-    const marked = Number(data?.duration) || 0;
-    if (!(length > 0) || marked > 0 && Math.abs(marked - length) > 3) return [];
-    return Array.from(data?.segments ?? []).filter(one => one.end - one.start >= 1 && one.start < length && one.category !== "music_offtopic").map(one => ({ start: one.start, end: Math.min(length, one.end), own: one.category === "selfpromo" }));
+// A chapter the author has named as advertising: the whole name, or the name before a colon or a dash ("Реклама: …"),
+// so that a film ABOUT advertising stays whole.
+const BOUGHT = /^[^a-zа-яё]*(реклама|рекламная (пауза|вставка|интеграция)|интеграция|спонсоры?( (выпуска|видео|ролика))?|партн[её]р (выпуска|видео|ролика)|ads?|ad break|advert|advertisement|sponsors?|sponsored( segment)?|sponsor (segment|message|break|spot)|(a )?(word|message) from (our|today'?s) sponsors?|today'?s sponsor|publicidad|anuncios?|patrocinador(es)?)\s*([:—–-].*|[^a-zа-яё]*)$/i;
+/// The advertising inside a film: marked by the viewers of SponsorBlock for a film of this very length, or named so
+/// among its chapters. Parts with nothing to see between them are one.
+export function inserts(data, length, chapters) {
+    if (!(length > 0)) return [];
+    const marked = Number(data?.duration) || 0, fits = !(marked > 0 && Math.abs(marked - length) > 3), named = Array.from(chapters ?? []);
+    const found = (fits ? Array.from(data?.segments ?? []) : []).filter(one => one.end - one.start >= 1 && one.start < length && one.category !== "music_offtopic").map(one => ({ start: one.start, end: Math.min(length, one.end), own: one.category === "selfpromo" || one.category === "interaction" }));
+    named.forEach((one, n) => { const end = Math.min(length, named[n + 1]?.at ?? length); if (BOUGHT.test(String(one.title ?? "")) && end - one.at >= 3 && end - one.at <= Math.min(420, length / 4)) found.push({ start: one.at, end: end, own: false }) });
+    const whole = [];
+    for (const one of found.sort((a, b) => a.start - b.start)) { const last = whole[whole.length - 1]; if (last && one.start <= last.end + 3) { last.end = Math.max(last.end, one.end); last.own = last.own && one.own } else whole.push(one) }
+    return whole;
 }
 /// The most rewatched place that is not simply the beginning.
 export function peak(heat, length) {

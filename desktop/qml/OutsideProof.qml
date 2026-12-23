@@ -38,7 +38,7 @@ Rectangle {
     Rectangle {
         anchors.bottom: parent.bottom; width: parent.width; height: 50; color: "#b0151820"
         Rectangle { width: parent.width; height: 1; color: "#22ffffff" }
-        Row { anchors.centerIn: parent; spacing: 14; Repeater { model: ["#4aa3ff", "#e8edf5", "#ffcf5a", "#53d3a0", "#ff4262"]; Rectangle { required property string modelData; width: 30; height: 30; radius: 8; color: modelData } } }
+        Row { anchors.centerIn: parent; spacing: 14; Repeater { model: ["#4aa3ff", "#e8edf5", "#ffcf5a", "#53d3a0", "#ff4262"]; Rectangle { required property string modelData; width: 30; height: 30; radius: 10; color: modelData } } }
         Column { anchors.right: parent.right; anchors.rightMargin: 18; anchors.verticalCenter: parent.verticalCenter; Text { anchors.right: parent.right; text: "22:47"; color: "white"; font.pixelSize: 13 } Text { text: "22.12.2026"; color: "white"; font.pixelSize: 13 } }
     }
     function take(n, from, count, fps) {

@@ -25,6 +25,8 @@ public:
   /// Starting with the computer, quietly, under the name Deviload has always had there.
   Q_INVOKABLE bool early() const;
   Q_INVOKABLE void setEarly(bool on) const;
+  /// Whether the bar with the clock is a light one: the sign beside it is then drawn in ink.
+  Q_INVOKABLE bool pale() const;
   /// How large everything is drawn: the listener's choice, 1 for usual. It is read before the window exists.
   Q_INVOKABLE double size() const;
   Q_INVOKABLE void setSize(double size) const;
@@ -43,6 +45,16 @@ public:
   Q_INVOKABLE void place(QObject *window, int x, int y, int width, int height) const;
   Q_INVOKABLE void press(QObject *window, const QString &key) const;
   Q_INVOKABLE void silent();
+  /// The words of the keys under the picture in the taskbar: back, play, pause, next.
+  Q_INVOKABLE int keys(const QStringList &names, bool song);      // how many windows have them
+  /// How many pictures a second the display of this window shows.
+  Q_INVOKABLE qreal hertz(QObject *window) const;
+  /// Whether other windows lie over every bit of this one, or it is on another desktop: nobody sees what moves in it.
+  Q_INVOKABLE bool covered(QObject *window) const;
+  /// A layer asks for one picture more after every change of what lies in it. When it is drawn straight on the window that
+  /// picture is the same as the last one: the window would show twice as many as move. Here the asking is taken from it.
+  Q_INVOKABLE void calm(QObject *layer) const;
+  Q_INVOKABLE QString census() const;   // how many objects live in the windows, and of which kinds, for the checks
   /// The taskbar button fills up: 0..1, or -1 for nothing.
   Q_INVOKABLE void progress(double part) const;
   QString base;                    // another place for saved songs, while trying things out

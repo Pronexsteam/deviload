@@ -6,24 +6,40 @@ Item {
     property var about: ({})
     readonly property bool round: item.kind === "artist"
     readonly property bool now: item.kind === "song" && Music.song?.id === item.id
+    readonly property bool song: item.kind === "song"
+    readonly property bool near: hover.hovered || !!Ui.nearby && Ui.nearby === item.id
     signal chosen()
-    width: 164; height: 222
-    Item {
-        width: 164; height: 164
-        scale: tap.pressed ? 0.97 : hover.hovered ? 1.03 : 1
-        Behavior on scale { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
-        Cover { anchors.fill: parent; radius: root.round ? 82 : 18; picture: Music.picture(root.item.image, 328); others: (root.item.images ?? []).slice(1).map(one => Music.picture(one, 328)) }
-        Item {
-            readonly property bool up: root.item.kind === "song" && (hover.hovered || root.now)
-            width: 44; height: 44; x: 110; y: up ? 110 : 120; opacity: up ? 1 : 0; scale: up ? 1 : 0.6
-            Behavior on opacity { NumberAnimation { duration: 160 } } Behavior on y { SpringAnimation { spring: 4; damping: 0.36 } } Behavior on scale { SpringAnimation { spring: 4; damping: 0.34 } }
-            Gem { anchors.fill: parent; main: true }
-            Icon { anchors.centerIn: parent; visible: !dance.visible; name: root.now && Music.playing ? "pause" : "play"; ink: "on"; side: 22 }
-            Bars { id: dance; anchors.centerIn: parent; visible: root.now && Music.playing && !hover.hovered; side: 22; color: Ui.overRed }
+    property real side: 164
+    width: side; height: side + 58
+    Loader { active: !root.item.images; width: root.side; height: root.side; sourceComponent: Cover { name: root.item.title ?? ""; radius: root.round ? root.side / 2 : 10; picture: Music.picture(root.item.image, 328) } }
+    Loader { active: !!root.item.images; width: root.side; height: root.side; sourceComponent: Mosaic { pictures: root.item.images.slice(0, 4); sign: root.item.kind === "liked" ? "loved" : "" } }
+    Rectangle { width: root.side; height: root.side; radius: root.round ? root.side / 2 : 10; color: "#000000"; opacity: tap.pressed ? 0.34 : hover.hovered ? 0.16 : 0; visible: opacity > 0; Behavior on opacity { NumberAnimation { duration: 110 } } }
+    PlayKey {
+        readonly property bool up: root.item.kind === "song" && (root.near || root.now)
+        side: 44; x: root.side - 52; y: root.side - (up ? 52 : 46); opacity: up ? 1 : 0; visible: opacity > 0; over: hover.hovered
+        Behavior on opacity { NumberAnimation { duration: 110 } } Behavior on y { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+        going: root.now && Music.playing; onClicked: root.now ? Music.toggle() : root.chosen()
+    }
+    Text { y: root.side + 10; width: root.side; horizontalAlignment: root.round ? Text.AlignHCenter : Text.AlignLeft; elide: Text.ElideRight; text: root.item.title; color: Ui.ink; font.pixelSize: 14; font.weight: Font.Medium; textFormat: Text.PlainText }
+    SaveLine { id: line; y: root.side + 31; width: root.side; item: root.song ? root.item : null }
+    Text { visible: !line.on; y: root.side + 31; width: root.side; horizontalAlignment: root.round ? Text.AlignHCenter : Text.AlignLeft; elide: Text.ElideRight; text: root.item.subtitle || Music.byline(root.item); color: Ui.soft; font.pixelSize: 12; textFormat: Text.PlainText }
+    // What can be done with the song, over its cover.
+    Loader {
+        x: 5; y: root.near ? 5 : 0; Behavior on y { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+        opacity: root.near ? 1 : 0; visible: opacity > 0; active: root.song && visible; Behavior on opacity { NumberAnimation { duration: 110 } }
+        sourceComponent: Rectangle {
+            width: 154; height: 34; radius: 17; color: "#d9161618"
+            component Key: Press { ink: "white"; side: 17; pad: 13 }
+            TapHandler { gesturePolicy: TapHandler.WithinBounds }
+            Row { x: 2; y: 2
+                Key { name: Music.isLiked(root.item) ? "loved" : "heart"; on: Music.isLiked(root.item); tip: on ? qsTr("Убрать из избранного") : qsTr("В избранное"); onClicked: Music.like(root.item) }
+                Key { id: into; name: "plus"; tip: qsTr("В плейлист"); onClicked: Ui.menu(root.item, { lists: true }, into.mapToItem(null, 0, into.height)) }
+                Key { name: "list"; tip: qsTr("В конец очереди"); onClicked: Music.playLast([root.item]) }
+                SaveKey { ink: "white"; side: 17; pad: 13; item: root.item; enabled: !root.item.file }
+                Key { name: "hide"; on: Music.hidden.has(root.item.id); tip: on ? qsTr("Снова предлагать") : qsTr("Не предлагать"); onClicked: Music.spurn(root.item) }
+            }
         }
     }
-    Text { y: 172; width: 164; horizontalAlignment: root.round ? Text.AlignHCenter : Text.AlignLeft; elide: Text.ElideRight; text: root.item.title; color: root.now ? Ui.red : Ui.ink; font.pixelSize: 14; font.weight: Font.DemiBold; textFormat: Text.PlainText }
-    Text { y: 193; width: 164; horizontalAlignment: root.round ? Text.AlignHCenter : Text.AlignLeft; elide: Text.ElideRight; text: root.item.subtitle || Music.byline(root.item); color: Ui.soft; font.pixelSize: 12; textFormat: Text.PlainText }
     HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
     TapHandler { id: tap; onTapped: root.now ? Music.toggle() : root.chosen() }
     TapHandler { acceptedButtons: Qt.RightButton; onTapped: point => { if (root.item.kind === "song") Ui.menu(root.item, root.about, root.mapToItem(null, point.position)) } }

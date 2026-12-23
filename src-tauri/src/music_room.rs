@@ -12,7 +12,9 @@ const FAILURE: &str = "Could not connect the listening room. Try again or create
 // The host closed the room or quit the app: Cloudflare answers for a tunnel that is gone, or the host says so.
 const ENDED: &str = "The host closed the listening room.";
 #[derive(Clone,Default,Serialize,Deserialize)]
-pub struct RoomState{#[serde(default)]pub id:String,#[serde(default)]pub title:String,#[serde(default)]pub artists:Vec<String>,#[serde(default)]pub image:String,#[serde(default)]pub position:f64,#[serde(default)]pub duration:f64,#[serde(default)]pub playing:bool}
+pub struct RoomState{#[serde(default)]pub id:String,#[serde(default)]pub title:String,#[serde(default)]pub artists:Vec<String>,#[serde(default)]pub image:String,#[serde(default)]pub position:f64,#[serde(default)]pub duration:f64,#[serde(default)]pub playing:bool,
+ /// The id is a film to watch, not a song. An older guest does not know the word and simply hears it.
+ #[serde(default)]pub film:bool}
 fn checked(mut s:RoomState)->Result<RoomState,String>{
  if (!s.id.is_empty()&&(s.id.len()!=11||!s.id.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'_'||b==b'-')))||!s.position.is_finite()||!s.duration.is_finite(){return Err(FAILURE.into());}
  s.title=s.title.chars().take(240).collect();s.artists=s.artists.into_iter().take(4).map(|a|a.chars().take(80).collect()).collect();
@@ -20,7 +22,24 @@ fn checked(mut s:RoomState)->Result<RoomState,String>{
  s.position=s.position.clamp(0.,86400.);s.duration=s.duration.clamp(0.,86400.);if s.id.is_empty(){s.playing=false;}Ok(s)
 }
 // Each guest app names itself with a random id per run, so the host can count who is listening.
-struct Clock{state:RoomState,updated:Instant,guests:std::collections::HashMap<String,Instant>}
+struct Clock{state:RoomState,updated:Instant,guests:std::collections::HashMap<String,Instant>,waves:Vec<Wave>,waved:u64}
+/// A reaction of somebody in the room: only the number of a sign, so nothing but these signs can ever be sent.
+#[derive(Clone,Serialize,Deserialize)]
+pub struct Wave{pub n:u64,pub sign:u8,#[serde(default)]pub who:String}
+const SIGNS:u8=6;
+const WAVES:usize=12;
+impl Clock{
+ fn new(state:RoomState)->Clock{Clock{state,updated:Instant::now(),guests:Default::default(),waves:Vec::new(),waved:0}}
+ fn wave(&mut self,sign:u8,who:&str){if sign>=SIGNS{return;}self.waved+=1;self.waves.push(Wave{n:self.waved,sign,who:who.chars().take(6).collect()});let extra=self.waves.len().saturating_sub(WAVES);self.waves.drain(..extra);}
+}
+static WAVING:Mutex<Option<u8>>=Mutex::new(None);
+/// The host's own goes to the guests at once, a guest's with its next question.
+#[cfg(feature="music-core")]
+pub(crate) fn wave(sign:u8){
+ if sign>=SIGNS{return;}
+ if let Some(host)=slot().lock().unwrap().as_ref(){host.clock.lock().unwrap().wave(sign,"host");return;}
+ *WAVING.lock().unwrap()=Some(sign);
+}
 fn listeners(clock:&mut Clock)->usize{clock.guests.retain(|_,at|at.elapsed()<Duration::from_secs(5));clock.guests.len()}
 fn guest_id()->&'static str{static ID:OnceLock<String>=OnceLock::new();ID.get_or_init(||{let mut bytes=[0u8;8];rand::rng().fill_bytes(&mut bytes);bytes.iter().map(|b|format!("{b:02x}")).collect()})}
 struct Host{clock:Mutex<Clock>,token:String,stopped:AtomicBool,child:Mutex<Option<Child>>}
@@ -39,7 +58,7 @@ fn checked_status(response:reqwest::blocking::Response)->Result<reqwest::blockin
  let code=response.status().as_u16();
  if response.status().is_success(){Ok(response)}else if matches!(code,404|410|502|530){Err(ENDED.into())}else{Err(FAILURE.into())}
 }
-fn room_request(url:&str,token:&str)->Result<reqwest::blocking::Response,String>{
+fn room_request(url:&str,token:&str,wave:Option<u8>)->Result<reqwest::blocking::Response,String>{
  let _=rustls::crypto::ring::default_provider().install_default();
  let parsed=url::Url::parse(url).map_err(|_|FAILURE)?;let hostname=parsed.host_str().ok_or(FAILURE)?;
  let cache=ROOM_DNS.get_or_init(||Mutex::new(DnsEntries::new()));
@@ -47,7 +66,9 @@ fn room_request(url:&str,token:&str)->Result<reqwest::blocking::Response,String>
  let request=|addresses:Option<&[std::net::SocketAddr]>|{
   let mut builder=reqwest::blocking::Client::builder().timeout(Duration::from_secs(8)).redirect(reqwest::redirect::Policy::none());
   if let Some(addresses)=addresses{builder=builder.resolve_to_addrs(hostname,addresses);}
-  builder.build()?.get(url).header("X-Room-Token",token).header("X-Room-Guest",guest_id()).send()
+  let mut ask=builder.build()?.get(url).header("X-Room-Token",token).header("X-Room-Guest",guest_id());
+  if let Some(sign)=wave{ask=ask.header("X-Room-Wave",sign.to_string());}
+  ask.send()
  };
  match request(cached.as_deref()){
   Ok(response)=>return checked_status(response),
@@ -82,9 +103,9 @@ fn helper(dir:&Path)->Result<PathBuf,String>{
  file.persist_noclobber(&path).map_err(|_|FAILURE)?;Ok(path)
 }
 #[derive(Serialize,Deserialize)]
-pub struct Packet{pub state:RoomState,pub age_ms:u64,#[serde(default)]pub transport_ms:u64}
+pub struct Packet{pub state:RoomState,pub age_ms:u64,#[serde(default)]pub transport_ms:u64,#[serde(default)]pub waves:Vec<Wave>}
 #[derive(Serialize)]
-pub struct HostStatus{connected:bool,listeners:usize}
+pub struct HostStatus{connected:bool,listeners:usize,waves:Vec<Wave>}
 fn response(stream:&mut TcpStream,code:u16,body:&[u8])->std::io::Result<()>{write!(stream,"HTTP/1.1 {code} Response\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\n\r\n",body.len())?;stream.write_all(body)}
 fn serve(mut stream:TcpStream,host:&Host)->std::io::Result<()>{
  // Windows hands the listener's non-blocking mode down: without this a request still on its way is cut off.
@@ -93,10 +114,10 @@ fn serve(mut stream:TcpStream,host:&Host)->std::io::Result<()>{
  let mut bytes=Vec::new();let mut byte=[0];let started=Instant::now();
  while !bytes.ends_with(b"\r\n\r\n"){if bytes.len()>=8192||started.elapsed()>Duration::from_secs(2){return response(&mut stream,400,b"{}");}stream.read_exact(&mut byte)?;bytes.push(byte[0]);}
  let text=String::from_utf8_lossy(&bytes);let mut lines=text.split("\r\n");if lines.next()!=Some("GET /state HTTP/1.1"){return response(&mut stream,404,b"{}");}
- let mut token=None;let mut guest="anonymous".to_string();for line in lines{if let Some((key,value))=line.split_once(':'){if key.eq_ignore_ascii_case("x-room-token"){if token.is_some(){return response(&mut stream,403,b"{}");}token=Some(value.trim());}else if key.eq_ignore_ascii_case("x-room-guest"){let value=value.trim();if !value.is_empty()&&value.len()<=32&&value.bytes().all(|b|b.is_ascii_hexdigit()){guest=value.to_string();}}}}
+ let mut token=None;let mut guest="anonymous".to_string();let mut sign=None;for line in lines{if let Some((key,value))=line.split_once(':'){if key.eq_ignore_ascii_case("x-room-token"){if token.is_some(){return response(&mut stream,403,b"{}");}token=Some(value.trim());}else if key.eq_ignore_ascii_case("x-room-guest"){let value=value.trim();if !value.is_empty()&&value.len()<=32&&value.bytes().all(|b|b.is_ascii_hexdigit()){guest=value.to_string();}}else if key.eq_ignore_ascii_case("x-room-wave"){sign=value.trim().parse::<u8>().ok();}}}
  if token!=Some(host.token.as_str()){return response(&mut stream,403,b"{}");}
  let mut clock=host.clock.lock().unwrap();if host.stopped.load(Ordering::Relaxed)||clock.updated.elapsed()>Duration::from_secs(30){return response(&mut stream,410,b"{}");}
- listeners(&mut clock);if clock.guests.len()<32||clock.guests.contains_key(&guest){clock.guests.insert(guest,Instant::now());}let packet=Packet{state:clock.state.clone(),age_ms:clock.updated.elapsed().as_millis() as u64,transport_ms:0};
+ listeners(&mut clock);if clock.guests.len()<32||clock.guests.contains_key(&guest){if let Some(sign)=sign{clock.wave(sign,&guest);}clock.guests.insert(guest,Instant::now());}let packet=Packet{state:clock.state.clone(),age_ms:clock.updated.elapsed().as_millis() as u64,transport_ms:0,waves:clock.waves.clone()};
  response(&mut stream,200,&serde_json::to_vec(&packet)?)
 }
 fn connection(link:&str)->Result<(String,String),String>{
@@ -105,6 +126,25 @@ fn connection(link:&str)->Result<(String,String),String>{
  if url.scheme()!="https"||prefix.is_empty()||prefix.len()>63||!prefix.bytes().all(|b|b.is_ascii_lowercase()||b.is_ascii_digit()||b==b'-')||!url.username().is_empty()||url.password().is_some()||url.port().is_some()||url.path()!="/"||url.query().is_some()||token.len()!=64||!token.bytes().all(|b|b.is_ascii_hexdigit()){return Err("Paste the full listening room link, including its invitation code.".into());}
  Ok((format!("https://{host}/state"),token.into()))
 }
+// Is the name of a new tunnel published? Asked at the server that answers for the zone: every other resolver, the guest's own too,
+// remembers a "no such name" for a minute. None: that server cannot be reached from here, so nothing is known.
+fn published(hostname:&str)->Option<bool>{
+ use std::net::{ToSocketAddrs,UdpSocket};
+ let server=("kevin.ns.cloudflare.com",53).to_socket_addrs().ok()?.find(|address|address.is_ipv4())?;
+ let socket=UdpSocket::bind("0.0.0.0:0").ok()?;socket.set_read_timeout(Some(Duration::from_millis(1500))).ok()?;socket.connect(server).ok()?;
+ let mut mark=[0;2];rand::rng().fill_bytes(&mut mark);
+ socket.send(&name_question(hostname,mark)?).ok()?;
+ let mut answer=[0;1500];let size=socket.recv(&mut answer).ok()?;name_answer(&answer[..size],mark)
+}
+fn name_question(hostname:&str,mark:[u8;2])->Option<Vec<u8>>{
+ let mut bytes=vec![mark[0],mark[1],0,0,0,1,0,0,0,0,0,0];
+ for label in hostname.split('.'){if label.is_empty()||label.len()>63{return None;}bytes.push(label.len() as u8);bytes.extend_from_slice(label.as_bytes());}
+ bytes.extend_from_slice(&[0,0,1,0,1]);Some(bytes)
+}
+fn name_answer(bytes:&[u8],mark:[u8;2])->Option<bool>{
+ if bytes.len()<12||bytes[..2]!=mark||bytes[2]&0x80==0{return None;}
+ match bytes[3]&15{0=>Some(bytes[6]!=0||bytes[7]!=0),3=>Some(false),_=>None}
+}
 fn start_host(dir:&Path,state:RoomState)->Result<String,String>{
   let _guard=STARTING.try_lock().map_err(|_|FAILURE)?;stop();let generation=GENERATION.load(Ordering::SeqCst);let exe=helper(dir)?;
   if generation!=GENERATION.load(Ordering::SeqCst){return Err(FAILURE.into());}
@@ -112,11 +152,22 @@ fn start_host(dir:&Path,state:RoomState)->Result<String,String>{
   let mut random=[0;32];rand::rng().fill_bytes(&mut random);let token:String=random.iter().map(|b|format!("{b:02x}")).collect();
   let mut child=crate::command(&exe).args(["tunnel","--no-autoupdate","--url",&format!("http://{address}"),"--protocol","http2"]).stdout(Stdio::null()).stderr(Stdio::piped()).stdin(Stdio::null()).spawn().map_err(|_|FAILURE)?;crate::child_job::bind(&child);
   let stderr=child.stderr.take().ok_or(FAILURE)?;let (tx,rx)=std::sync::mpsc::channel();
-  thread::spawn(move||{for line in BufReader::new(stderr).lines().map_while(Result::ok){if line.contains("status 429"){let _=tx.send(None);return;}for word in line.split_whitespace(){let candidate=word.trim_matches(|c:char|!c.is_ascii_alphanumeric()&&c!=':'&&c!='/'&&c!='.'&&c!='-');if candidate.starts_with("https://")&&candidate.ends_with(".trycloudflare.com"){let _=tx.send(Some(candidate.to_string()));}}}});
-  let host=Arc::new(Host{clock:Mutex::new(Clock{state,updated:Instant::now(),guests:Default::default()}),token,stopped:AtomicBool::new(false),child:Mutex::new(Some(child))});
+  // The address is named before the tunnel stands: it is given out only when the tunnel has registered, or a friend finds nothing behind it.
+  let up=Arc::new(AtomicBool::new(false));let registered=up.clone();
+  thread::spawn(move||{for line in BufReader::new(stderr).lines().map_while(Result::ok){if line.contains("status 429"){let _=tx.send(None);return;}if line.contains("Registered tunnel connection"){registered.store(true,Ordering::Relaxed);}for word in line.split_whitespace(){let candidate=word.trim_matches(|c:char|!c.is_ascii_alphanumeric()&&c!=':'&&c!='/'&&c!='.'&&c!='-');if candidate.starts_with("https://")&&candidate.ends_with(".trycloudflare.com"){let _=tx.send(Some(candidate.to_string()));}}}});
+  let host=Arc::new(Host{clock:Mutex::new(Clock::new(state)),token,stopped:AtomicBool::new(false),child:Mutex::new(Some(child))});
   *slot().lock().unwrap()=Some(host.clone());let worker=host.clone();
   thread::spawn(move||{while !worker.stopped.load(Ordering::Relaxed){if worker.clock.lock().unwrap().updated.elapsed()>Duration::from_secs(90){break;}match listener.accept(){Ok((stream,_))=>{let _=serve(stream,&worker);},Err(e) if e.kind()==std::io::ErrorKind::WouldBlock=>thread::sleep(Duration::from_millis(20)),Err(_)=>break}}worker.stop();});
-  match rx.recv_timeout(Duration::from_secs(50)){Ok(None)=>{host.stop();Err(if cfg!(feature="music-core"){"busy: too many rooms were opened from here"}else{FAILURE}.into())}Ok(Some(url))=>{let link=format!("{url}/#{}",host.token);if connection(&link).is_err()||generation!=GENERATION.load(Ordering::SeqCst){host.stop();return Err(FAILURE.into());}host.clock.lock().unwrap().updated=Instant::now();Ok(link)},Err(_)=>{host.stop();Err(FAILURE.into())}}
+  let named=rx.recv_timeout(Duration::from_secs(50));
+  if matches!(named,Ok(Some(_))){for _ in 0..200{if up.load(Ordering::Relaxed)||generation!=GENERATION.load(Ordering::SeqCst){break;}thread::sleep(Duration::from_millis(100));}
+   if !up.load(Ordering::Relaxed){host.stop();return Err(FAILURE.into());}
+   // A link nobody can open is worse than none.
+   if let Ok(Some(url))=&named{let name=url.trim_start_matches("https://").to_string();let since=Instant::now();let mut silent=0;
+    loop{if generation!=GENERATION.load(Ordering::SeqCst){break;}
+     match published(&name){Some(true)=>break,None=>{silent+=1;if silent>2{break;}},Some(false)=>{}}
+     if since.elapsed()>Duration::from_secs(25){host.stop();return Err(if cfg!(feature="music-core"){"unpublished: the address of the room was not opened"}else{FAILURE}.into());}
+     thread::sleep(Duration::from_millis(600));}}}
+  match named{Ok(None)=>{host.stop();Err(if cfg!(feature="music-core"){"busy: too many rooms were opened from here"}else{FAILURE}.into())}Ok(Some(url))=>{let link=format!("{url}/#{}",host.token);if connection(&link).is_err()||generation!=GENERATION.load(Ordering::SeqCst){host.stop();return Err(FAILURE.into());}host.clock.lock().unwrap().updated=Instant::now();Ok(link)},Err(_)=>{host.stop();Err(FAILURE.into())}}
 }
 #[tauri::command]
 pub async fn music_room_create(window:tauri::WebviewWindow,engine:tauri::State<'_,crate::Engine>,state:RoomState)->Result<String,String>{
@@ -130,7 +181,7 @@ pub fn music_room_update(window:tauri::WebviewWindow,state:RoomState)->Result<Ho
  allowed(&window)?;refresh(state)
 }
 pub(crate) fn refresh(state:RoomState)->Result<HostStatus,String>{
- let state=checked(state)?;let stored=slot().lock().unwrap();let host=stored.as_ref().filter(|h|!h.stopped.load(Ordering::Relaxed)).ok_or(FAILURE)?;let mut clock=host.clock.lock().unwrap();clock.state=state;clock.updated=Instant::now();let count=listeners(&mut clock);Ok(HostStatus{connected:count>0,listeners:count})
+ let state=checked(state)?;let stored=slot().lock().unwrap();let host=stored.as_ref().filter(|h|!h.stopped.load(Ordering::Relaxed)).ok_or(FAILURE)?;let mut clock=host.clock.lock().unwrap();clock.state=state;clock.updated=Instant::now();let count=listeners(&mut clock);Ok(HostStatus{connected:count>0,listeners:count,waves:clock.waves.iter().filter(|one|one.who!="host").cloned().collect()})
 }
 #[tauri::command]
 pub fn music_room_stop(window:tauri::WebviewWindow)->Result<(),String>{allowed(&window)?;stop();Ok(())}
@@ -140,7 +191,9 @@ pub async fn music_room_poll(window:tauri::WebviewWindow,link:String)->Result<Pa
  tauri::async_runtime::spawn_blocking(move||follow(&link)).await.map_err(|_|FAILURE)?
 }
 pub(crate) fn follow(link:&str)->Result<Packet,String>{
- let (url,token)=connection(link)?;let start=Instant::now();let response=room_request(&url,&token)?;let mut bytes=Vec::new();response.take(16385).read_to_end(&mut bytes).map_err(|_|FAILURE)?;if bytes.len()>16384{return Err(FAILURE.into());}let mut packet:Packet=serde_json::from_slice(&bytes).map_err(|_|FAILURE)?;packet.state=checked(packet.state)?;packet.age_ms=packet.age_ms.min(30000);packet.transport_ms=(start.elapsed().as_millis() as u64/2).min(4000);Ok(packet)
+ let (url,token)=connection(link)?;let start=Instant::now();let waving=WAVING.lock().unwrap().take();let response=room_request(&url,&token,waving)?;let mut bytes=Vec::new();response.take(16385).read_to_end(&mut bytes).map_err(|_|FAILURE)?;if bytes.len()>16384{return Err(FAILURE.into());}let mut packet:Packet=serde_json::from_slice(&bytes).map_err(|_|FAILURE)?;packet.state=checked(packet.state)?;packet.age_ms=packet.age_ms.min(30000);packet.transport_ms=(start.elapsed().as_millis() as u64/2).min(4000);
+ // One's own sign was shown the moment it was pressed.
+ packet.waves.retain(|one|one.sign<SIGNS&&(one.who.is_empty()||!guest_id().starts_with(one.who.as_str())));packet.waves.truncate(WAVES);for one in &mut packet.waves{one.who.clear();}Ok(packet)
 }
 #[cfg(feature="music-core")]
 pub(crate) fn host(dir:&Path,state:RoomState)->Result<String,String>{start_host(dir,checked(state)?)}
@@ -151,22 +204,40 @@ pub(crate) fn host(dir:&Path,state:RoomState)->Result<String,String>{start_host(
   let code="a".repeat(64);assert!(connection(&format!("https://one-two.trycloudflare.com/#{code}")).is_ok());
   for base in ["http://one.trycloudflare.com/","https://127.0.0.1/","file:///private","https://evil.test/","https://one.trycloudflare.com.evil.test/","https://user@one.trycloudflare.com/","https://one.trycloudflare.com/anything","https://one.trycloudflare.com/?x=1"]{assert!(connection(&format!("{base}#{code}")).is_err());}
   assert!(connection("https://one.trycloudflare.com/#short").is_err());
+  let ask=name_question("one.trycloudflare.com",[7,9]).unwrap();assert_eq!(&ask[..13],&[7,9,0,0,0,1,0,0,0,0,0,0,3]);assert_eq!(&ask[ask.len()-9..],b"\x03com\0\0\x01\0\x01");assert!(name_question("a..b",[0,0]).is_none());
+  assert_eq!(name_answer(&[7,9,0x84,0,0,1,0,2,0,0,0,0],[7,9]),Some(true));assert_eq!(name_answer(&[7,9,0x84,3,0,1,0,0,0,1,0,0],[7,9]),Some(false));
+  assert_eq!(name_answer(&[7,8,0x84,0,0,1,0,2,0,0,0,0],[7,9]),None);assert_eq!(name_answer(&[7,9],[7,9]),None);
  }
  #[test]fn room_metadata_is_bounded_and_does_not_accept_arbitrary_artwork(){let s=checked(RoomState{title:"x".repeat(999),image:"file:///secret".into(),artists:vec!["a".repeat(100);20],position:-10.,duration:1e9,..Default::default()}).unwrap();assert_eq!(s.title.len(),240);assert_eq!(s.artists.len(),4);assert_eq!(s.image,"");assert!(!s.playing);assert_eq!(s.position,0.);assert_eq!(s.duration,86400.);assert!(checked(RoomState{position:f64::NAN,..Default::default()}).is_err());}
  #[test]fn listener_only_serves_authenticated_metadata(){
-  let host=Arc::new(Host{clock:Mutex::new(Clock{state:RoomState::default(),updated:Instant::now(),guests:Default::default()}),token:"private".into(),stopped:AtomicBool::new(false),child:Mutex::new(None)});
+  let host=Arc::new(Host{clock:Mutex::new(Clock::new(RoomState::default())),token:"private".into(),stopped:AtomicBool::new(false),child:Mutex::new(None)});
   for(request,expected)in [("GET /state HTTP/1.1\r\nHost: localhost\r\n\r\n",403),("GET /state HTTP/1.1\r\nX-Room-Token: private\r\n\r\n",200),("POST /action HTTP/1.1\r\nX-Room-Token: private\r\n\r\n",404)]{
    let listener=TcpListener::bind("127.0.0.1:0").unwrap();let mut client=TcpStream::connect(listener.local_addr().unwrap()).unwrap();let h=host.clone();let thread=thread::spawn(move||serve(listener.accept().unwrap().0,&h).unwrap());client.write_all(request.as_bytes()).unwrap();let mut response=String::new();client.read_to_string(&mut response).unwrap();thread.join().unwrap();assert!(response.starts_with(&format!("HTTP/1.1 {expected}")));
   }
  }
  #[test]fn the_host_counts_each_guest_once(){
-  let host=Arc::new(Host{clock:Mutex::new(Clock{state:RoomState::default(),updated:Instant::now(),guests:Default::default()}),token:"private".into(),stopped:AtomicBool::new(false),child:Mutex::new(None)});
+  let host=Arc::new(Host{clock:Mutex::new(Clock::new(RoomState::default())),token:"private".into(),stopped:AtomicBool::new(false),child:Mutex::new(None)});
   for guest in ["aa11","bb22","aa11","zz-not-hex",""]{
    let listener=TcpListener::bind("127.0.0.1:0").unwrap();let mut client=TcpStream::connect(listener.local_addr().unwrap()).unwrap();let h=host.clone();let thread=thread::spawn(move||serve(listener.accept().unwrap().0,&h).unwrap());
    client.write_all(format!("GET /state HTTP/1.1\r\nX-Room-Token: private\r\nX-Room-Guest: {guest}\r\n\r\n").as_bytes()).unwrap();let mut response=String::new();client.read_to_string(&mut response).unwrap();thread.join().unwrap();
   }
   // Two named guests, and the two without a usable id count as one anonymous guest.
   assert_eq!(listeners(&mut host.clock.lock().unwrap()),3);
+ }
+
+ #[test]fn a_reaction_reaches_everybody_and_is_only_one_of_the_signs(){
+  let host=Arc::new(Host{clock:Mutex::new(Clock::new(RoomState{id:"fixture0001".into(),film:true,..Default::default()})),token:"private".into(),stopped:AtomicBool::new(false),child:Mutex::new(None)});
+  let mut last=String::new();
+  for sign in ["3","200","<b>",""]{
+   let listener=TcpListener::bind("127.0.0.1:0").unwrap();let mut client=TcpStream::connect(listener.local_addr().unwrap()).unwrap();let h=host.clone();let thread=thread::spawn(move||serve(listener.accept().unwrap().0,&h).unwrap());
+   client.write_all(format!("GET /state HTTP/1.1\r\nX-Room-Token: private\r\nX-Room-Guest: aa11bb22\r\nX-Room-Wave: {sign}\r\n\r\n").as_bytes()).unwrap();last.clear();client.read_to_string(&mut last).unwrap();thread.join().unwrap();
+  }
+  let packet:Packet=serde_json::from_str(last.split("\r\n\r\n").nth(1).unwrap()).unwrap();
+  assert!(packet.state.film);assert_eq!(packet.waves.iter().map(|one|(one.n,one.sign,one.who.as_str())).collect::<Vec<_>>(),[(1,3,"aa11bb")]);
+  let mut clock=host.clock.lock().unwrap();for _ in 0..40{clock.wave(1,"host");}assert_eq!(clock.waves.len(),WAVES);assert_eq!(clock.waves.last().unwrap().n,41);
+ }
+ #[test]fn an_older_host_without_films_or_reactions_is_still_understood(){
+  let packet:Packet=serde_json::from_str(r#"{"state":{"id":"fixture0001","title":"x","position":3.5,"playing":true},"age_ms":10}"#).unwrap();assert!(!packet.state.film);assert!(packet.waves.is_empty());
  }
 
  // Opt-in network smoke check: never contacts Cloudflare in the normal suite.
@@ -177,9 +248,9 @@ pub(crate) fn host(dir:&Path,state:RoomState)->Result<String,String>{start_host(
   let link=start_host(Path::new(&dir),state).expect("start room");let (url,token)=connection(&link).unwrap();
   fs::write(Path::new(&dir).join("test-host.txt"),url::Url::parse(&url).unwrap().host_str().unwrap()).unwrap();
   let mut packet=None;
-  for _ in 0..12{if let Ok(response)=room_request(&url,&token){eprintln!("room response {}",response.status());if response.status().is_success(){packet=response.json::<Packet>().ok();if packet.is_some(){break;}}}thread::sleep(Duration::from_secs(1));}
+  for _ in 0..12{if let Ok(response)=room_request(&url,&token,None){eprintln!("room response {}",response.status());if response.status().is_success(){packet=response.json::<Packet>().ok();if packet.is_some(){break;}}}thread::sleep(Duration::from_secs(1));}
   if packet.is_none(){if let Err(error)=client().unwrap().get(&url).header("X-Room-Token",&token).send(){eprintln!("room network failure: {error}");}}
   let packet=packet.expect("read room through public tunnel");assert_eq!(packet.state.id,"fixture0001");assert_eq!(packet.state.position,12.);assert!(packet.state.playing);
-  assert!(room_request(&url,"wrong-invitation").is_err());
+  assert!(room_request(&url,"wrong-invitation",None).is_err());
  }
 }

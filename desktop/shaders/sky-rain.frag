@@ -19,18 +19,19 @@ vec4 run(vec2 p, float size, float t) {
   float s = fract(t * 0.10 + seed), stick = 0.55 + 0.32 * sin(6.283 * s + sin(6.283 * s) * 0.9), x = 0.5 + (seed - 0.76) * 1.2 + 0.05 * sin(f.y * 14. + seed * 20.);
   vec2 d = (f - vec2(x, stick)) * grid; float big = size * (0.12 + 0.10 * hash(id + 3.)); d.y *= d.y < 0. ? 0.70 : 0.95; float l = length(d) / big, m = smoothstep(1., 0.90, l);
   float path = smoothstep(big * 0.75, big * 0.45, abs(d.x)) * step(f.y, stick) * smoothstep(0.02, stick, f.y);
-  float cell = floor(f.y * 11.), bh = hash(vec2(cell, seed * 90.)); vec2 bead = vec2(d.x + (bh - 0.5) * big * 0.5, (fract(f.y * 11.) - 0.5) * grid.y / 11.); float bb = big * (0.10 + 0.16 * bh), bl = length(bead) / bb, small = smoothstep(1., 0.80, bl) * path;
-  return m > small ? vec4(d / big, m, path) : vec4(bead / bb, small, path);
+  return vec4(d / big, m, path);
 }
 void main() {
   vec2 p = vec2(qt_TexCoord0.x * box.x / box.y, qt_TexCoord0.y), uv = view(qt_TexCoord0); vec4 run_ = run(p, 0.105, time); float path = run_.w * step(0.02, run_.w);
-  // Where a drop has run the glass is wiped: the small ones there are gone.
+  // Where a drop has run the glass is wiped: the ones that lay there are gone.
   vec3 g = texture(shape, p * 0.86 + vec2(0.13, 0.07)).rgb; vec2 n = (g.rg - 0.5) * 2.; float wet = g.b * (1. - smoothstep(0.05, 0.4, path));
-  if (run_.z > wet) { vec2 q = run_.xy / max(1., length(run_.xy)); n = q * 0.93; wet = run_.z; }
+  if (run_.z > min(wet, 0.5)) { vec2 q = run_.xy / max(1., length(run_.xy)); n = q * 0.93; wet = run_.z; }
   vec3 sharp = textureLod(more, uv, 0.6).rgb, mist = textureLod(more, uv, 5.4).rgb, glass = mix(sharp, mist, mix(0.42, 0.08, clamp(path, 0., 1.))); glass = glass * glass * 2.1 + vec3(0.004, 0.006, 0.010);
   // A drop shows what lies far to the other side of it, smaller and upside down; its upper edge is dark, its floor gathers the light.
-  float steep = dot(n, n), z = sqrt(max(1. - steep, 0.)); vec3 in_ = textureLod(more, uv - n * vec2(0.17, 0.24) * (0.35 + 0.65 * steep), 3.4).rgb; in_ = in_ * in_ * 2.6;
-  in_ = in_ * (0.62 + 0.62 * n.y) * mix(1., 0.35, smoothstep(0.80, 1., sqrt(steep))) + mist * mist * 0.55 + vec3(0.005, 0.007, 0.010); in_ += vec3(0.80, 0.90, 1.) * pow(max(dot(vec3(n, z), vec3(-0.44, -0.60, 0.668)), 0.), 60.) * 0.26;
+  float steep = dot(n, n), z = sqrt(max(1. - steep, 0.));
+  // In a small drop one dot of the screen sees a wide piece of the street, so it is given the middle of it and not one lamp by chance.
+  vec2 at = uv - n * vec2(0.17, 0.24) * (0.35 + 0.65 * steep), turn = fwidth(n); float wide = dot(turn, turn), few = 60. / (1. + 30. * wide); vec3 in_ = textureLod(more, at, clamp(log2(length(fwidth(at)) * float(textureSize(more, 0).x)), 3.4, 7.)).rgb; in_ = in_ * in_ * 2.6;
+  in_ = in_ * (0.62 + 0.62 * n.y) * mix(1., 0.35, smoothstep(0.80, 1., sqrt(steep))) + mist * mist * 0.55 + vec3(0.005, 0.007, 0.010); in_ += vec3(0.80, 0.90, 1.) * pow(max(dot(vec3(n, z), vec3(-0.44, -0.60, 0.668)), 0.), few) * 0.26 * few / 60.;
   vec3 o = mix(glass, in_, wet * 0.92) * (1. + beat * 0.30); o *= 1. - 0.42 * length((qt_TexCoord0 - 0.5) * vec2(1., 0.9));
-  o += (hash(gl_FragCoord.xy + fract(time)) - 0.5) / 160.; fragColor = vec4(o, 1.) * qt_Opacity;
+  o += (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 255.; fragColor = vec4(o, 1.) * qt_Opacity;
 }

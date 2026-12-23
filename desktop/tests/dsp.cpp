@@ -38,7 +38,7 @@ int main() {
     const auto in = sine(441, 4); const size_t half = 2 * Rate; size_t a = 0, b = 0; bool met = false; std::vector<Frame> out(size_t(3.5 * Rate));
     for (size_t n = 0; n + 480 <= out.size(); n += 480) {
       while (c.decks[0].waiting() < 4000 && a < half) { const size_t k = std::min<size_t>(1024, half - a); c.decks[0].push(&in[a], k); a += k; }
-      if (!met && a >= half && c.decks[0].waiting() < 4000) { met = true; c.join(0, 1); c.whole = true; const size_t k = 1200 + early; c.decks[1].push(&in[half], k); b = k; }
+      if (!met && a >= half && c.decks[0].waiting() < 4000) { met = true; c.join(0, 1); c.decks[0].whole = true; const size_t k = 1200 + early; c.decks[1].push(&in[half], k); b = k; }
       while (met && b && b + 480 <= half && c.decks[1].waiting() < 1200 + early) { c.decks[1].push(&in[half + b], 480); b += 480; }
       c.render(&out[n], 480);
     }
@@ -46,5 +46,23 @@ int main() {
     check("joined without a click", step < 0.3 * Tau * 441 / rate * 1.06, step); check("and without a gap", most < 0.01, most); check("the seam is let go", c.first < 0, c.first);
   }
   { Chain c; c.open = true; c.decks[0].aim = c.decks[1].aim = 1; auto in = sine(300, 1); c.decks[0].push(in.data(), 9600); c.join(0, 1); c.decks[1].push(in.data(), in.size()); std::vector<Frame> o(Rate * 2); for (size_t n = 0; n < o.size(); n += 480) c.render(&o[n], 480); check("a stuck song does not hold the next", rms(o, 1, 1.4) > 0.1, rms(o, 1, 1.4)); }
+  // A mix: the second song begins on a second of the first, to the sample, at any speed and device.
+  for (double rate : {48000., 44100.}) for (double speed : {1., 1.06}) {
+    Chain c; c.device = 48000 / rate; c.open = true; c.decks[0].aim = 0; c.decks[1].aim = 1; c.decks[0].speed = speed; c.decks[0].bent = true;
+    const auto in = sine(300, 4); c.decks[0].push(in.data(), in.size(), 10.); c.decks[1].push(in.data(), in.size(), 5.); c.meet(0, 1, 11.2345);
+    std::vector<Frame> o(size_t(rate * 2)); size_t begun = 0; for (size_t n = 0; n + 480 <= o.size(); n += 480) c.render(&o[n], 480);
+    while (begun < o.size() && std::abs(o[begun].l) < 1e-4f) begun++;
+    const double off = begun / rate - 1.2345 / speed; check("a mix begins on its second", std::abs(off) < 0.0002, off * 1000); check("  and says so", c.passed == 1 && c.first < 0, c.passed);
+  }
+  // A pause and going on: no click, and not a sample lost.
+  { Chain c; c.open = true; c.decks[0].aim = 1; const auto in = sine(300, 4); c.decks[0].push(in.data(), in.size(), 0.); std::vector<Frame> o(Rate * 3); double stood = 0, went = 0;
+    for (size_t n = 0; n + 480 <= o.size(); n += 480) { if (n == 48000) c.decks[0].held = true; if (n == 52800) stood = c.decks[0].place(); if (n == 96000) { went = c.decks[0].place(); c.decks[0].held = false; } c.render(&o[n], 480); }
+    check("a pause does not click", jump(o, 0.5, 2.9) < 0.02, jump(o, 0.5, 2.9)); check("silence in it", rms(o, 1.2, 1.9) < 1e-6, rms(o, 1.2, 1.9)); check("the place stays", stood == went && std::abs(stood - 1) < 1e-9, stood); check("and goes on", std::abs(c.decks[0].place() - 2) < 1e-9, c.decks[0].place()); }
+  // Nothing changed: what goes out is what came in, bit for bit, however loud.
+  { Chain c; c.open = true; std::mt19937 g(2); std::uniform_real_distribution<float> u(-1.f, 1.f); std::vector<Frame> in(Rate * 2); for (auto &f : in) f = {u(g), u(g)}; c.decks[0].aim = 1; c.decks[0].push(in.data(), in.size(), 0.); std::vector<Frame> o(in.size()); for (size_t n = 0; n + 480 <= o.size(); n += 480) c.render(&o[n], 480);
+    size_t other = 0; for (size_t n = Rate; n < o.size(); n++) other += o[n].l != in[n].l || o[n].r != in[n].r; check("an untouched song is untouched", other == 0, double(other)); }
+  // The end of a song that nothing follows.
+  { Chain c; c.open = true; c.decks[0].aim = 1; const auto in = sine(300, 1); c.decks[0].push(in.data(), in.size(), 0.); c.decks[0].whole = true; std::vector<Frame> o(Rate * 2); for (size_t n = 0; n < o.size(); n += 480) c.render(&o[n], 480); check("the end is said", c.over[0] && c.decks[0].held, c.over[0]); check("  after the last sample", rms(o, 0.95, 1.) > 0.15 && rms(o, 1.05, 2) < 1e-6, rms(o, 0.95, 1.)); }
+  { Chain c; c.open = true; c.decks[0].aim = 1; c.decks[0].speed = 1.25; const auto in = sine(300, 2.5); c.decks[0].push(in.data(), in.size(), 0.); c.decks[0].whole = true; std::vector<Frame> o(Rate * 3); for (size_t n = 0; n < o.size(); n += 480) c.render(&o[n], 480); check("a faster song is played to its end", rms(o, 1.95, 1.98) > 0.15 && rms(o, 2.1, 3) < 1e-6, rms(o, 1.95, 1.98)); }
   return bad;
 }

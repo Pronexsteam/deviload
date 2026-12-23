@@ -37,11 +37,11 @@ Window {
         anchors.fill: parent; color: "#80000000"; opacity: over.hovered ? 1 : 0; visible: opacity > 0; Behavior on opacity { NumberAnimation { duration: 180 } }
         Press { anchors.right: parent.right; anchors.margins: 6; y: 6; name: "close"; ink: "white"; side: 20; onClicked: { Kino.loose = false; root.deck.pause() } }
         Press { x: 6; y: 6; name: "grow"; ink: "white"; side: 20; onClicked: { Kino.loose = false; Ui.go_("cinema"); Kino.big = true } }
-        Row { anchors.centerIn: parent; spacing: 16
+        KeysRow { ink: "white";  anchors.centerIn: parent; spacing: 16
             Press { name: root.deck.wanted ? "pause" : "play"; ink: "white"; side: 38; onClicked: root.deck.toggle() }
             Press { visible: !!Kino.upnext; anchors.verticalCenter: parent.verticalCenter; name: "next"; ink: "white"; side: 26; onClicked: Kino.next() } }
         KinoLine { deck: root.deck; slim: true; x: 14; width: parent.width - 28; anchors.bottom: parent.bottom; anchors.bottomMargin: 6 }
         MouseArea { anchors.right: parent.right; anchors.bottom: parent.bottom; width: 18; height: 18; cursorShape: Qt.SizeFDiagCursor; onPressed: root.startSystemResize(Qt.RightEdge | Qt.BottomEdge) }
     }
-    Rectangle { visible: !!root.deck.said; anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: parent.bottom; anchors.bottomMargin: over.hovered ? 40 : 12; width: words.width + 18; height: words.height + 8; radius: 8; color: "#a0000000"; Text { id: words; anchors.centerIn: parent; width: Math.min(implicitWidth, root.width - 40); wrapMode: Text.Wrap; horizontalAlignment: Text.AlignHCenter; text: root.deck.said; color: "white"; font.pixelSize: Math.max(13, root.height * 0.055); font.weight: Font.DemiBold; textFormat: Text.PlainText } }
+    Rectangle { visible: !!root.deck.said; anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: parent.bottom; anchors.bottomMargin: over.hovered ? 40 : 12; width: words.width + 18; height: words.height + 8; radius: 10; color: "#a0000000"; Text { id: words; anchors.centerIn: parent; width: Math.min(implicitWidth, root.width - 40); wrapMode: Text.Wrap; horizontalAlignment: Text.AlignHCenter; text: root.deck.said; color: "white"; font.pixelSize: Math.max(13, root.height * 0.055); font.weight: Font.DemiBold; textFormat: Text.PlainText } }
 }

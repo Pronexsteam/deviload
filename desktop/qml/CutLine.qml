@@ -84,11 +84,11 @@ Item {
         }
         Row {
             anchors.centerIn: parent; spacing: 6
-            Text { anchors.verticalCenter: parent.verticalCenter; width: 62; horizontalAlignment: Text.AlignRight; text: Sums.clock(Cut.head, true); color: Ui.ink; font.pixelSize: 14; font.weight: Font.DemiBold; font.features: { "tnum": 1 } }
+            Text { anchors.verticalCenter: parent.verticalCenter; width: 62; horizontalAlignment: Text.AlignRight; text: Sums.clock(Cut.head, true); color: Ui.ink; font.pixelSize: 14; font.weight: Font.Medium; font.features: { "tnum": 1 } }
             Press { anchors.verticalCenter: parent.verticalCenter; name: "back"; ink: "ink"; tip: qsTr("К прошлой склейке (↑)"); onClicked: Cut.leap(-1) }
             Item { width: 42; height: 42; scale: tap.pressed ? 0.88 : hand.hovered ? 1.06 : 1; Behavior on scale { SpringAnimation { spring: 5; damping: 0.32 } }
                 Accessible.role: Accessible.Button; Accessible.name: Cut.playing ? qsTr("Пауза") : qsTr("Смотреть")
-                Gem { anchors.fill: parent; main: true; hand: hand; press: tap }
+                Gem { anchors.fill: parent; main: true; radius: height / 2; hand: hand; press: tap }
                 Icon { anchors.centerIn: parent; name: Cut.playing ? "pause" : "play"; ink: "on"; side: 22 }
                 HoverHandler { id: hand; cursorShape: Qt.PointingHandCursor }
                 TapHandler { id: tap; onTapped: Cut.toggle() } }
@@ -130,7 +130,7 @@ Item {
                     readonly property real second: Sums.slot(index, ruler.first, ruler.count) * ruler.step
                     x: root.pad + second * root.zoom; height: 24
                     Rectangle { width: 1; height: 8; y: 14; color: Ui.wash(0.35) }
-                    Text { x: 5; y: 5; text: Sums.clock(parent.second, ruler.step < 1); color: Ui.soft; font.pixelSize: 11 }
+                    Text { x: 5; y: 5; text: Sums.clock(parent.second, ruler.step < 1); color: Ui.soft; font.pixelSize: 12 }
                 }
             }
             MouseArea { anchors.fill: parent; hoverEnabled: true; preventStealing: true
@@ -163,9 +163,9 @@ Item {
                     readonly property bool on: Cut.pickedSound === one
                     visible: !!sound; x: sound ? sound.at * root.zoom : 0; width: sound ? Math.max(4, Sums.soundLength(sound) * root.zoom) : 0; height: 34; y: root.films + 8 + (Cut.layers.of.get(one) ?? 0) * 38
                     Component.onCompleted: if (sound) Cut.hear(sound.key)
-                    Rectangle { anchors.fill: parent; radius: 9; color: Qt.alpha(Ui.deep, 0.55); border.width: tone.on ? 2 : 1; border.color: tone.on ? Ui.red : Ui.wash(0.2) }
+                    Rectangle { anchors.fill: parent; radius: 10; color: Qt.alpha(Ui.deep, 0.55); border.width: tone.on ? 2 : 1; border.color: tone.on ? Ui.red : Ui.wash(0.2) }
                     CutWave { anchors.fill: parent; near: root.near; far: root.far; zoom: root.zoom; sound: tone.wave; from: tone.sound?.start ?? 0; rate: tone.sound?.speed ?? 1; gain: tone.sound?.volume ?? 1; rise: tone.sound?.fadeIn ?? false; fall: tone.sound?.fadeOut ?? false; low: tone.x; ink: Qt.alpha(Ui.ink, 0.5) }
-                    Text { x: 9 + Math.max(0, root.near + 40 - tone.x); width: Math.max(0, Math.min(implicitWidth, tone.width - 18)); elide: Text.ElideRight; y: 3; text: tone.sound ? Cut.name(tone.sound.key) : ""; color: Ui.ink; font.pixelSize: 11; textFormat: Text.PlainText }
+                    Text { x: 9 + Math.max(0, root.near + 40 - tone.x); width: Math.max(0, Math.min(implicitWidth, tone.width - 18)); elide: Text.ElideRight; y: 3; text: tone.sound ? Cut.name(tone.sound.key) : ""; color: Ui.ink; font.pixelSize: 12; textFormat: Text.PlainText }
                     MouseArea { anchors.fill: parent; preventStealing: true; property real from; property real at
                         onPressed: mouse => { Cut.pickSound(tone.one); from = mapToItem(null, mouse.x, 0).x; at = tone.sound.at }
                         onPositionChanged: mouse => { const by = mapToItem(null, mouse.x, 0).x - from; if (!Cut.moving && Math.abs(by) < 4) return; Cut.begin()
@@ -197,7 +197,7 @@ Item {
                     model: Cut.beats.length ? 170 : 0
                     Rectangle { required property int index; readonly property int n: Sums.slot(index, ticks.first, 170) * ticks.every; readonly property real at: Cut.beats[n] ?? -1; visible: at >= 0 && at < Cut.lasts; x: at * root.zoom - 0.5; width: n % 4 ? 1 : 2; height: n % 4 ? 8 : 14; color: n % 4 ? Ui.wash(0.5) : Ui.high }
                 }
-                Text { x: 10 + Math.max(0, root.near + 40); anchors.bottom: parent.bottom; anchors.bottomMargin: 4; width: Math.max(0, Math.min(implicitWidth, tune.width - 20)); elide: Text.ElideRight; text: Cut.project.music ? Cut.name(Cut.project.music.key) + (tune.wave ? "" : qsTr(" · слушаю…")) : ""; color: Ui.ink; font.pixelSize: 11; textFormat: Text.PlainText }
+                Text { x: 10 + Math.max(0, root.near + 40); anchors.bottom: parent.bottom; anchors.bottomMargin: 4; width: Math.max(0, Math.min(implicitWidth, tune.width - 20)); elide: Text.ElideRight; text: Cut.project.music ? Cut.name(Cut.project.music.key) + (tune.wave ? "" : qsTr(" · слушаю…")) : ""; color: Ui.ink; font.pixelSize: 12; textFormat: Text.PlainText }
                 // The song slides under the film: another place of it plays from the beginning.
                 MouseArea { anchors.fill: parent; preventStealing: true; cursorShape: Cut.pickedMusic ? Qt.OpenHandCursor : Qt.ArrowCursor; property real from; property real start
                     onPressed: mouse => { Cut.pickMusic(); from = mapToItem(null, mouse.x, 0).x; start = Cut.project.music.start }
@@ -209,7 +209,7 @@ Item {
         // The head
         Item { x: root.pad + Cut.head * root.zoom; z: 40; height: view.contentHeight; visible: Cut.lasts > 0
             Rectangle { x: -1; width: 2; height: parent.height; color: Ui.light ? Ui.red : "#ffffff" }
-            Rectangle { x: -6; y: view.contentY; width: 12; height: 14; radius: 4; color: Ui.light ? Ui.red : "#ffffff" } }
+            Rectangle { x: -6; y: view.contentY; width: 12; height: 14; radius: 6; color: Ui.light ? Ui.red : "#ffffff" } }
     }
-    Text { visible: !Cut.project.clips.length; anchors.centerIn: view; text: qsTr("Сюда встанут клипы"); color: Ui.soft; font.pixelSize: 15 }
+    Text { visible: !Cut.project.clips.length; anchors.centerIn: view; text: qsTr("Сюда встанут клипы"); color: Ui.soft; font.pixelSize: 14 }
 }

@@ -2,23 +2,27 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtMultimedia
 import "vault.mjs" as Sums
+import "halls.mjs" as Halls
 // The file library: a wall of the latest files that turns after the pointer, and all of them below.
 GridView {
     id: root
     required property var stage
-    readonly property real wide: Math.min(1240, width - 72)
-    readonly property int across: Vault.look === "list" ? 1 : Math.max(2, Math.round(wide / (Vault.look === "large" ? 296 : 206)))
-    readonly property real side: (width - wide) / 2
-    leftMargin: side; rightMargin: side; bottomMargin: 150
-    cellWidth: Math.floor(wide / across); cellHeight: Vault.look === "list" ? 80 : Math.round((cellWidth - 18) * 9 / 16) + 66
-    boundsBehavior: Flickable.StopAtBounds; cacheBuffer: 900; interactive: true
+    readonly property real wide: width - 2 * Ui.margin
+    readonly property bool rows_: Vault.look === "list"
+    readonly property var fit: Halls.frames(wide, Vault.look === "large" ? 236 : 172)
+    readonly property real gap: rows_ ? 0 : fit.gap       // a card has the room to its right in its own cell
+    leftMargin: Ui.margin; rightMargin: Ui.margin - gap; bottomMargin: 130
+    cellWidth: rows_ ? wide : fit.side + gap; cellHeight: rows_ ? 80 : Math.round(fit.side * 9 / 16) + 66
+    boundsBehavior: Flickable.StopAtBounds; cacheBuffer: 400
+    // A width that changed while nobody saw the page is laid out when it is seen: a hidden view lets it be.
+    onVisibleChanged: if (visible) forceLayout()
     model: Vault.rows
     ScrollBar.vertical: Scroll {}
     Component.onCompleted: if (Ui.section === "files") Vault.open()
-    add: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 240 } NumberAnimation { property: "scale"; from: 0.92; to: 1; duration: 320; easing.type: Easing.OutCubic } }
-    remove: Transition { NumberAnimation { property: "opacity"; to: 0; duration: 160 } NumberAnimation { property: "scale"; to: 0.92; duration: 160 } }
-    displaced: Transition { NumberAnimation { properties: "x,y"; duration: 340; easing.type: Easing.OutCubic } NumberAnimation { properties: "opacity,scale"; to: 1; duration: 120 } }
-    move: Transition { NumberAnimation { properties: "x,y"; duration: 340; easing.type: Easing.OutCubic } }
+    add: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 240 } NumberAnimation { property: "scale"; from: 0.97; to: 1; duration: 250; easing.type: Easing.OutCubic } }
+    remove: Transition { NumberAnimation { property: "opacity"; to: 0; duration: 160 } NumberAnimation { property: "scale"; to: 0.97; duration: 160 } }
+    displaced: Transition { NumberAnimation { properties: "x,y"; duration: 250; easing.type: Easing.OutCubic } NumberAnimation { properties: "opacity,scale"; to: 1; duration: 120 } }
+    move: Transition { NumberAnimation { properties: "x,y"; duration: 250; easing.type: Easing.OutCubic } }
     delegate: Item { id: place; required property string key; width: root.cellWidth; height: root.cellHeight; VaultCard { anchors.fill: parent; key: place.key; view: root } }
 
     // ---- The film under the pointer: one player for all the cards, silent, from a fifth of the way
@@ -30,7 +34,7 @@ GridView {
         if (on) { if (card.item?.kind !== "video" || card.gone || Vault.look === "list") return; wished = card.key; dwell.restart() }
         else if (wished === card.key) { wished = ""; dwell.stop(); peeked = "" }
     }
-    onMovementStarted: { wished = ""; dwell.stop(); peeked = "" }
+    onMovementStarted: { top_ = false; wished = ""; dwell.stop(); peeked = "" }
     Timer { id: dwell; interval: 420; onTriggered: if (root.enabled) { peep.active = true; root.peeked = root.wished } }
     onEnabledChanged: if (!enabled) { wished = peeked = ""; peep.active = false }
     Loader {
@@ -57,13 +61,13 @@ GridView {
         id: chosen
         readonly property bool on: Vault.picked.length > 0
         property int count: 0
-        parent: root; z: 5; anchors.horizontalCenter: parent.horizontalCenter; y: parent.height - (on ? 176 : 150); width: deeds.width + 28; height: 56; radius: 28; color: Ui.sheet; border.color: Ui.line
+        parent: root; z: 5; anchors.horizontalCenter: parent.horizontalCenter; y: parent.height - (on ? 176 : 150); width: deeds.width + 28; height: 56; radius: 20; color: Ui.sheet; border.color: Ui.line
         opacity: on ? 1 : 0; visible: opacity > 0; Behavior on opacity { NumberAnimation { duration: 180 } } Behavior on y { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
         onOnChanged: if (on) count = Vault.picked.length
         Connections { target: Vault; function onPickedChanged() { if (Vault.picked.length) chosen.count = Vault.picked.length } }
         MouseArea { anchors.fill: parent; hoverEnabled: true }
         Row { id: deeds; x: 20; anchors.verticalCenter: parent.verticalCenter; spacing: 6
-            Text { anchors.verticalCenter: parent.verticalCenter; rightPadding: 10; text: qsTr("Выбрано: ") + chosen.count; color: Ui.ink; font.pixelSize: 14; font.weight: Font.DemiBold }
+            Text { anchors.verticalCenter: parent.verticalCenter; rightPadding: 10; text: qsTr("Выбрано: ") + chosen.count; color: Ui.ink; font.pixelSize: 14; font.weight: Font.Medium }
             Press { name: "tag"; side: 22; tip: qsTr("Коллекция и метки"); onClicked: root.organise(Vault.picked) }
             Press { name: "heart"; side: 22; tip: qsTr("В избранное"); onClicked: { Vault.put(Vault.picked, { fav: true }); Vault.picked = [] } }
             Press { name: "phone"; side: 22; tip: qsTr("На телефон"); onClicked: { Vault.toPhone(Vault.picked); Vault.picked = [] } }
@@ -97,84 +101,68 @@ GridView {
             .concat(mine ? [["right", qsTr("Перенести в папку…"), () => { Vault.moving = keys; Ui.pick("vaultMove") }]] : [], [["hide", qsTr("Убрать из раздела"), () => Vault.hide(keys)], ["trash", qsTr("Удалить: ") + Ui.plural(keys.length, qsTr("файл"), qsTr("файла"), qsTr("файлов")), () => Vault.trash(keys)]])
     }
 
+    // The heading grows as its shelf arrives: whoever has not moved yet stays at the top.
+    property bool top_: true
+    onMovementEnded: top_ = contentY - originY < 4
+    onOriginYChanged: if (top_) Qt.callLater(() => { if (root.top_) root.contentY = root.originY })
+    WheelHandler { acceptedModifiers: Qt.NoModifier; blocking: false; onWheel: root.top_ = false }
+
     header: Item {
         id: head
-        x: 0; width: root.wide; height: tools.y + tools.height + 22
-        readonly property var latest: Sums.chosen(Vault.items, Vault.marks, { text: "", kind: "all", only: "", sort: "new" }).filter(item => !item.gone && item.kind !== "audio").slice(0, 7)
-        Column {
-            y: 104; width: Math.min(440, parent.width * 0.42); spacing: 10
-            transform: Translate { x: root.stage.lean.x * -14; y: root.stage.lean.y * -8 }
-            Text { text: "DevilFiles"; color: Ui.ink; font.pixelSize: 46; font.weight: Font.Light }
-            Text { width: parent.width; wrapMode: Text.Wrap; lineHeight: 1.3; color: Ui.ink; opacity: 0.8; font.pixelSize: 15; text: Vault.items.length ? Ui.plural(Vault.items.length, qsTr("файл"), qsTr("файла"), qsTr("файлов")) + " · " + (Sums.bytes(Vault.sums.all.bytes) || qsTr("0 Б")) : Vault.loading ? qsTr("Смотрю, что есть…") : qsTr("Здесь будет всё, что вы скачаете. Свои видео, музыку и фото можно бросить прямо в окно") }
-            // What takes the place.
-            Row {
-                id: scale_
-                visible: Vault.sums.all.bytes > 0; topPadding: 10; width: parent.width; height: 20; spacing: 3
-                Repeater { model: [["video", Ui.red], ["audio", Qt.tint(Ui.high, Qt.alpha(Ui.ink, 0.45))], ["photo", Ui.deep]]
-                    Rectangle { required property var modelData; readonly property real part: Vault.sums[modelData[0]].bytes / Math.max(1, Vault.sums.all.bytes)
-                        visible: part > 0; width: Math.max(6, (scale_.width - 6) * part); height: 8; radius: 4; color: modelData[1]; Behavior on width { NumberAnimation { duration: 500; easing.type: Easing.OutCubic } } } }
-            }
-            Row { visible: Vault.sums.all.bytes > 0; spacing: 18
-                Repeater { model: [["video", qsTr("Видео"), Ui.red], ["audio", qsTr("Музыка"), Qt.tint(Ui.high, Qt.alpha(Ui.ink, 0.45))], ["photo", qsTr("Фото"), Ui.deep]]
-                    Row { required property var modelData; visible: Vault.sums[modelData[0]].count > 0; spacing: 7
-                        Rectangle { anchors.verticalCenter: parent.verticalCenter; width: 9; height: 9; radius: 5; color: modelData[2]; border.color: Ui.wash(0.3) }
-                        Text { text: modelData[1] + " " + (Sums.bytes(Vault.sums[modelData[0]].bytes) || qsTr("0 Б")); color: Ui.soft; font.pixelSize: 13 } } } }
-        }
-        // ---- The wall: it stands around the viewer and turns after the pointer
-        Item {
-            id: wall
-            readonly property real big: Math.min(300, head.width * 0.25)
-            x: head.width * 0.44; y: 78; width: head.width - x; height: 268
-            Repeater {
-                model: head.latest
-                Item {
-                    id: frame
-                    required property var modelData
-                    required property int index
-                    // From the middle outwards: 0, 1, -1, 2, -2…
-                    readonly property int step: index % 2 ? (index + 1) / 2 : -index / 2
-                    readonly property real turn: step + root.stage.lean.x * -0.55
-                    readonly property real away: Math.abs(turn)
-                    property real come: 0
-                    NumberAnimation on come { from: 0; to: 1; duration: 620 + frame.index * 90; easing.type: Easing.OutCubic }
-                    z: 10 - away + (reach.hovered ? 0.4 : 0)
-                    width: wall.big; height: width * 9 / 16
-                    x: wall.width / 2 - width / 2 + Math.sin(turn * 0.44) * wall.width * 0.52 * come; y: 34 + away * 3 + root.stage.lean.y * -10
-                    scale: (1 - Math.min(0.55, away * 0.15)) * (0.8 + 0.2 * come) * (reach.hovered ? 1.04 : 1); Behavior on scale { enabled: frame.come === 1; SmoothedAnimation { velocity: -1; duration: 200 } }
-                    opacity: come * Math.max(0, 1 - Math.max(0, away - 2.4) * 0.8)
-                    transform: Rotation { origin.x: frame.width / 2; origin.y: frame.height / 2; axis { x: 0; y: 1; z: 0 } angle: -frame.turn * 24 }
-                    Cover { id: still; anchors.fill: parent; radius: 20; picture: Vault.face(frame.modelData); rim: 0.7 }
-                    Cover { width: parent.width; height: parent.height; y: parent.height + 5; radius: 20; mirror: true; texture: still.texture; rim: 0 }
-                    Rectangle { anchors.fill: parent; radius: 20; color: "black"; opacity: Math.min(0.5, frame.away * 0.17) }
-                    HoverHandler { id: reach; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: Vault.start(frame.modelData.key) }
-                }
+        width: root.wide; height: (any ? tools.y + tools.height : empty.y + empty.height) + 20
+        readonly property bool any: Vault.items.length > 0 || Vault.away.length > 0
+        // ---- The upper row
+        Row {
+            visible: head.any; y: 10; height: 40; spacing: 8
+            Entry { id: search; Spot { name: "files-line"; round: 20 } height: 40; width: Math.max(180, Math.min(420, head.width - Ui.corner - order.width - 140)); hint: qsTr("Название, канал или метка"); limit: 120; Component.onCompleted: { text = Vault.text; typed.connect(value => Vault.text = value) } }
+            Pill { id: order; name: "tone"; label: Sums.SORTS.find(one => one[0] === Vault.sort)?.[1] ?? ""; onClicked: Ui.menu(null, { choices: () => Sums.SORTS.map(one => [one[0] === Vault.sort ? "check" : "", one[1], () => Vault.sort = one[0]]) }, order.mapToItem(null, 0, 48)) }
+            Row { height: 40; spacing: 2
+                Press { anchors.verticalCenter: parent.verticalCenter; name: Vault.look === "large" ? "tiles" : Vault.look === "small" ? "list" : "photo"; side: 22; tip: Vault.look === "large" ? qsTr("Показать мельче") : Vault.look === "small" ? qsTr("Показать списком") : qsTr("Показать крупно"); onClicked: Vault.look = Vault.look === "large" ? "small" : Vault.look === "small" ? "list" : "large" }
+                Press { id: other; Spot { name: "files-more" } anchors.verticalCenter: parent.verticalCenter; name: "dots"; side: 22; tip: qsTr("Ещё"); onClicked: Ui.menu(null, { choices: () => [["plus", qsTr("Добавить файлы"), () => Ui.pick("vaultFiles")], ["folder", qsTr("Добавить папку"), () => Ui.pick("vaultFolder")], ["twins", qsTr("Найти одинаковые файлы"), () => Vault.compare()]].concat(Vault.away.length ? [["loop", qsTr("Вернуть убранные: ") + Vault.away.length, () => Vault.unhide()]] : []) }, other.mapToItem(null, 0, 40)) }
             }
         }
-        // ---- What to show
+        // ---- What is shown, how much of it, and what takes the place
         Column {
             id: tools
-            y: head.latest.length ? 372 : 290; width: parent.width; spacing: 12; visible: Vault.items.length > 0 || Vault.away.length > 0
+            y: Ui.head; width: parent.width; spacing: 20; visible: head.any
             Item {
-                width: parent.width; height: 43
-                Entry { id: search; width: Math.min(300, parent.width * 0.26); hint: qsTr("Название, канал или метка"); limit: 120; Component.onCompleted: { text = Vault.text; typed.connect(value => Vault.text = value) } }
-                Chips { x: search.width + 12; side: 43; readonly property var all: Sums.KINDS.filter(one => one[0] === "all" || Vault.sums[one[0]].count > 0); labels: all.map(one => one[1] + " " + Vault.sums[one[0]].count); at: Math.max(0, all.findIndex(one => one[0] === Vault.kind)); onPicked: index => Vault.kind = all[index][0] }
-                Row { anchors.right: parent.right; spacing: 8
-                    Pill { id: order; name: "tone"; label: Sums.SORTS.find(one => one[0] === Vault.sort)?.[1] ?? ""; onClicked: Ui.menu(null, { choices: () => Sums.SORTS.map(one => [one[0] === Vault.sort ? "check" : "", one[1], () => Vault.sort = one[0]]) }, order.mapToItem(null, 0, 48)) }
-                    Press { anchors.verticalCenter: parent.verticalCenter; name: Vault.look === "large" ? "tiles" : Vault.look === "small" ? "list" : "photo"; side: 22; tip: Vault.look === "large" ? qsTr("Показать мельче") : Vault.look === "small" ? qsTr("Показать списком") : qsTr("Показать крупно"); onClicked: Vault.look = Vault.look === "large" ? "small" : Vault.look === "small" ? "list" : "large" }
-                    Press { id: other; anchors.verticalCenter: parent.verticalCenter; name: "dots"; side: 22; tip: qsTr("Ещё"); onClicked: Ui.menu(null, { choices: () => [["plus", qsTr("Добавить файлы"), () => Ui.pick("vaultFiles")], ["folder", qsTr("Добавить папку"), () => Ui.pick("vaultFolder")], ["twins", qsTr("Найти одинаковые файлы"), () => Vault.compare()]].concat(Vault.away.length ? [["loop", qsTr("Вернуть убранные: ") + Vault.away.length, () => Vault.unhide()]] : []) }, other.mapToItem(null, 0, 40)) } }
+                width: parent.width; height: 62
+                Title { width: parent.width - scale_.width - 40
+                    text: Vault.only === "fav" ? qsTr("Избранное") : Vault.only.startsWith("=") ? Vault.only.slice(1) : Vault.kind === "all" ? qsTr("Все файлы") : Sums.KINDS.find(one => one[0] === Vault.kind)?.[1] ?? ""
+                    note: Vault.only ? Ui.plural(Vault.shown.length, qsTr("файл"), qsTr("файла"), qsTr("файлов")) : Ui.plural(Vault.sums[Vault.kind].count, qsTr("файл"), qsTr("файла"), qsTr("файлов")) + " · " + (Sums.bytes(Vault.sums[Vault.kind].bytes) || qsTr("0 Б")) }
+                Column { id: scale_; visible: Vault.sums.all.bytes > 0; anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.bottomMargin: 2; spacing: 10; width: Math.min(340, parent.width * 0.4)
+                    Row { width: parent.width; height: 6; spacing: 2
+                        Repeater { model: [["video", 0.9], ["audio", 0.5], ["photo", 0.24]]
+                            Rectangle { required property var modelData; readonly property real part: Vault.sums[modelData[0]].bytes / Math.max(1, Vault.sums.all.bytes)
+                                visible: part > 0; width: Math.max(4, (scale_.width - 4) * part); height: 6; radius: 3; color: Ui.wash(modelData[1]) } } }
+                    Row { anchors.right: parent.right; spacing: 16
+                        Repeater { model: [["video", 0.9, qsTr("Видео")], ["audio", 0.5, qsTr("Музыка")], ["photo", 0.24, qsTr("Фото")]]
+                            Row { required property var modelData; visible: Vault.sums[modelData[0]].bytes > 0; spacing: 6
+                                Rectangle { anchors.verticalCenter: parent.verticalCenter; width: 8; height: 8; radius: 2; color: Ui.wash(parent.modelData[1]) }
+                                Text { text: parent.modelData[2] + " " + Sums.bytes(Vault.sums[parent.modelData[0]].bytes); color: Ui.soft; font.pixelSize: 12; font.features: Ui.digits; textFormat: Text.PlainText } } } } }
             }
+            // What was begun and not finished, the last first.
+            Strip { width: parent.width; title: qsTr("Продолжить"); items: Vault.only || Vault.text || Vault.twins || !["all", "video"].includes(Vault.kind) ? [] : Vault.begun
+                delegate: Later { id: half_; sourceComponent: Still { readonly property var modelData: half_.modelData; side: half_.width; picture: Vault.face(modelData); title: modelData.title; note: modelData.channel || Sums.bytes(modelData.bytes); badge: qsTr("ещё ") + Sums.clock(modelData.duration - Vault.leftOf(modelData)); part: Vault.leftOf(modelData) / Math.max(1, modelData.duration); deed: "play"; onChosen: Vault.start(modelData.key); onAsked: at => root.ask(modelData.key, at) } } }
             Flow {
-                visible: !Vault.twins && (Vault.loved || Vault.groups.length || Vault.lost); width: parent.width; spacing: 8
-                Repeater { model: [["", qsTr("Все файлы"), ""]].concat(Vault.loved ? [["fav", qsTr("Избранное ") + Vault.loved, "loved"]] : [], Vault.groups.map(one => ["=" + one[0], one[0] + " " + one[1], "tag"]), Vault.lost ? [["gone", qsTr("Нет на месте ") + Vault.lost, "hide"]] : [])
+                visible: !Vault.twins && Vault.only !== "fav" && (Vault.groups.length > 0 || Vault.lost > 0); width: parent.width; spacing: 8
+                Repeater { model: [["", qsTr("Все файлы"), ""]].concat(Vault.groups.map(one => ["=" + one[0], one[0] + " " + one[1], "tag"]), Vault.lost ? [["gone", qsTr("Нет на месте ") + Vault.lost, "hide"]] : [])
                     Pill { required property var modelData; implicitHeight: 36; name: modelData[2]; label: modelData[1]; main: Vault.only === modelData[0]; onClicked: Vault.only = modelData[0] } }
             }
             // Equal files stand side by side until the search is closed.
             Item { visible: !!Vault.twins; width: parent.width; height: 40
-                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Одинаковые файлы стоят рядом. Лишние занимают ") + (Sums.bytes(Vault.twins?.spare ?? 0) || qsTr("0 Б")); color: Ui.ink; font.pixelSize: 15 }
+                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Одинаковые файлы стоят рядом. Лишние занимают ") + (Sums.bytes(Vault.twins?.spare ?? 0) || qsTr("0 Б")); color: Ui.ink; font.pixelSize: 14 }
                 Pill { anchors.right: parent.right; implicitHeight: 36; name: "close"; label: qsTr("Закрыть поиск"); onClicked: Vault.twins = null } }
-            Text { visible: !Vault.rows.count; width: parent.width; topPadding: 50; horizontalAlignment: Text.AlignHCenter; text: Vault.text ? qsTr("Ничего не нашлось") : qsTr("Здесь пусто"); color: Ui.ink; opacity: 0.7; font.pixelSize: 15 }
+            Item { visible: !Vault.rows.count; width: parent.width; height: Math.max(300, root.height - 330)
+                Blank { anchors.centerIn: parent; name: Vault.text ? "search" : Vault.only === "fav" ? "s-heart-0" : ({ video: "s-film-0", audio: "s-note-0", photo: "s-photo-0" })[Vault.kind] ?? "s-files-0"; note: Vault.text ? qsTr("Ничего не нашлось") : Vault.only === "fav" ? qsTr("Добавьте файл в избранное через «⋯», и он будет здесь") : ({ video: qsTr("Видео здесь ещё нет"), audio: qsTr("Музыки здесь ещё нет"), photo: qsTr("Фото здесь ещё нет") })[Vault.kind] ?? qsTr("Здесь пусто")
+                    Pill { visible: !Vault.text && Vault.only !== "fav"; main: true; name: "plus"; label: qsTr("Добавить файлы"); onClicked: Ui.pick("vaultFiles") } Pill { visible: !Vault.text && Vault.only !== "fav"; name: "link"; label: qsTr("Скачать по ссылке"); onClicked: Ui.go_("loads") } } }
         }
-        Row { visible: !tools.visible && !Vault.loading; y: 260; spacing: 10; Pill { main: true; name: "plus"; label: qsTr("Добавить файлы"); onClicked: Ui.pick("vaultFiles") } Pill { name: "folder"; label: qsTr("Добавить папку"); onClicked: Ui.pick("vaultFolder") } }
+        // ---- Nothing yet: how things get here, and what is worth having here
+        Loader { id: empty; y: Ui.head; width: parent.width; active: !head.any && !Vault.loading; visible: active
+            sourceComponent: Column { spacing: 28
+                Title { width: parent.width; text: qsTr("Ваши файлы"); note: qsTr("Здесь будет всё, что вы скачаете. Свои видео, музыку и фото можно бросить прямо в окно") }
+                Recipes { width: parent.width; items: [{ sign: "plus", name: qsTr("Добавить файлы"), note: qsTr("Видео, музыка и фото с диска") }, { sign: "folder", name: qsTr("Добавить папку"), note: qsTr("Файлы остаются на своих местах") }, { sign: "link", name: qsTr("Скачать по ссылке"), note: qsTr("YouTube, TikTok, Instagram, VK и другие") }]
+                    onPicked: index => { if (index === 2) Ui.go_("loads"); else Ui.pick(index ? "vaultFolder" : "vaultFiles") } }
+                LoadsShelves { width: parent.width; onWanted: url => { Ui.go_("loads"); Loads.text = url } } } }
     }
 }

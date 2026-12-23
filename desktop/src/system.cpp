@@ -3,6 +3,10 @@
 #include <algorithm>
 #include <optional>
 #include <limits>
+#include <memory>
+#include <QSet>
+#include <QHash>
+#include <QMediaPlayer>
 #include <QScreen>
 #include <QCursor>
 #include <QCoreApplication>
@@ -18,11 +22,44 @@
 #include <QHostAddress>
 #include <QElapsedTimer>
 #include <QMouseEvent>
+#include <QPointer>
+#include <QQuickItem>
+#include <QQuickWindow>
 #include <QRegularExpression>
+#include <QSGTextureProvider>
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <QUrl>
 #include <QWindow>
+
+// For the checks: what is never thrown away shows here as a number that grows with every round. The players that hold something
+// open are named one by one, for each of them costs as much as all the pages together.
+QString System::census() const {
+  QSet<const QObject *> met;
+  QHash<QString, int> kinds;
+  QStringList players;
+  QList<const QObject *> open;
+  for (const QWindow *one : QGuiApplication::allWindows()) open.append(one);
+  while (!open.isEmpty()) {
+    const QObject *one = open.takeLast();
+    if (met.contains(one)) continue;
+    met.insert(one);
+    ++kinds[QString::fromLatin1(one->metaObject()->className()).section("_QML", 0, 0)];
+    if (const auto *player = qobject_cast<const QMediaPlayer *>(one); player && !player->source().isEmpty()) {
+      QString owner;
+      for (const QObject *up = one->parent(); up && owner.count('<') < 3; up = up->parent()) if (const QString name = up->metaObject()->className(); name.contains("_QMLTYPE")) owner += "<" + name.section("_QML", 0, 0);
+      players << QString("%1 %2 state %3 status %4").arg(owner, player->source().fileName().section('.', -1).left(5)).arg(player->playbackState()).arg(player->mediaStatus());
+    }
+    for (const QObject *child : one->children()) open.append(child);
+    if (const auto *item = qobject_cast<const QQuickItem *>(one)) for (const QQuickItem *child : item->childItems()) open.append(child);
+    if (const auto *window = qobject_cast<const QQuickWindow *>(one)) open.append(window->contentItem());
+  }
+  QStringList names = kinds.keys();
+  std::sort(names.begin(), names.end(), [&](const QString &a, const QString &b) { return kinds[a] > kinds[b]; });
+  QString line = QString::number(met.size());
+  for (const QString &name : names.first(qMin(40, names.size()))) line += " " + name + ":" + QString::number(kinds[name]);
+  return line + " | players " + QString::number(players.size()) + ": " + players.join(", ");
+}
 
 QString System::keepPicture(const QVariant &image, const QString &name) const {
   const QDir dir(base.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::PicturesLocation) + "/DevilMusic" : base);
@@ -80,7 +117,7 @@ void System::press(QObject *window, const QString &key) const {
   const QKeySequence keys(key);
   if (!window || !keys.count()) return;
   const auto mods = keys[0].keyboardModifiers();
-  const QString text = key.size() == 1 ? key : QString();
+  const QString text = key.size() == 1 ? key : key == QLatin1String("Space") ? QStringLiteral(" ") : QString();
   if (qt_sendShortcutOverrideEvent(window, 0, keys[0].key(), mods, key.right(1))) return;
   for (const auto type : {QEvent::KeyPress, QEvent::KeyRelease}) { QKeyEvent event(type, keys[0].key(), mods, text); QCoreApplication::sendEvent(window, &event); }
 }
@@ -88,6 +125,27 @@ bool System::online() const {
   if (qEnvironmentVariableIsSet("DEVILMUSIC_OFFLINE")) return false;
   const auto *net = QNetworkInformation::instance();
   return !net || net->reachability() != QNetworkInformation::Reachability::Disconnected;
+}
+qreal System::hertz(QObject *window) const { auto *one = qobject_cast<QWindow *>(window); auto *screen = one ? one->screen() : QGuiApplication::primaryScreen(); return screen ? screen->refreshRate() : 60; }
+void System::calm(QObject *object) const {
+  auto *item = qobject_cast<QQuickItem *>(object);
+  if (!item || !item->window()) return;
+  struct Known { QPointer<QQuickItem> source; QPointer<QSGTexture> sheet; };
+  // The sheet is made anew when the graphics card is lost or the window was away, so every picture looks once whether it is the known one.
+  connect(item->window(), &QQuickWindow::afterSynchronizing, item, [item, known = std::make_shared<Known>()] {
+    if (!known->source) {
+      if (item->inherits("QQuickShaderEffectSource")) known->source = item;
+      else if (item->parentItem()) for (QQuickItem *one : item->parentItem()->childItems())
+        if (one->inherits("QQuickShaderEffectSource") && one->property("sourceItem").value<QQuickItem *>() == item) known->source = one;
+      if (!known->source) return;
+    }
+    if (!known->source->window()) return;   // laid aside for a moment: it has no picture to give
+    const auto *provider = known->source->textureProvider();
+    QSGTexture *sheet = provider ? provider->texture() : nullptr;
+    if (!sheet || sheet == known->sheet) return;
+    known->sheet = sheet;
+    disconnect(sheet, SIGNAL(updateRequested()), known->source, SLOT(update()));
+  }, Qt::DirectConnection);
 }
 QString System::folder() const { if (!base.isEmpty()) return QDir::toNativeSeparators(base); return QDir::toNativeSeparators(QStandardPaths::writableLocation(QStandardPaths::MusicLocation) + "/DevilMusic"); }
 QString System::address(const QString &file) const { return !file.isEmpty() && QFile::exists(file) ? QUrl::fromLocalFile(file).toString(QUrl::FullyEncoded) : QString(); }

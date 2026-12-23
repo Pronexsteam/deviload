@@ -12,7 +12,7 @@ Item {
     property real lineShown: 1
     readonly property real side: height * 0.5
     readonly property point sun: Qt.point(width * 0.5, height * 0.42)
-    Sky { anchors.fill: parent; stage: root.stage; opacity: root.awake; sun: root.sun; eye: root.side / 2 }
+    Sky { anchors.fill: parent; stage: root.stage; opacity: root.awake; around: true; sun: root.sun; eye: root.side / 2 }
     Halo { width: root.side * 2.3; height: width; x: root.sun.x - width / 2; y: root.sun.y - height / 2; stage: root.stage; opacity: root.awake; scale: 0.72 + 0.28 * root.awake + root.stage.beat * 0.025 + root.flash * 0.05 }
     ShaderEffect {
         anchors.fill: parent; opacity: root.awake

@@ -43,6 +43,9 @@ Item {
     }
     function put() { if (System.install(file)) Ui.quit(); else { trouble = qsTr("Установщик не запустился"); file = "" } }
     Connections { target: Core; function onEvent(name, data) { if (name === "update") root.part = data } }
+    // After an update the news are told once. Someone who opens the program for the first time gets the guide instead.
+    Timer { interval: 2200; running: startArgs.indexOf("--do") < 0 && startArgs.indexOf("--watch") < 0
+        onTriggered: { const met = Store.get("newsMet"); if (met === root.own) return; Store.set("newsMet", root.own); if (met) Ui.news() } }
     Timer { interval: 12000; running: !root.calm && startArgs.indexOf("--data") < 0; onTriggered: root.ask(false) }
     Timer { interval: 6 * 3600 * 1000; repeat: true; running: !root.calm && startArgs.indexOf("--data") < 0; onTriggered: root.ask(false) }
 }

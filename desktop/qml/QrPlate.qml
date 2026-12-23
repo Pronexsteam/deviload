@@ -4,7 +4,7 @@ Item {
     id: plate
     property var code: []
     property bool on: true
-    Rectangle { anchors.fill: parent; radius: 28; color: "white"; opacity: plate.on ? 1 : 0.14; Behavior on opacity { NumberAnimation { duration: 300 } } }
+    Rectangle { anchors.fill: parent; radius: 20; color: "white"; opacity: plate.on ? 1 : 0.14; Behavior on opacity { NumberAnimation { duration: 300 } } }
     Canvas {
         id: sheet
         readonly property var code: plate.code

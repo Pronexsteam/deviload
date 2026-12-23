@@ -30,7 +30,7 @@ Window {
             Text { visible: !line.line && over.hovered; anchors.centerIn: parent; anchors.verticalCenterOffset: 14; text: Music.song ? "♪" : qsTr("Включите песню"); color: "white"; font.pixelSize: 26 }
             Text { visible: Verse.wish && Verse.russian.id === Verse.songId && !!text; anchors.top: line.bottom; anchors.topMargin: 4; width: parent.width; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; text: Verse.russian[line.line?.text?.trim() ?? ""] ?? ""; color: Ui.high; font.pixelSize: root.size * 0.55; font.weight: Font.DemiBold; textFormat: Text.PlainText }
         }
-        Row {
+        KeysRow { ink: "white";
             anchors.horizontalCenter: parent.horizontalCenter; y: 10; spacing: 4; opacity: over.hovered ? 1 : 0; visible: opacity > 0; Behavior on opacity { NumberAnimation { duration: 180 } }
             Press { name: "back"; ink: "white"; onClicked: Music.back() }
             Press { name: Music.wanted ? "pause" : "play"; ink: "white"; onClicked: Music.toggle() }

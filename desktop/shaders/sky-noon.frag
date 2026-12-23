@@ -19,5 +19,5 @@ void main() {
   float wall = noise(p * 260.) * 0.4 + noise(p * 90.) * 0.35 + noise(p * 14.) * 0.25; vec3 lit = mix(vec3(1., 0.992, 0.970), c.rgb, 0.10 + 0.55 * qt_TexCoord0.y);
   float shade = 1. - (1. - near * 0.46) * (1. - far * 0.17); shade *= side; vec3 o = lit * mix(vec3(1.), a.rgb * 0.86, shade * 0.86) * (0.982 + 0.034 * wall);
   o += vec3(1., 0.86, 0.60) * 0.030 * beat * (1. - shade);
-  o += (hash(gl_FragCoord.xy + fract(time)) - 0.5) / 160.; fragColor = vec4(o, 1.) * qt_Opacity;
+  o += (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 255.; fragColor = vec4(o, 1.) * qt_Opacity;
 }

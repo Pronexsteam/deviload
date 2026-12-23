@@ -1,6 +1,8 @@
 pragma Singleton
 import QtQuick
+import "near.mjs" as Near
 import "moving.mjs" as Moving
+import "fast.mjs" as Fast
 // Songs that live on this computer: saved here, downloaded by Deviload, or found in the listener's own folders.
 // They play without the internet, and a song of the catalogue plays from its file when there is one.
 Item {
@@ -8,12 +10,12 @@ Item {
     property var kept: Array.from(Store.get("kept") ?? [])     // saved by this player: { id, title, artists, image, duration, file }
     property var theirs: []                                     // downloaded by Deviload
     property var local: []                                      // from the folders
-    property var loose: new Map()                               // songs of the file library, only by their own marks
+    property var loose: new Fast.Map()                               // songs of the file library, only by their own marks
     property var roots: []
     property bool scanning: false
     property int scanned: 0
-    readonly property var map: { const all = new Map(); for (const list of [local, theirs, kept]) for (const item of list) all.set(item.id, item); return all }
-    readonly property var names: { const all = new Map(); for (const item of map.values()) { const name = key(item.title, item.artists[0]); if (name) all.set(name, item) } return all }
+    readonly property var map: { const all = new Fast.Map(); for (const list of [local, theirs, kept]) for (const item of list) all.set(item.id, item); return all }
+    readonly property var names: { const all = new Fast.Map(); for (const item of map.values()) { const name = key(item.title, item.artists[0]); if (name) all.set(name, item) } return all }
     readonly property var all: Array.from(map.values())
     function tidy(text) { return String(text ?? "").toLowerCase().replace(/ё/g, qsTr("е")).replace(/[([].*?[)\]]/g, " ").replace(/[^a-zа-я0-9\u00c0-\u024f\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af]+/g, " ").trim() }
     function key(title, artist) { const a = tidy(artist), t = tidy(title); return a && t ? a + "|" + t : "" }
@@ -23,10 +25,13 @@ Item {
         const same = map.get(item.id)
         if (same) return same
         if (loose.has(item.id)) return loose.get(item.id)
+        if (!names.size) return null
         const near = names.get(key(item.title, item.artists?.[0]))
         return near && near.duration > 0 && item.duration > 0 && Math.abs(near.duration - item.duration) <= 3 ? near : null
     }
     function has(item) { return !!twin(item) }
+    /// Everything the listener has, looked through at once and without the network.
+    function near(text, most) { return Near.near(text, [{ from: Music.liked, worth: 40 }, { from: kept, worth: 20 }, { from: local, worth: 20 }, { from: theirs, worth: 10 }, { from: Music.history, worth: 1 }].concat(Music.lists.map(list => ({ from: list.songs, worth: 10 }))), most) }
     /// Its address, when the file is still there.
     function address(item) { const one = twin(item); return one ? String(System.address(one.file)) : "" }
     function own(item) { return String(item?.id ?? "").startsWith("local:") }
@@ -56,7 +61,7 @@ Item {
     function shared() {
         Core.call("deviloadFiles", {}, data => {
             // The file knows only its name; the listener's lists know the song.
-            const known = new Map(); for (const list of [Music.history, ...Music.lists.map(one => one.songs), Music.liked]) for (const item of list) known.set(item.id, item)
+            const known = new Fast.Map(); for (const list of [Music.history, ...Music.lists.map(one => one.songs), Music.liked]) for (const item of list) known.set(item.id, item)
             theirs = Array.from(data ?? []).map(one => { const song = known.get(one.id); return song ? Object.assign(Music.plain(song), { file: one.file }) : Object.assign(row(one), { image: "https://i.ytimg.com/vi/" + one.id + "/hqdefault.jpg" }) })
         })
     }
@@ -95,7 +100,7 @@ Item {
     // ---- The library as one file. It is Deviload's own format, so either program and the phones can read it.
     function clean(item) { const out = { id: item.id, kind: "song", title: item.title, subtitle: item.subtitle ?? "", artists: Array.from(item.artists ?? []).slice(0, 4), image: /^https:/.test(item.image ?? "") ? item.image : "" }; if (item.duration > 0) out.duration = item.duration; return out }
     function profile() {
-        const seen = new Set()
+        const seen = new Fast.Set()
         return { format: "devil-music-profile", version: 3,
             saved: { favorites: Music.liked.map(clean), recent: Music.history.filter(item => !seen.has(item.id) && seen.add(item.id)).slice(0, 80).map(clean), playlists: Music.lists.map(list => ({ id: list.id, name: list.title, items: list.songs.map(clean) })), collections: Follow.artists.map(one => ({ id: one.id, kind: "artist", title: one.title, subtitle: "", image: /^https:/.test(one.image ?? "") ? one.image : "" })).slice(0, 200), showRegional: false, publicDiscovery: true, volume: Music.volume, interestMixes: [], sourceBindings: [] },
             taste: { version: 1, entries: {}, hiddenSongs: Array.from(Music.hidden).slice(0, 2000), blockedArtists: Array.from(Music.blocked).slice(0, 1000), mode: "balanced" } }
@@ -105,7 +110,7 @@ Item {
         const saved = found?.saved, liked = Array.from(saved?.favorites ?? []).filter(item => item?.kind === "song" && item.id && item.title && !Music.likedIds.has(item.id))
         const lists = Array.from(saved?.playlists ?? []).map(list => {
             const songs = Array.from(list.items ?? []).filter(item => item?.kind === "song" && item.id && item.title), mine = Music.lists.find(one => one.id === list.id || one.title === list.name)
-            const known = new Set((mine?.songs ?? []).map(item => item.id))
+            const known = new Fast.Set((mine?.songs ?? []).map(item => item.id))
             return { id: list.id, title: String(list.name).slice(0, 160), mine: mine, songs: songs.filter(item => !known.has(item.id)) }
         }).filter(list => list.songs.length || !list.mine)
         return { liked: liked, lists: lists, songs: liked.length + lists.reduce((sum, list) => sum + list.songs.length, 0) }

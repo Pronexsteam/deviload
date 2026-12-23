@@ -35,7 +35,14 @@ fn read(response: reqwest::blocking::Response) -> Result<Vec<u8>, String> {
 fn ask(endpoint: &str, mut body: Value, language: &str, proxy: &str) -> Reply {
     let language = if ["en", "ru", "es"].contains(&language) { language } else { "en" };
     body["context"] = json!({"client": {"clientName": "WEB", "clientVersion": VERSION, "hl": language, "gl": "US"}});
-    let send = || client(proxy)?.post(format!("{ORIGIN}/youtubei/v1/{endpoint}?prettyPrint=false")).header("Origin", ORIGIN).json(&body).send().map_err(|_| FAILED.to_owned());
+    post(endpoint, &body, None, proxy)
+}
+fn post(endpoint: &str, body: &Value, agent: Option<&str>, proxy: &str) -> Reply {
+    let send = || {
+        let mut request = client(proxy)?.post(format!("{ORIGIN}/youtubei/v1/{endpoint}?prettyPrint=false")).header("Origin", ORIGIN).json(body);
+        if let Some(agent) = agent { request = request.header("User-Agent", agent); }
+        request.send().map_err(|_| FAILED.to_owned())
+    };
     // One lost connection is not a reason to show an error.
     let bytes = read(send().or_else(|_| send())?)?;
     let value: Value = serde_json::from_slice(&bytes).map_err(|_| FAILED)?;
@@ -248,13 +255,131 @@ fn cues(value: &Value) -> Vec<Value> {
 fn words(id: &str, code: &str, made: bool, to: &str, proxy: &str) -> Reply {
     let known = |code: &str| !code.is_empty() && code.len() <= 20 && code.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
     if !video_id(id) || !known(code) || !(to.is_empty() || known(to)) { return Err("Invalid request".into()); }
-    let place = crate::music_engine::film(json!({"action": "film_words", "id": id, "code": code, "made": made}))?;
+    let place = match crate::film_account::words(id, code, made) { Some(url) => json!({"url": url}), None => crate::music_engine::film(json!({"action": "film_words", "id": id, "code": code, "made": made}))? };
     let mut address = url::Url::parse(place["url"].as_str().ok_or("These subtitles are not available.")?).map_err(|_| FAILED)?;
     if address.scheme() != "https" || address.host_str() != Some("www.youtube.com") || address.path() != "/api/timedtext" { return Err(FAILED.into()); }
     address.query_pairs_mut().append_pair("fmt", "json3");
     if !to.is_empty() { address.query_pairs_mut().append_pair("tlang", to); }
     let value: Value = serde_json::from_slice(&read(client(proxy)?.get(address).send().map_err(|_| FAILED)?)?).map_err(|_| "These subtitles are not available.")?;
     Ok(json!(cues(&value)))
+}
+
+// ---- What people look for, while a word is being typed
+fn suggested(value: &str, language: &str, proxy: &str) -> Reply {
+    if !(2..=100).contains(&value.chars().count()) || value.chars().any(char::is_control) { return Ok(json!([])); }
+    let language = if ["en", "ru", "es"].contains(&language) { language } else { "en" };
+    let address = url::Url::parse_with_params("https://suggestqueries.google.com/complete/search", [("client", "firefox"), ("ds", "yt"), ("ie", "utf-8"), ("oe", "utf-8"), ("hl", language), ("q", value)]).map_err(|_| FAILED)?;
+    let answer: Value = serde_json::from_slice(&read(client(proxy)?.get(address).timeout(Duration::from_secs(5)).send().map_err(|_| FAILED)?)?).map_err(|_| FAILED)?;
+    Ok(json!(texts(&answer)))
+}
+fn texts(answer: &Value) -> Vec<&str> { answer[1].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|text| !text.is_empty() && text.chars().count() <= 120).take(8).collect() }
+
+// ---- What a link leads to, for the downloads
+#[derive(Debug, PartialEq)]
+enum Place { Film(String), List(String), Channel(String) }
+/// Where a link of YouTube leads. None for what only yt-dlp can open: one's own lists and the inner pages of a channel.
+fn place(address: &str) -> Option<Place> {
+    let url = url::Url::parse(address).ok()?;
+    let host = url.host_str()?.to_ascii_lowercase();
+    let parts: Vec<&str> = url.path_segments()?.filter(|part| !part.is_empty()).collect();
+    let asked = |name: &str| url.query_pairs().find(|(key, _)| key == name).map(|(_, value)| value.into_owned()).unwrap_or_default();
+    let short = host == "youtu.be";
+    if !short && !["youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"].contains(&host.as_str()) { return None; }
+    let list = asked("list");
+    if ["PL", "OLAK5uy_", "UU"].iter().any(|kind| list.starts_with(kind)) && plain(&list) { return Some(Place::List(list)); }
+    let film = match parts.as_slice() {
+        [id] if short => (*id).to_owned(),
+        ["watch"] => asked("v"),
+        ["shorts" | "live" | "embed", id, ..] => (*id).to_owned(),
+        _ => String::new(),
+    };
+    // A mix has no end and is made for one viewer: its link means the video it was taken from.
+    if video_id(&film) { return (list.is_empty() || list.starts_with("RD")).then_some(Place::Film(film)); }
+    match parts.as_slice() {
+        [name] if name.starts_with('@') => Some(Place::Channel((*name).to_owned())),
+        ["channel", id] if id.starts_with("UC") && plain(id) => Some(Place::Channel((*id).to_owned())),
+        ["c" | "user", _] => Some(Place::Channel(format!("{ORIGIN}{}", url.path()))),
+        _ => None,
+    }
+}
+/// The files of a film in yt-dlp's words, so that one reader serves both.
+fn files(stream: &Value) -> Vec<Value> {
+    let mut seen = HashSet::new();
+    ["formats", "adaptiveFormats"].iter().filter_map(|name| stream[*name].as_array()).flatten().filter_map(|one| {
+        if one["isDrc"] == true { return None; }
+        let (mime, codecs) = one["mimeType"].as_str()?.split_once(';')?;
+        let (kind, form) = mime.split_once('/')?;
+        let codecs: Vec<&str> = codecs.split('"').nth(1)?.split(',').map(str::trim).collect();
+        let film = kind == "video";
+        let (picture, sound) = match codecs.as_slice() { [picture, sound, ..] => (*picture, *sound), [one] if film => (*one, "none"), [one] => ("none", *one), [] => return None };
+        let number = |name: &str| one[name].as_u64().or_else(|| one[name].as_str()?.parse().ok());
+        let (itag, voice) = (number("itag")?, one["audioTrack"]["id"].as_str().unwrap_or(""));
+        // Every dub has the same number: the first is the film's own.
+        let id = (0..100).map(|n| if n == 0 { itag.to_string() } else { format!("{itag}-{n}") }).find(|id| seen.insert(id.clone()))?;
+        let mut file = json!({"format_id": id, "ext": if !film && form == "mp4" { "m4a" } else { form }, "vcodec": picture, "acodec": sound, "width": number("width"), "height": number("height"), "fps": number("fps"),
+            "filesize": number("contentLength"), "language": voice.split('.').next(), "format_note": one["audioTrack"]["displayName"]});
+        if !film { file["abr"] = json!(number("averageBitrate").or_else(|| number("bitrate")).map(|n| n as f64 / 1000.0)); }
+        Some(file)
+    }).collect()
+}
+fn film(id: &str, player: &Value) -> Option<Value> {
+    let about = &player["videoDetails"];
+    let title = about["title"].as_str().filter(|title| !title.is_empty())?;
+    let files = files(&player["streamingData"]);
+    let live = about["isLive"] == true;
+    if player["playabilityStatus"]["status"] != "OK" || about["videoId"] != id || files.is_empty() && !live { return None; }
+    let (mut own, mut made) = (json!({}), json!({}));
+    for line in player["captions"]["playerCaptionsTracklistRenderer"]["captionTracks"].as_array().into_iter().flatten() {
+        if let Some(code) = line["languageCode"].as_str() { (if line["kind"] == "asr" { &mut made } else { &mut own })[code] = json!([{}]); }
+    }
+    Some(json!({"id": id, "title": title, "channel": about["author"], "duration": about["lengthSeconds"].as_str().and_then(|n| n.parse::<f64>().ok()).filter(|n| *n > 0.0), "is_live": live,
+        "formats": files, "subtitles": own, "automatic_captions": made}))
+}
+fn many(data: &Value) -> Option<Value> {
+    let items = data["items"].as_array().filter(|items| !items.is_empty())?;
+    let count: String = data["count"].as_str().unwrap_or("").chars().filter(char::is_ascii_digit).collect();
+    Some(json!({"_type": "playlist", "title": data["title"].as_str().filter(|title| !title.is_empty())?, "channel": data["channel"].as_str().map(|by| by.strip_prefix("by ").unwrap_or(by)), "playlist_count": count.parse::<u64>().ok(),
+        "thumbnail": data["face"].as_str().filter(|face| !face.is_empty()).or_else(|| items[0]["image"].as_str())}))
+}
+/// What stands behind a link of YouTube, asked directly, in yt-dlp's words: it answers before yt-dlp has even started.
+/// None when YouTube wants a sign-in, does not answer soon or the link is another one: then yt-dlp looks, and says why.
+pub fn look(address: &str, proxy: &str) -> Option<Reply> {
+    let place = place(address)?;
+    let (tell, told) = std::sync::mpsc::channel();
+    let proxy = proxy.to_owned();
+    std::thread::spawn(move || {
+        let _ = tell.send(match place {
+            Place::Film(id) => {
+                let body = json!({"videoId": id, "contentCheckOk": true, "racyCheckOk": true, "context": {"client": {"clientName": "IOS", "clientVersion": "21.02.3", "deviceMake": "Apple", "deviceModel": "iPhone16,2",
+                    "osName": "iPhone", "osVersion": "18.3.2.22D82", "hl": "en", "gl": "US"}}});
+                post("player", &body, Some("com.google.ios.youtube/21.02.3 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X)"), &proxy).ok()
+                    .and_then(|player| if player["playabilityStatus"]["status"] == "ERROR" { Some(Err("Video unavailable".into())) } else { film(&id, &player).map(Ok) })
+            }
+            Place::List(id) => call("cinemaList", &json!({"id": id}), &proxy).ok().and_then(|data| many(&data)).map(Ok),
+            Place::Channel(id) => call("cinemaChannel", &json!({"id": id}), &proxy).ok().and_then(|data| many(&data)).map(Ok),
+        });
+    });
+    told.recv_timeout(Duration::from_secs(6)).ok().flatten()
+}
+/// How many chapters a film has. YouTube takes twice as long to say it as everything else, so the card does not wait for it.
+pub fn chapters(address: &str, proxy: &str) -> Reply {
+    let Some(Place::Film(id)) = place(address) else { return Ok(json!(0)) };
+    Ok(json!(described(&id, &ask("next", json!({"videoId": id}), "en", proxy)?)["chapters"].as_array().map_or(0, Vec::len)))
+}
+/// The name and the face of a link while yt-dlp is still at work, from the sites that give them to everybody.
+pub fn glance(address: &str, proxy: &str) -> Reply {
+    let url = url::Url::parse(address).map_err(|_| "Invalid request")?;
+    let host = url.host_str().unwrap_or("").to_ascii_lowercase();
+    let from = |own: &str| host == own || host.ends_with(&format!(".{own}"));
+    let asked = if from("tiktok.com") { "https://www.tiktok.com/oembed" } else if from("vimeo.com") { "https://vimeo.com/api/oembed.json" } else if from("soundcloud.com") { "https://soundcloud.com/oembed?format=json" } else { return Ok(Value::Null) };
+    let mut asked = url::Url::parse(asked).map_err(|_| FAILED)?;
+    asked.query_pairs_mut().append_pair("url", address);
+    let answer: Value = serde_json::from_slice(&read(client(proxy)?.get(asked).timeout(Duration::from_secs(6)).send().map_err(|_| FAILED)?)?).map_err(|_| FAILED)?;
+    let short = |name: &str| answer[name].as_str().unwrap_or("").chars().take(300).collect::<String>();
+    let (by, face) = (short("author_name"), answer["thumbnail_url"].as_str().filter(|url| url.starts_with("https://") && url.len() < 2000).unwrap_or(""));
+    let title = short("title");
+    if title.is_empty() && face.is_empty() { return Ok(Value::Null); }
+    Ok(json!({"title": title.strip_suffix(&format!(" by {by}")).unwrap_or(&title), "channel": by, "thumbnail": face}))
 }
 
 pub fn call(name: &str, args: &Value, proxy: &str) -> Reply {
@@ -302,9 +427,22 @@ pub fn call(name: &str, args: &Value, proxy: &str) -> Reply {
         "cinemaFilm" => {
             let id = word("id");
             if !id.is_empty() && !video_id(&id) { return Err("Invalid request".into()); }
-            crate::music_engine::film(json!({"action": "film", "id": id, "height": args["height"].as_u64().unwrap_or(1080).clamp(144, 4320), "at": args["at"].as_f64().unwrap_or(0.0).clamp(0.0, 360_000.0),
-                "slot": word("slot"), "what": word("what"), "voice": word("voice"), "even": args["even"] == true}))
+            let (slot, what) = (word("slot"), word("what"));
+            let guest = |id: &str| crate::music_engine::film(json!({"action": "film", "id": id, "height": args["height"].as_u64().unwrap_or(1080).clamp(144, 4320), "at": args["at"].as_f64().unwrap_or(0.0).clamp(0.0, 360_000.0),
+                "slot": slot, "what": what, "voice": word("voice"), "even": args["even"] == true}));
+            use crate::film_account as account;
+            if args["fresh"] == true { account::forget(&id); }
+            // What is only looked at in passing, or got ready for later, is never asked for with the listener's sign-in.
+            let session = if id.is_empty() || slot == "next" { None } else { crate::music::account_session() };
+            // A film the sign-in has opened stays with it: its other levels and voices come the same way.
+            if let Some(session) = session.as_ref().filter(|_| account::is_known(&id)) { let _ = guest(""); return account::open(args, session, proxy); }
+            let answer = guest(&id);
+            let refused = match &answer { Ok(answer) => account::helps(answer), Err(reason) => { let reason = reason.to_ascii_lowercase(); ["403", "429", "limit", "sign in", "login"].iter().any(|word| reason.contains(word)) } };
+            if let Some(session) = session.filter(|_| refused) { return account::open(args, &session, proxy); }
+            account::close(&slot, &what);
+            answer
         }
+        "cinemaSuggest" => suggested(&word("value"), &language, proxy),
         "cinemaState" => crate::music_engine::film(json!({"action": "film_state", "slot": word("slot"), "sound": word("sound")})),
         "cinemaWords" => words(&word("id"), &word("code"), args["made"] == true, &word("to"), proxy),
         _ => Err("Unknown command".into()),
@@ -319,6 +457,32 @@ mod tests {
         assert_eq!(text(&json!({"runs": [{"text": "A "}, {"text": "b"}]})), "A b"); assert_eq!(text(&json!({"content": " c "})), "c");
         assert_eq!(picture(&json!({"thumbnails": [{"url": "//yt3.ggpht.com/a", "width": 9}, {"url": "https://yt3.ggpht.com/b", "width": 4}]})), "https://yt3.ggpht.com/a");
         assert_eq!(picture(&json!({"sources": [{"url": "https://ytimg.com.evil/a"}]})), "");
+    }
+    #[test] fn advice_is_a_short_list_of_words() {
+        assert_eq!(texts(&json!(["cat", ["cats", "", {"x": 1}, "cat videos"], [], {}])), ["cats", "cat videos"]);
+        assert_eq!(texts(&json!(["a", (0..30).map(|n| n.to_string()).collect::<Vec<_>>()])).len(), 8); assert!(texts(&json!({})).is_empty());
+    }
+    #[test] fn a_link_is_known_by_its_address_alone() {
+        let film = |id: &str| Some(Place::Film(id.into()));
+        for address in ["https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=5", "https://youtu.be/dQw4w9WgXcQ?si=x", "https://m.youtube.com/shorts/dQw4w9WgXcQ", "https://music.youtube.com/watch?v=dQw4w9WgXcQ&list=RDAMVMx"] { assert_eq!(place(address), film("dQw4w9WgXcQ"), "{address}"); }
+        assert_eq!(place("https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PLabc"), Some(Place::List("PLabc".into())));
+        assert_eq!(place("https://www.youtube.com/@some"), Some(Place::Channel("@some".into())));
+        for address in ["https://www.youtube.com/@some/streams", "https://www.youtube.com/playlist?list=LL", "https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=WL", "https://youtube.com.evil/watch?v=dQw4w9WgXcQ", "https://vimeo.com/1"] { assert_eq!(place(address), None, "{address}"); }
+    }
+    #[test] fn a_film_is_told_in_the_words_of_yt_dlp_or_not_at_all() {
+        let mut player = json!({"playabilityStatus": {"status": "OK"}, "videoDetails": {"videoId": "dQw4w9WgXcQ", "title": "T", "author": "C", "lengthSeconds": "213"}, "streamingData": {"adaptiveFormats": [
+            {"itag": 137, "mimeType": "video/mp4; codecs=\"avc1.640028\"", "width": 1920, "height": 1080, "fps": 25, "contentLength": "1000"},
+            {"itag": 140, "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"", "averageBitrate": 129000, "contentLength": "200", "audioTrack": {"id": "en.4", "displayName": "English original"}},
+            {"itag": 140, "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"", "contentLength": "210", "audioTrack": {"id": "de.3"}}, {"itag": 140, "isDrc": true, "mimeType": "audio/mp4; codecs=\"mp4a.40.2\""}]},
+            "captions": {"playerCaptionsTracklistRenderer": {"captionTracks": [{"languageCode": "en", "kind": "asr"}, {"languageCode": "de"}]}}});
+        let info = film("dQw4w9WgXcQ", &player).unwrap();
+        let files = crate::download_details::formats(&info);
+        assert_eq!(files.iter().map(|one| one.id.as_str()).collect::<HashSet<_>>(), HashSet::from(["137", "140", "140-1"]));
+        assert_eq!((files[0].height, files[0].bytes, files[0].has_audio, info["duration"].as_f64()), (Some(1080), Some(1000), false, Some(213.0)));
+        assert_eq!(crate::download_details::subtitles(&info).len(), 2);
+        player["playabilityStatus"]["status"] = json!("LOGIN_REQUIRED");
+        assert!(film("dQw4w9WgXcQ", &player).is_none());
+        assert_eq!(many(&json!({"title": "L", "count": "1,234 videos", "items": [{"image": "https://i.ytimg.com/a"}]})).unwrap()["playlist_count"], 1234);
     }
     #[test] fn search_keeps_videos_playlists_and_channels_without_shorts_and_twins() {
         let video = |id: &str, style: &str| json!({"videoRenderer": {"videoId": id, "title": {"runs": [{"text": "T"}]}, "lengthText": {"simpleText": "1:00"}, "ownerText": {"runs": [{"text": "C", "navigationEndpoint": {"browseEndpoint": {"browseId": "UCabc"}}}]}, "thumbnailOverlays": [{"thumbnailOverlayTimeStatusRenderer": {"style": style}}]}});

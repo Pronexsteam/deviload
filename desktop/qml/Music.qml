@@ -1,9 +1,11 @@
 pragma Singleton
 import QtQuick
 import QtMultimedia
+import DevilMusic.Drawn
 import "smart.mjs" as Smart
 import "mix.mjs" as Mix
 import "stats.mjs" as Stats
+import "fast.mjs" as Fast
 
 // Everything that is not a picture: the queue, the sound, what is liked and what was heard.
 Item {
@@ -34,9 +36,9 @@ Item {
     property var skips: []         // parts of the song that are not music, as shares of its length
     function louder(by) { muted = false; volume = Math.max(0, Math.min(1, volume + by)) }
 
-    // ---- The sound: two players, so that the next song is ready before this one ends
-    property MediaPlayer deck: one
-    readonly property MediaPlayer spare: deck === one ? two : one
+    // ---- The sound: two decks of our own (src/player.h), so that the next song is ready before this one ends
+    property Deck deck: one
+    readonly property Deck spare: deck === one ? two : one
     property string deckId: ""
     property string spareId: ""
     property int turn: 0
@@ -67,69 +69,60 @@ Item {
     readonly property var mics: Array.from(devices.audioInputs).map(one => ({ id: String(one.id), name: one.description, usual: one.isDefault }))
     readonly property var outlet: Array.from(devices.audioOutputs).find(one => String(one.id) === speaker) ?? devices.defaultAudioOutput
     onOutletChanged: Sound.output(outlet)
+    // Past the mixer of Windows. The voice of the DJ comes another way, and that would be shut meanwhile.
+    property bool direct: Store.get("direct") === true
+    onDirectChanged: Store.set("direct", direct)
+    Binding { target: Sound; property: "straight"; value: music.direct && !Dj.on && !music.away }
+    Binding { target: Sound; property: "blends"; value: music.cross > 0 || music.mixing }
     readonly property string speakerName: speakers.find(one => one.id === speaker)?.name ?? ""
     readonly property string micName: mics.find(one => one.id === mic)?.name ?? ""
-    component Deck: MediaPlayer {
+    component Deck: Player {
         id: player
-        // With the equaliser on, Sound plays instead and this output only keeps time.
-        readonly property real loud: music.muted || music.away ? 0 : music.volume * music.volume * player.level * music.duck * music.dim * Math.sin(player.part * Math.PI / 2)
-        onLoudChanged: Sound.loud(player, loud)
-        audioOutput: AudioOutput { device: music.outlet; muted: Sound.ready || player.loud === 0; volume: player.loud }
+        loud: music.muted || music.away ? 0 : music.volume * music.volume * player.level * music.duck * music.dim * Math.sin(player.part * Math.PI / 2)
         property real part: 1          // 0..1 while one song flows into another
         property real level: 1
         property real bend: 1          // a mix or a room pulls the tempo a little
-        readonly property bool bent: Tone.shift !== 1
         playbackRate: music.hurried && this === music.deck ? 4 : music.pace * bend
-        pitchCompensation: !bent
-        onPlaybackRateChanged: Sound.pace(player, playbackRate, bent)
-        onBentChanged: Sound.pace(player, playbackRate, bent)
-        Component.onCompleted: { Sound.loud(player, loud); Sound.pace(player, playbackRate, bent) }
-        property real told: 0          // when the position was said
-        onPositionChanged: () => { player.told = Date.now(); if (this === music.deck && music.deckId) { music.position = player.position / 1000; music.follow() } }
-        onMediaStatusChanged: {
-            if (this === music.fading && player.mediaStatus === MediaPlayer.EndOfMedia) Sound.over()
-            if (this !== music.deck) return
-            if (player.mediaStatus === MediaPlayer.EndOfMedia) music.ended()
-            else if (player.mediaStatus === MediaPlayer.LoadedMedia || player.mediaStatus === MediaPlayer.BufferedMedia) {
-                if (music.resumeAt > 0) { player.position = music.resumeAt * 1000; music.resumeAt = 0 }
-            }
-        }
+        pitchCompensation: Tone.shift === 1
+        onPositionChanged: if (this === music.deck && music.deckId) { music.position = player.now(); music.follow() }
+        onMediaStatusChanged: if (this === music.deck && player.mediaStatus === MediaPlayer.EndOfMedia) music.ended()
         onErrorOccurred: (error, text) => { if (this === music.deck && music.deckId) music.failed(text); else if (this !== music.deck) music.spareId = "" }
     }
     Deck { id: one }
     Deck { id: two }
+    // An empty source lets go of the network at once.
+    function hush(player) { player.stop(); player.source = "" }
 
-    // ---- No silence between two songs: the next one stands decoded, starts a moment early, and Sound holds it until
-    // the last sample of this one has gone.
+    // ---- No silence between two songs: for its last seconds the next one stands right behind this one, and the thread of the
+    // sound itself goes over with the last sample, however busy the window is. It only says when that has happened.
     property bool seamless: Store.get("seamless") !== false
     onSeamlessChanged: Store.set("seamless", seamless)
-    readonly property int early: 75
-    property string seamed: ""
+    property bool seamed: false
     property bool joining: false
-    Timer { id: seam; interval: 1; onTriggered: {
-        const to = music.index + 1 < music.queue.length ? music.index + 1 : music.repeat === "all" ? 0 : -1, ahead = (music.duration - music.exact(music.deck)) * 1000 / music.deck.playbackRate
-        // A pause or a jump since: this seam is off.
-        if (!music.seamable() || to < 0 || music.queue[to].id !== music.spareId || !music.playing || ahead > 400) { music.seamed = ""; return }
-        if (!Sound.join(music.deck, music.spare, music.duration)) return
-        music.joining = true; music.index = to; music.open(true); music.joining = false
-    } }
-    function seamable() { return seamless && Sound.ready && wanted && !fading && !stopAfter && !led && !Dj.on && cross === 0 && !mixing && repeat !== "one" && !!spareId && spare.duration > 0 && duration > 5 }
+    readonly property int after: index + 1 < queue.length ? index + 1 : repeat === "all" ? 0 : -1
+    function seamable() { return seamless && wanted && !fading && !stopAfter && !led && !Dj.on && cross === 0 && !mixing && repeat !== "one" && !!spareId && spare.duration > 0 && duration > 5 && after >= 0 && queue[after].id === spareId && spare.tempo === deck.tempo }
     function sew() {
-        const ahead = (duration - position) * 1000 / Math.max(0.1, deck.playbackRate)
-        if (ahead > 5000 || !seamable()) return
-        const name = deckId + spareId
-        if (seamed !== name) { seamed = name; if (spare.playbackState === MediaPlayer.StoppedState) spare.pause() }
-        if (ahead < 1600 && !seam.running) { seam.interval = Math.max(1, (duration - exact(deck)) * 1000 / deck.playbackRate - early); seam.start() }
+        const near = (duration - position) / Math.max(0.1, deck.playbackRate) < 5 && seamable()
+        if (near && !seamed) { seamed = true; Sound.join(deck.seat, spare.seat) } else if (!near) unsew()
+    }
+    function unsew() { if (seamed) { seamed = false; Sound.part() } }
+    Connections {
+        target: Sound
+        function onPassed(seat) {
+            if (seat !== music.spare.seat) return      // a mix: the new song has long been the one that is shown
+            if (!music.seamed || !music.seamable()) { music.seamed = false; music.spare.pause(); music.spare.position = 0; return music.ended() }
+            music.seamed = false; music.joining = true; music.index = music.after; music.open(true); music.joining = false
+        }
     }
 
     // ---- One song flowing into the next
     property real cross: Store.get("cross") ?? 0
-    onCrossChanged: Store.set("cross", cross)
+    onCrossChanged: { Store.set("cross", cross); unsew() }
     property Deck fading: null
     property bool blending: false
     // A mix like a DJ's: the next song comes in on the beat, at the tempo of this one.
     property bool mixing: Store.get("mix") === true
-    onMixingChanged: { Store.set("mix", mixing); plan = null; planned = "" }
+    onMixingChanged: { Store.set("mix", mixing); plan = null; planned = ""; unsew() }
     property var plan: null
     property string planned: ""
     property var grids: ({})
@@ -157,10 +150,9 @@ Item {
             plan = found ? Object.assign(found, { out: out, into: into }) : { startAt: length - Math.max(cross, 5), inStart: 0, length: Math.max(cross, 5), plain: true }
             if (plan.startAt <= position + 1) { plan = null; return }
             if (plan.inStart > 0.05) next.position = plan.inStart * 1000
-            next.pause()               // decoded and ready: it can start at once
         }))
     }
-    function exact(player) { return (player.position + (player.playing ? (Date.now() - player.told) * player.playbackRate : 0)) / 1000 }
+    function exact(player) { return player.now() }
     // While both play, the new song is held on the beat of the old one.
     Timer {
         running: music.beating && music.playing; interval: 400; repeat: true
@@ -179,7 +171,7 @@ Item {
         outward.stop(); inward.stop(); Sound.part()
         const old = fading
         fading = null
-        if (old) { old.stop(); old.source = "" }
+        if (old) hush(old)
         one.part = two.part = 1
         if (beating) { ease.target = deck; ease.restart() }
         beating = false; plan = null
@@ -196,12 +188,12 @@ Item {
         return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(s % 60).padStart(2, "0")
     }
     readonly property real density: Qt.application.screens[0]?.devicePixelRatio ?? 1
-    /// The size a cover is really drawn at: the services keep every size of a picture.
+    /// The address of a cover for a place where it is shown half as large as "side": the services keep every size of a picture.
+    /// On an ordinary screen two of its dots make one, and the marks of a strong packing vanish in that; a dense screen shows
+    /// them all, so it gets a finer one. What is wide is cut to a square there, round what matters in it.
     function picture(url, side) {
         url = String(url ?? "")
-        // Asked for with a dense screen in mind; an ordinary one needs a little over half of that.
-        side = Math.round(side * Math.min(1, density * 0.625))
-        if (/googleusercontent\.com|ggpht\.com/.test(url)) return url.replace(/=(w\d+-h\d+|s\d+)[^=]*$/, `=w${side}-h${side}-l90-rj`)
+        if (/googleusercontent\.com|ggpht\.com/.test(url)) return url.replace(/=(w\d+-h\d+|s\d+)[^=]*$/, `=w${Math.round(side)}-h${Math.round(side)}-p-l${density > 1.3 ? 90 : 78}-rj`)
         return url
     }
     /// The first few covers of a list: one of them is its face.
@@ -210,6 +202,13 @@ Item {
     function byline(item) {
         if (item?.artists?.length) return item.artists.join(", ")
         return (item?.subtitle ?? "").split(/\s*[•·]\s*/).filter(part => part && !/^(композиция|песня|трек|видео|song|video)$|^[\d:]+$|прослушиван|просмотр|plays|views/i.test(part)).join(" · ")
+    }
+    // From which album the song is and of what year: what is left of the service's line when the singer is taken out of it.
+    function release(item) {
+        if (item?.album) return item.album
+        // "Singer • Album • 2019", sometimes with the kind in front: the singer is always first.
+        const left = (item?.subtitle ?? "").split(/\s*[•·]\s*/).filter(part => part && !/^(композиция|песня|трек|видео|song|video|canción|vídeo)$|^[\d:]+$|прослушиван|просмотр|plays|views|reproducc|visualiz/i.test(part))
+        return item?.artists?.length && left.length === 2 ? left[1] : ""
     }
     function plain(item) {
         return { id: item.id, kind: item.kind ?? "song", title: item.title, subtitle: item.subtitle ?? "", artists: Array.from(item.artists ?? []), image: item.image ?? "", duration: item.duration ?? 0, video: item.video ?? "", fresh: item.fresh === true }
@@ -242,24 +241,25 @@ Item {
         stayed = heard; heard = 0
         const before_ = queue[index - 1]
         if (smart && before_?.fresh) { missed = stayed < 30 ? missed + 1 : 0; if (missed === 2) { missed = 0; let k = 0; renew(queue.filter((item, n) => n <= index || !item.fresh || k++ % 2)); said(qsTr("Новых песен будет меньше")) } }
+        if (!joining) unsew()
         const flow = (blending || joining) && spareId === now.id, waits = plan
-        if (!flow) { settle(); deck.stop(); plan = null } else plan = waits
+        if (!flow) { settle(); hush(deck); plan = null } else plan = waits
         planned = ""
         Beat.forget()
         if (spareId === now.id) {
             const before = deck
             deck = spare; deckId = now.id; spareId = ""
             if (flow && joining) {
-                // The song before plays its last moment out and only then lets go.
-                fading = before; sink.target = before; before.part = 1; sink.duration = 1; lull.duration = 1200; outward.start()
-                deck.part = 1; ease.stop(); deck.bend = 1
+                // The song before has given its last sample already.
+                hush(before); before.part = deck.part = 1; ease.stop(); deck.bend = before.bend = 1
             } else if (flow) {
                 const two = plan, long_ = (two?.length ?? cross) * 1000 / pace, met = !!two && !two.plain
                 fading = before; sink.target = before; lull.duration = met ? long_ * 0.45 : 0; sink.duration = met ? long_ * 0.55 : long_; outward.start()
                 deck.part = 0; inward.target = deck; inward.duration = met ? long_ * 0.55 : long_; inward.start()
                 ease.stop(); beating = met; deck.bend = met ? two.ratio : 1
+                if (two) Sound.meet(before.seat, deck.seat, two.startAt)
             }
-            else { before.source = ""; ease.stop(); deck.bend = before.bend = 1; if (deck.position > 0) deck.position = 0 }
+            else { before.source = ""; ease.stop(); deck.bend = before.bend = 1; if (resumeAt > 0 || deck.position > 0) deck.position = resumeAt * 1000; resumeAt = 0 }
             loading = false
             Beat.listen(deck)
             if (start) deck.play()
@@ -275,7 +275,7 @@ Item {
     function load(now, mine, refresh) {
         const file = refresh && !Files.own(now) ? "" : Files.address(now)
         homely = !!file
-        if (file) { loading = false; deckId = now.id; deck.level = 1; Beat.listen(deck); deck.source = file; if (wanted) deck.play(); return }
+        if (file) { loading = false; deckId = now.id; deck.level = 1; put(file); return }
         if (Files.own(now) || !System.online) { tries = 9; return failed("") }
         loading = true
         Core.call("stream", { id: now.id, refresh: refresh }, (data, error) => {
@@ -283,21 +283,22 @@ Item {
             if (!data?.url) return failed(error)
             loading = false
             deckId = now.id
-            Beat.listen(deck)
-            deck.source = data.url
-            if (wanted) deck.play()
+            put(data.url)
             Core.call("loudness", { id: now.id }, level => { if (mine === turn) deck.level = quieten(level) })
         })
     }
+    function put(url) { Beat.listen(deck); deck.source = url; if (resumeAt > 0) { deck.position = resumeAt * 1000; resumeAt = 0 } if (wanted) deck.play() }
     // Loud songs are turned down to the others; quiet ones are never pushed up.
     function quieten(db) { const over = Number(db?.loudness ?? db); return over > 0 ? Math.max(0.25, Math.pow(10, -over / 20)) : 1 }
     function failed(text) {
         const now = song, mine = turn
         if (!now) return
-        if (tries < 1) { tries++; resumeAt = position; deckId = ""; deck.stop(); return load(now, mine, true) }
+        if (tries < 1) { tries++; resumeAt = position; deckId = ""; hush(deck); return load(now, mine, true) }
         loading = false; deckId = ""
         trouble = Files.own(now) && !Files.address(now) ? qsTr("Файла «") + now.title + qsTr("» больше нет на месте") : qsTr("Не удалось включить «") + now.title + "»"
-        said(trouble)
+        // A guest was refused: a sign-in opens the song, and it goes on from there.
+        if (!Bring.own.youtube && /limiting|guest playback|denied access/i.test(text ?? "")) offer(qsTr("YouTube просит войти, чтобы включить песню"), qsTr("Войти"), () => Bring.admit("youtube", () => { const at = queue.findIndex(one => one.id === now.id); if (at < 0) return; index = at; skipped = 0; open(true) }))
+        else said(trouble)
         // Two failures in a row look like no internet: on to the next song that is on this computer.
         const near = skipped >= 1 || !System.online ? queue.findIndex((item, n) => n > index && Files.has(item)) : -1
         if (wanted && near > 0) { said(qsTr("Похоже, нет интернета. Играю скачанное")); index = near; return open(true) }
@@ -317,7 +318,7 @@ Item {
     function seek(seconds) {
         if (led) return lead_(); 
         if (!deckId) { resumeAt = seconds; position = seconds; return }
-        Beat.forget()
+        Beat.forget(); unsew()
         position = seconds
         deck.position = Math.max(0, Math.min(seconds, duration - 0.5)) * 1000
         sought()
@@ -333,7 +334,7 @@ Item {
     function ended() {
         if (led) { wanted = false; return }
         if (stopAfter) { stopAfter = false; wanted = false; said(qsTr("Спокойной ночи")); return }
-        if (repeat === "one") { heard = mark = 0; noted = false; deck.position = 0; deck.play(); started(); return }
+        if (repeat === "one") { heard = mark = 0; noted = false; deck.play(); started(); return }
         if (index + 1 >= queue.length && repeat === "off" && !endless) { wanted = false; return }
         next()
     }
@@ -349,10 +350,10 @@ Item {
         if (!noted && heard > Math.min(30, duration / 2)) { noted = true; skipped = 0; note() }
         if (!spareId && duration && duration - position < (mixing ? 80 : 45) && Date.now() > readyAt) ready()
         if (mixing && spareId && wanted && !fading && repeat !== "one" && spare.duration > 0) think()
-        if (mixing && plan && wanted && !fading && !stopAfter && repeat !== "one") { if (position >= plan.startAt) blend(); return keepPlace() }
+        if (mixing && plan && wanted && !fading && !stopAfter && repeat !== "one") { if (position >= plan.startAt - 0.12) blend(); return keepPlace() }
         if (mixing && planned) return keepPlace()
         if (cross > 0 && wanted && !fading && !stopAfter && spareId && repeat !== "one" && duration > cross * 4 && duration - position < cross) blend()
-        if (cross === 0) sew()
+        sew()
         keepPlace()
     }
     function keepPlace() {
@@ -382,13 +383,13 @@ Item {
         const last = queue[queue.length - 1]
         if (!last || asking || led) return
         // After a file, or without the internet, more of the listener's own music follows.
-        const mine = () => { const known = new Set(queue.map(item => item.id)), rest = Files.all.filter(item => !known.has(item.id)).map(plain); mix(rest); return rest.slice(0, 20) }
+        const mine = () => { const known = new Fast.Set(queue.map(item => item.id)), rest = Files.all.filter(item => !known.has(item.id)).map(plain); mix(rest); return rest.slice(0, 20) }
         if (Files.own(last)) { const rest = mine(); if (rest.length) queue = queue.concat(rest); if (then) { if (rest.length) then(); else wanted = false } return }
         asking = true
         Core.call("catalog", { kind: "radio", value: last.id, language: Ui.language }, data => {
             asking = false
             if (queue[queue.length - 1]?.id !== last.id) return
-            const known = new Set(queue.map(item => item.id))
+            const known = new Fast.Set(queue.map(item => item.id))
             const fresh = data ? songsOf(data.sections?.[0]?.items).filter(item => !known.has(item.id) && welcome(item)).map(plain) : mine()
             if (fresh.length) queue = queue.concat(fresh)
             if (then) { if (fresh.length) then(); else { wanted = false; said(qsTr("Похожих песен не нашлось")) } }
@@ -397,7 +398,7 @@ Item {
     Timer { id: upkeep; interval: 1500; onTriggered: if (music.endless && music.index >= music.queue.length - 2) music.more() }
 
     // ---- Changing the queue
-    function renew(list, at) { queue = list; if (at !== undefined) index = at; spareId = ""; if (!fading) spare.source = ""; remember() }
+    function renew(list, at) { unsew(); queue = list; if (at !== undefined) index = at; spareId = ""; if (!fading) spare.source = ""; remember() }
     function playNext(items) { if (led) return lead_(); const add = songsOf(items).map(plain); if (!song) return play(add, 0); renew(queue.slice(0, index + 1).concat(add, queue.slice(index + 1))); said(qsTr("Сыграет следующей")) }
     function playLast(items) { if (led) return lead_(); const add = songsOf(items).map(plain); if (!song) return play(add, 0); renew(queue.concat(add)); said(qsTr("Добавлено в очередь")) }
     function drop(n) {
@@ -439,7 +440,7 @@ Item {
         for (const seed of seeds.slice(0, left)) Core.call("catalog", { kind: "radio", value: seed.id, language: Ui.language }, data => {
             found.push(songsOf(data?.sections?.[0]?.items).slice(1, 24))
             if (--left || !smart) return
-            const seen = new Set(queue.concat(history.slice(0, 300)).map(item => item.id)), fresh = []
+            const seen = new Fast.Set(queue.concat(history.slice(0, 300)).map(item => item.id)), fresh = []
             for (let n = 0; n < 24; n++) for (const list of found) { const item = list[n]; if (item && !seen.has(item.id) && welcome(item)) { seen.add(item.id); fresh.push(Object.assign(plain(item), { fresh: true })) } }
             const out = queue.slice(0, index + 1)
             let since = 0
@@ -459,7 +460,7 @@ Item {
     property var liked: Array.from(Store.get("liked") ?? [])
     property var history: Array.from(Store.get("history") ?? [])
     property var lists: Array.from(Store.get("lists") ?? [])
-    readonly property var likedIds: new Set(liked.map(item => item.id))
+    readonly property var likedIds: new Fast.Set(liked.map(item => item.id))
     function isLiked(item) { return !!item && likedIds.has(item.id) }
     function like(item) {
         if (!item) return
@@ -473,7 +474,7 @@ Item {
     function turnRepeat() { repeat = repeat === "off" ? "all" : repeat === "all" ? "one" : "off" }
     /// Back to the own queue after a room, silent and at its place.
     function restore(kept) {
-        settle(); turn++; deck.stop(); spare.stop(); deck.source = ""; spare.source = ""; deckId = spareId = ""; wanted = loading = false; trouble = ""
+        settle(); turn++; hush(deck); hush(spare); deckId = spareId = ""; wanted = loading = false; trouble = ""
         queue = kept?.queue ?? []; index = kept?.index ?? -1; position = mark = resumeAt = kept?.at ?? 0; remember()
     }
     property bool secret: false        // a private session: nothing heard is remembered or told
@@ -484,22 +485,27 @@ Item {
         Store.set("history", history)
     }
     // ---- What the listener never wants to be offered. It still plays when chosen by hand.
-    property var hidden: new Set(Store.get("hidden") ?? [])
-    property var blocked: new Set(Store.get("blocked") ?? [])      // names of artists, in small letters
+    property var hidden: new Fast.Set(Store.get("hidden") ?? [])
+    property var blocked: new Fast.Set(Store.get("blocked") ?? [])      // names of artists, in small letters
     function welcome(item) { return !Follow.byMachine(item) && !hidden.has(item.id) && !Array.from(item.artists ?? []).some(name => blocked.has(name.toLowerCase())) }
     property var hiddenNames: Store.get("hiddenNames") ?? {}         // what the hidden songs are called
     function shun(ids, names, item) {
         if (item) { const all = Object.assign({}, hiddenNames); all[item.id] = [item.title, item.artists?.[0] ?? "", item.image ?? ""]; hiddenNames = all; Store.set("hiddenNames", all) }
-        hidden = new Set(Array.from(hidden).concat(Array.from(ids ?? []))); blocked = new Set(Array.from(blocked).concat(Array.from(names ?? []).map(name => String(name).toLowerCase())))
+        hidden = new Fast.Set(Array.from(hidden).concat(Array.from(ids ?? []))); blocked = new Fast.Set(Array.from(blocked).concat(Array.from(names ?? []).map(name => String(name).toLowerCase())))
         Store.set("hidden", Array.from(hidden)); Store.set("blocked", Array.from(blocked))
         const left = queue.filter((item, n) => n <= index || !shunned(item, ids, names))
         if (left.length < queue.length) renew(left)
     }
     function shunned(item, ids, names) { return Array.from(ids ?? []).includes(item.id) || Array.from(item.artists ?? []).some(name => Array.from(names ?? []).some(one => one.toLowerCase() === name.toLowerCase())) }
-    function forgive(what) { hidden = new Set(Array.from(hidden).filter(one => one !== what)); blocked = new Set(Array.from(blocked).filter(one => one !== what)); Store.set("hidden", Array.from(hidden)); Store.set("blocked", Array.from(blocked)) }
+    /// One press: this song is not offered any more, or it is again.
+    function spurn(item) {
+        if (hidden.has(item.id)) { forgive(item.id); return said(qsTr("Снова буду предлагать эту песню")) }
+        shun([item.id], [], item); undo(qsTr("Эту песню больше не предложу"), () => forgive(item.id))
+    }
+    function forgive(what) { hidden = new Fast.Set(Array.from(hidden).filter(one => one !== what)); blocked = new Fast.Set(Array.from(blocked).filter(one => one !== what)); Store.set("hidden", Array.from(hidden)); Store.set("blocked", Array.from(blocked)) }
     /// The hidden songs with their names; an old one is looked for among the songs known here.
     function hiddenList() {
-        const known = new Map()
+        const known = new Fast.Map()
         for (const list of [history, liked, ...lists.map(one => one.songs)]) for (const item of list) if (hidden.has(item.id)) known.set(item.id, item)
         return Array.from(hidden).reverse().map(id => { const named = hiddenNames[id], item = known.get(id); return { id: id, title: named?.[0] ?? item?.title ?? qsTr("Песня без названия"), artist: named?.[1] ?? item?.artists?.[0] ?? "", image: named?.[2] ?? item?.image ?? "" } })
     }
@@ -527,7 +533,7 @@ Item {
 
     // ---- What was playing comes back after a restart, silent and at its place
     function remember() { if (visiting) return; Store.set("last", { queue: queue.slice(Math.max(0, index - 50), index + 150), index: Math.min(index, 50), at: 0 }) }
-    function leave() { one.stop(); two.stop(); const last = Store.get("last"); if (last && song && !visiting) Store.set("last", { queue: last.queue, index: last.index, at: position }) }
+    function leave() { const at = position, last = Store.get("last"); hush(one); hush(two); if (last && song && !visiting) Store.set("last", { queue: last.queue, index: last.index, at: at }) }
     Component.onCompleted: {
         Beat.listen(two); Beat.listen(one)
         Core.call("prepare", {})

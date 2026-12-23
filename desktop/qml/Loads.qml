@@ -37,21 +37,70 @@ Item {
     property real later: 0             // when to start, in seconds since 1970
     readonly property var sizes: info ? Sums.sizes(info.formats, info.duration ?? 0, container) : ({})
     property int turn: 0
-    onLinksChanged: { turn++; info = null; trouble = ""; whole = false; only = from = to = ""; gif = chapters = again = daily = false; later = limit = 0; looking = links.length === 1; if (looking) soon.restart(); else soon.stop() }
+    onLinksChanged: { turn++; info = null; trouble = ""; whole = false; only = from = to = ""; gif = chapters = again = daily = false; later = limit = 0; looking = links.length === 1; if (looking) soon.restart(); else soon.stop(); grant() }
     Timer { id: soon; interval: 220; onTriggered: root.look() }
     function look() {
         const mine = ++turn, url = links[0]
         if (!url) return
         const done = (data, error) => {
             if (mine !== turn) return
-            looking = false; info = data; trouble = data ? "" : Sums.trouble(/sign in|login|private/i.test(error) ? "Authentication" : /unsupported url/i.test(error) ? "Unsupported" : /unavailable|removed/i.test(error) ? "Unavailable" : "", error.replace(/^Could not check the link:\s*/, ""))
+            looking = false; info = data; trouble = data ? "" : Sums.trouble(/sign in|logged|login|private/i.test(error) ? "Authentication" : /unsupported url/i.test(error) ? "Unsupported" : /unavailable|removed/i.test(error) ? "Unavailable" : "", error.replace(/^Could not check the link:\s*/, ""))
             if (data) { if (data.isList) whole = true; know(url, data) }
+            // How many chapters there are is said a little later than the rest.
+            if (data && !data.isList && Sums.videoId(url)) Ui.ask("loadsChapters", { text: url }, count => { if (mine === turn && info && count > 0) info = Object.assign({}, info, { chapterCount: count }) })
         }
         Ui.ask("loadsLook", { text: url }, done)
+        // YouTube answers at once. Of other sites some give the name and the picture long before the rest.
+        if (!Sums.videoId(url) && !names[url]) Ui.ask("loadsName", { text: url }, data => { if (data && mine === turn && looking) know(url, data) })
     }
+
+    // ---- Words instead of a link: what YouTube finds by them
+    readonly property string words: links.length || /^\s*(https?:|www\.)/i.test(text) ? "" : text.trim().replace(/\s+/g, " ").slice(0, 200)
+    property var found: []             // films, lists and channels
+    property string further: ""        // the next page of them
+    property bool searching: false
+    property string lost: ""           // why nothing was found
+    onWordsChanged: { further = lost = ""; if (words.length > 1) { searching = true; pause.restart() } else { pause.stop(); searching = false; found = [] } }
+    Timer { id: pause; interval: 320; onTriggered: root.search() }
+    function search(more) {
+        const mine = words, token = more ? further : ""
+        if (mine.length < 2 || more && !token) return
+        pause.stop(); searching = true
+        Ui.ask("cinemaSearch", token ? { more: token, language: Ui.language } : { query: mine, kind: "", language: Ui.language }, (data, error) => {
+            if (mine !== words) return
+            searching = false; further = data?.more ?? ""
+            const all = more ? found : [], had = new Set(all.map(one => one.id))
+            found = all.concat(Array.from(data?.items ?? []).filter(one => !had.has(one.id)))
+            lost = !data ? qsTr("YouTube не ответил. Проверьте интернет") : found.length ? "" : qsTr("Ничего не нашлось")
+        })
+    }
+    function address(one) { return "https://www.youtube.com/" + (one.kind === "list" ? "playlist?list=" : one.kind === "channel" ? "channel/" : "watch?v=") + one.id }
+    /// A press on what was found puts its link into the slot; what is known of it already is shown at once.
+    function pick(one) { const url = address(one); if (!names[url]) know(url, { title: one.title, channel: one.channel ?? "", thumbnail: one.image ?? "", duration: one.seconds ?? 0 }); before = words; text = url }
+    property string before: ""         // the words that led to the link in the slot: the cross brings them back
+    function wipe() { const back = before; before = ""; text = links.length ? back : "" }
     // Names and pictures of the links, for the rows of the queue.
     property var names: Store.get("loadsNames") ?? {}
     function know(url, data) { const all = Object.assign({}, names); all[url] = [data.title, data.channel ?? "", data.thumbnail ?? "", data.duration ?? 0]; const keys = Object.keys(all); if (keys.length > 400) delete all[keys[0]]; names = all; Store.set("loadsNames", all) }
+
+    // ---- A ready way of downloading, chosen before there is a link: the slot then says what to bring, and the link gets it at once.
+    readonly property var wishes: [
+        { id: "song", sign: "note", name: qsTr("Музыка из видео"), note: qsTr("Только звук, с обложкой и именем"), hint: qsTr("Ссылка на клип, концерт или подкаст") },
+        { id: "best", sign: "film", name: qsTr("Видео как есть"), note: qsTr("Самое высокое качество, что есть"), hint: qsTr("Ссылка на видео") },
+        { id: "piece", sign: "cut", name: qsTr("Кусок видео"), note: qsTr("С какой по какую минуту"), hint: qsTr("Ссылка на видео, из которого нужен кусок") },
+        { id: "gif", sign: "photo", name: qsTr("GIF из видео"), note: qsTr("До минуты, для чата"), hint: qsTr("Ссылка на видео, из которого будет GIF") },
+        { id: "list", sign: "list", name: qsTr("Плейлист целиком"), note: qsTr("Из списка берётся только новое"), hint: qsTr("Ссылка на плейлист, альбом или канал") },
+        { id: "follow", sign: "bell", name: qsTr("Следить за каналом"), note: qsTr("Новое скачается само"), hint: qsTr("Ссылка на канал или плейлист") }]
+    property string wish: ""
+    readonly property int wished: wishes.findIndex(one => one.id === wish)
+    function want(id) { wish = wish === id ? "" : id; grant() }
+    function grant() {
+        if (!links.length || !wish) return
+        if (wish === "song") choose("sound", true)
+        else if (wish === "best") { choose("sound", false); choose("film", "best") }
+        else if (wish === "gif") { choose("sound", false); gif = true }
+        else if (wish === "list" && links.length === 1) whole = true
+    }
 
     /// What the piece is, or why it cannot be.
     readonly property var piece: {
@@ -63,24 +112,35 @@ Item {
         return { start: a, end: b }
     }
     function add() {
+        page = "new"
         if (!links.length) return
         if (piece?.error) return Music.said(piece.error)
+        if (gif && !piece) return Music.said(qsTr("Для GIF нужно начало и конец, не больше минуты"))
         const options = { folder: place, quality: quality, container: container, subtitles: subtitles && !sound, sponsorblock: clean, rateMbps: rate, archive: whole && !again, playlist: whole && links.length === 1, playlistItems: whole ? only.replace(/\s/g, "") : "", splitChapters: chapters, nameRule: "title", folderRule: whole ? "playlist" : "manual" }
         if (piece) { options.clipStart = piece.start; options.clipEnd = piece.end; options.clipFormat = gif ? "gif" : "source"; options.quality = gif ? "480" : options.quality }
         const count = links.length, at = later
         Core.call("loadsAdd", { text: links.join("\n"), options: options, parallel: together, at: at || null, limit: limit ? limit * 60 : null, daily: daily && limit > 0 }, (added, error) => {
             if (added === null) return Music.said(/Playlist items/.test(error) ? qsTr("Номера пишутся так: 1-10,15") : /folder/i.test(error) ? qsTr("Не получилось открыть папку") : qsTr("Не получилось добавить: ") + error)
             Music.said(!added ? qsTr("Это уже в очереди") : at ? qsTr("Начну в ") + Qt.formatTime(new Date(at * 1000), "HH:mm") : count > 1 ? qsTr("Добавлено: ") + added : qsTr("Скачиваю"))
-            if (added) text = ""
+            if (added) { text = ""; wish = "" }
         })
     }
 
     /// A link that came from elsewhere, taken with the choices made here.
     function bring(url) { open(); Core.call("loadsAdd", { text: url, options: { folder: place, quality: quality, container: container, subtitles: subtitles && !sound, sponsorblock: clean, rateMbps: rate, archive: false, playlist: false, nameRule: "title", folderRule: "manual" }, parallel: together, at: null }, (added, error) => { if (added === null) Music.said(qsTr("Ссылка с телефона не добавилась: ") + error) }) }
 
+    /// A song of the player's, for the listening without the internet: its sound, in the format chosen for music.
+    function bringSong(song) {
+        const url = "https://music.youtube.com/watch?v=" + song.id
+        know(url, { title: song.title, channel: Music.byline(song), thumbnail: song.image, duration: song.duration })
+        open(); Core.call("loadsAdd", { text: url, options: { folder: place, quality: root.song, container: container, subtitles: false, sponsorblock: false, rateMbps: rate, archive: false, playlist: false, nameRule: "title", folderRule: "manual" }, parallel: together, at: null }, (added, error) => Music.said(added === null ? qsTr("Не получилось добавить: ") + error : qsTr("Скачиваю: ") + song.title))
+    }
+
     // ---- The queue
     property var jobs: []
-    property string tab: "all"
+    property string page: "new"        // "new", "now", "done", "bad" or "follow": what the menu shows
+    readonly property string tab: page === "new" ? "all" : page
+    onBrokenChanged: if (!broken && page === "bad") page = "done"
     onTabChanged: sync()
     readonly property int running: jobs.filter(one => one.status === "running").length
     readonly property int waiting: jobs.filter(one => Sums.group(one.status) === "now").length
@@ -100,8 +160,18 @@ Item {
             file: job.file, name: job.name, quality: job.quality, audio: Sums.isAudio(job.quality), box: job.container, folder: job.folder, list: job.playlist, files: job.files, bytes: job.bytes, length: job.duration || known[3] || 0, live: job.live, since: job.since, scheduled: job.scheduled ?? 0,
             wrong: job.error ? Sums.trouble(job.error.kind, job.error.line) : "", sign: job.error?.kind === "Authentication", stage: job.stage ?? "", again: job.archived > 0 }
     }
+    // What has come: the last ones for the first page, all of them by days. The lists change only when something came or went,
+    // not with every number of the queue.
+    property var got: []
+    readonly property string taken: jobs.map(one => Sums.videoId(one.url)).join(" ")      // changes only when a link came or went
+    property string gotKey: ""
+    function gather() {
+        const all = jobs.filter(one => Sums.group(one.status) === "done"), key = all.map(one => one.id + one.status).join(" ")
+        if (key !== gotKey) { gotKey = key; got = all.map(one => Object.assign(flat(one), { at: one.at || 0 })).sort((a, b) => b.at - a.at) }
+    }
     function sync() {
-        const now = jobs.filter(one => tab === "all" || Sums.group(one.status) === tab).map(flat), wanted = new Set(now.map(one => one.task))
+        gather()
+        const now = tab === "done" ? [] : jobs.filter(one => { const group = Sums.group(one.status); return tab === "all" ? group !== "done" : group === tab }).map(flat), wanted = new Set(now.map(one => one.task))
         for (let n = tasks.count - 1; n >= 0; n--) if (!wanted.has(tasks.get(n).task)) tasks.remove(n)
         now.forEach((row, n) => {
             let at = -1
@@ -147,7 +217,7 @@ Item {
         Core.call("watchAdd", { url: links[0], artist: artist, options: { folder: place, quality: quality, container: container, subtitles: subtitles && !sound, sponsorblock: clean, rateMbps: rate, archive: true, playlist: false, nameRule: "title", folderRule: "playlist" } }, (list, error) => {
             watching = false
             if (!list) return Music.said(/already/.test(error) ? qsTr("За этим вы уже следите") : /no list|no releases/.test(error) ? qsTr("По этой ссылке нет списка, за которым можно следить") : qsTr("Не получилось: ") + error)
-            watched = Array.from(list); text = ""; Music.said(qsTr("Слежу. Новое скачается само"))
+            watched = Array.from(list); text = ""; wish = ""; Music.said(qsTr("Слежу. Новое скачается само"))
         })
     }
     function unwatch(id) { Core.call("watchDrop", { id: id }, list => { if (list) watched = Array.from(list) }) }
@@ -179,10 +249,20 @@ Item {
     }
     function act(id, action) { Core.call("loadsDo", { id: id, action: action }, (data, error) => { if (error) Music.said(qsTr("Сейчас это не получится")) }) }
     function move(id, to) { Core.call("loadsMove", { id: id, to: to }) }
-    function drop(id, file) { Core.call("loadsDrop", { id: id, file: file }, (data, error) => { if (error) Music.said(qsTr("Не получилось убрать")); else if (file) Music.said(qsTr("Файл в корзине Windows")) }) }
-    function clear() { Core.call("loadsClear", {}) }
+    function drop(id, file) { Core.call("loadsDrop", { id: id, file: file }, (data, error) => { if (error) Music.said(qsTr("Не получилось убрать")); else if (file) Music.said(qsTr("Файл в корзине")) }) }
+    function clear() { Core.call("loadsClear", {}, (data, error) => { if (!error) Music.said(qsTr("Список очищен, файлы на месте")) }) }
     function pauseAll() { for (const one of jobs) if (["running", "queued"].includes(one.status) && !one.live) act(one.id, "pause") }
     function resumeAll() { for (const one of jobs) if (one.status === "paused") act(one.id, "resume"); else if (one.status === "interrupted") act(one.id, "retry") }
+    /// What can be done with one of them.
+    function ask(row, at) {
+        const waits = row.status === "queued" || row.status === "paused", done = row.group === "done", bad = row.group === "bad"
+        Ui.menu(null, { choices: () => (row.url ? [["link", qsTr("Скопировать ссылку"), () => { System.copyText(row.url); Music.said(qsTr("Ссылка скопирована")) }], ["globe", qsTr("Открыть страницу"), () => Qt.openUrlExternally(row.url)]] : [])
+            .concat(done && row.file ? [["folder", qsTr("Показать в папке"), () => System.reveal(row.file)]] : [], waits ? [["after", qsTr("Раньше в очереди"), () => move(row.task, "up")], ["list", qsTr("Позже в очереди"), () => move(row.task, "down")]] : [],
+                done && row.again ? [["loop", qsTr("Скачать ещё раз"), () => act(row.task, "again")]] : [], [["words", qsTr("Журнал"), () => Core.call("loadsLog", { id: row.task }, log => { System.copyText(Array.from(log ?? []).join("\n")); Music.said(qsTr("Журнал скопирован в буфер")) })]],
+                done || bad ? [["close", qsTr("Убрать из списка"), () => drop(row.task, false)]] : [], done && row.file ? [["trash", qsTr("Удалить файл"), () => drop(row.task, true)]] : []) }, at)
+    }
+    /// One line about a finished one: whose it is, what kind of file and how large.
+    function about(row) { return row.status === "skipped" ? qsTr("Уже было скачано") : [row.by, row.list ? Ui.plural(row.files, qsTr("файл"), qsTr("файла"), qsTr("файлов")) : row.audio ? row.quality.toUpperCase() : (/\.([^.]+)$/.exec(row.name)?.[1] ?? "").toUpperCase(), row.list ? "" : Sums.bytes(row.bytes)].filter(one => one).join(" · ") }
     /// A finished file: a song plays here, anything else in the program Windows has for it.
     function play(row) {
         const url = String(System.address(row.file))

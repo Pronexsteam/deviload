@@ -14,5 +14,5 @@ void main() {
   vec3 o = a.rgb * vec3(0.60, 0.66, 0.78) * (one * 0.105 + two * 0.050) + b.rgb * low * (0.10 + beat * 0.12);
   // Under the words the sea stays dark.
   o *= mix(0.40, 1., smoothstep(0.25, 0.80, qt_TexCoord0.x)); o += b.rgb * 0.060 * exp(-r * 2.2) * (0.6 + beat * 1.6) + vec3(0.0045, 0.0045, 0.006);
-  o += (hash(gl_FragCoord.xy + fract(time)) - 0.5) / 160.; fragColor = vec4(o, 1.) * qt_Opacity;
+  o += (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 255.; fragColor = vec4(o, 1.) * qt_Opacity;
 }

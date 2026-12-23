@@ -1,5 +1,6 @@
 // What the file library works out by itself: names, order, sums. No drawing and no disk here.
 import { named, clock, bytes } from "./loads.mjs";
+import { Set, Map } from "./fast.mjs";
 export { clock, bytes };
 export const KINDS = [["all", qsTr("Всё")], ["video", qsTr("Видео")], ["audio", qsTr("Музыка")], ["photo", qsTr("Фото")]];
 export const SORTS = [["new", qsTr("Сначала новые")], ["old", qsTr("Сначала старые")], ["big", qsTr("Сначала большие")], ["long", qsTr("Сначала длинные")], ["name", qsTr("По названию")], ["by", qsTr("По каналу")], ["list", qsTr("По спискам")]];

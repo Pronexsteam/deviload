@@ -2,16 +2,14 @@
 layout(location = 0) in vec2 qt_TexCoord0;
 layout(location = 0) out vec4 fragColor;
 layout(std140, binding = 0) uniform buf { mat4 qt_Matrix; float qt_Opacity; float time; float beat; float hole; vec4 accent; vec4 b; };
-float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
-float noise(vec2 p) {
-  vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
-  return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
-}
-// The cover shines on the air round it: a soft light, stronger where its slow currents gather, with a thin lit edge.
+layout(binding = 1) uniform sampler2D shape;
+// The cover itself is the lamp: every side of it throws its own colour on the air round it. No ring is drawn, the light only falls.
 void main() {
-  vec2 p = qt_TexCoord0 * 2. - 1.; float r = length(p), out_ = max(r - hole, 0.); vec2 way = p / max(r, 0.001);
-  float one = noise(way * 1.3 + vec2(time * 0.10, 3.)), two = noise(way * 1.7 + vec2(7., time * -0.08)), wide = 0.75 + 0.9 * one + beat * 0.45;
-  float near = exp(-out_ * 15. / wide) * 0.50, air = exp(-out_ * 4.6 / wide) * 0.26, v = (near + air) * (0.55 + 0.75 * two + beat * 0.5);
-  vec3 c = mix(accent.rgb, b.rgb, smoothstep(0.35, 0.75, one) * 0.55) * v + mix(accent.rgb, vec3(1.), 0.6) * exp(-out_ * 120.) * 0.40;
-  float cut = smoothstep(hole - 0.008, hole + 0.002, r) * smoothstep(1., 0.72, r); c *= cut; c += (hash(gl_FragCoord.xy) - 0.5) / 200. * cut; fragColor = vec4(c, max(c.r, max(c.g, c.b)) * 0.45) * qt_Opacity;
+  vec2 p = (qt_TexCoord0 * 2. - 1.) / hole; float r = max(length(p), 1.), l = log2(r), t = time * 0.12; vec2 way = p / r;
+  vec4 near = texture(shape, way * 0.40 + 0.5), wide = textureLod(shape, way * 0.24 + 0.5, 1.); vec3 c = mix(mix(accent.rgb, b.rgb, 0.5 + 0.5 * way.x), mix(near.rgb, wide.rgb, smoothstep(0., 0.7, l)), near.a);
+  // A dark side shines too, weaker: half of the way to one strength for all.
+  c *= c; c *= mix(1., 0.50 / max(max(c.r, max(c.g, c.b)), 0.03), 0.55);
+  c *= (0.60 * exp2(-9. * l) + 0.15 * exp2(-2.6 * l)) * (0.75 + 0.25 * sin(atan(way.y, way.x) * 2. + t) * sin(t * 1.7) + 0.7 * beat);
+  c = pow(0.8 * (1. - exp(-c * 1.25)), vec3(1. / 2.2)) * smoothstep(1. / hole, 1. / hole * 0.55, r); c += (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 255.;
+  float cut = smoothstep(0.985, 0.995, length(p)); fragColor = vec4(c, max(c.r, max(c.g, c.b)) * 0.7) * cut * qt_Opacity;
 }

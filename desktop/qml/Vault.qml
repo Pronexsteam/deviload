@@ -1,12 +1,13 @@
 pragma Singleton
 import QtQuick
 import "vault.mjs" as Sums
+import "fast.mjs" as Fast
 // The file library: everything downloaded or added here, and Deviload's files beside it. Deviload's records are never changed.
 Item {
     id: root
     property var items: []
-    property var map: new Map()
-    property var marks: new Map()                              // key -> { fav, group, tags }
+    property var map: new Fast.Map()
+    property var marks: new Fast.Map()                              // key -> { fav, group, tags }
     property var own: Store.get("vaultMarks") ?? ({})          // by the file's place
     property var theirs: ({})
     property var hidden: Array.from(Store.get("vaultHidden") ?? [])
@@ -33,7 +34,7 @@ Item {
     readonly property var groups: Sums.groups(items, marks)
     readonly property int loved: { let count = 0; for (const one of marks.values()) if (one.fav) count++; return count }
     readonly property int lost: items.filter(item => item.gone).length
-    readonly property var names: { const all = new Set(); for (const one of marks.values()) for (const tag of one.tags) all.add(tag); return Array.from(all).sort((a, b) => a.localeCompare(b)) }
+    readonly property var names: { const all = new Fast.Set(); for (const one of marks.values()) for (const tag of one.tags) all.add(tag); return Array.from(all).sort((a, b) => a.localeCompare(b)) }
     readonly property alias rows: rows
     ListModel { id: rows }
     property var shown: []
@@ -52,7 +53,7 @@ Item {
             if (!data) return Music.said(qsTr("Не получилось прочитать библиотеку"))
             theirs = Sums.placed(data.marks)
             // Most of them are the same as before, and what was worked out for them stays.
-            const old = new Map(); for (const list of [items, away]) for (const item of list) old.set(item.key, item)
+            const old = new Fast.Map(); for (const list of [items, away]) for (const item of list) old.set(item.key, item)
             take(Array.from(data.items).map(item => { const was = old.get(item.key); return was && was.file === item.file && was.bytes === item.bytes && was.gone === item.gone && was.duration === item.duration && was.at === item.at ? was : Sums.ready(item) }))
             if (items.some(item => !item.measured && !item.gone && item.key[0] === "o")) measure()
         })
@@ -60,29 +61,29 @@ Item {
     property bool measuring: false
     function measure() { if (measuring) return; measuring = true; Core.call("shelfMeasure", {}, count => { measuring = false; if (count > 0) read() }) }
     function take(all) {
-        const out = new Set(hidden)
+        const out = new Fast.Set(hidden)
         away = out.size ? all.filter(item => out.has(item.spot)) : []
         const seen = away.length ? all.filter(item => !out.has(item.spot)) : all
-        const next = new Map(); for (const item of seen) next.set(item.key, item)
+        const next = new Fast.Map(); for (const item of seen) next.set(item.key, item)
         map = next; items = seen; remark()
         // A song keeps the site's own mark, so its words are found; a second file of the same song goes by its own.
-        const names = new Map(), taken = new Set()
+        const names = new Fast.Map(), taken = new Fast.Set()
         for (const item of seen) { const id = item.again ? Loads.idOf(item.url) : "", one = id && !taken.has(id) ? id : "file:" + item.key; taken.add(one); names.set(item.key, one) }
         ids = names
-        Files.loose = new Map(seen.filter(item => item.kind === "audio" && !item.gone).map(item => [songId(item), { file: item.file }]))
+        Files.loose = new Fast.Map(seen.filter(item => item.kind === "audio" && !item.gone).map(item => [songId(item), { file: item.file }]))
         picked = picked.filter(key => next.has(key))
         sync()
         if (awaited) show(awaited)
     }
-    function remark() { const next = new Map(); for (const item of items) next.set(item.key, Sums.mark(item, own, theirs)); marks = next }
+    function remark() { const next = new Fast.Map(); for (const item of items) next.set(item.key, Sums.mark(item, own, theirs)); marks = next }
     function sync() {
-        if (only.startsWith("=") && !groups.some(one => one[0] === only.slice(1)) || only === "gone" && !lost || only === "fav" && !loved) { only = ""; return }
+        if (only.startsWith("=") && !groups.some(one => one[0] === only.slice(1)) || only === "gone" && !lost) { only = ""; return }
         shown = twins ? twins.list.map(one => map.get(one.key)).filter(item => item) : Sums.chosen(items, marks, { text: text, kind: kind, only: only, sort: sort })
         const want = shown.map(item => item.key), now = laid
         laid = want.slice()
         const how = Sums.change(now, want)
         if (how === "all" || Math.abs(want.length - now.length) > 150) { rows.clear(); if (want.length) rows.append(want.map(key => ({ key: key }))); return }
-        const wanted = new Set(want)
+        const wanted = new Fast.Set(want)
         for (let n = now.length - 1; n >= 0; n--) if (!wanted.has(now[n])) { rows.remove(n); now.splice(n, 1) }
         want.forEach((key, n) => {
             if (now[n] === key) return
@@ -153,7 +154,7 @@ Item {
         let left = keys.slice(), failed = 0
         const next = () => {
             const key = left.shift()
-            if (!key) { Music.said(failed ? failed === keys.length ? qsTr("Не получилось удалить: файл занят или его уже нет") : qsTr("Не удалось удалить: ") + failed : keys.length > 1 ? qsTr("Файлы в корзине Windows") : qsTr("Файл в корзине Windows")); twins = null; return read() }
+            if (!key) { Music.said(failed ? failed === keys.length ? qsTr("Не получилось удалить: файл занят или его уже нет") : qsTr("Не удалось удалить: ") + failed : keys.length > 1 ? qsTr("Файлы в корзине") : qsTr("Файл в корзине")); twins = null; return read() }
             Core.call("shelfTrash", { key: key }, (data, error) => { if (error) failed++; next() })
         }
         next()
@@ -184,7 +185,7 @@ Item {
     // ---- Opening
     property string now: ""                                     // what the viewer shows
     property var places: Store.get("vaultAt") ?? ({})           // where each film was left: [seconds, length]
-    property var ids: new Map()
+    property var ids: new Fast.Map()
     function songId(item) { return ids.get(item.key) ?? "file:" + item.key }
     function song(item) { return { id: songId(item), kind: "song", title: Files.named(item.title, item.channel), subtitle: item.channel, artists: item.channel ? [item.channel] : [], album: "", image: faces[item.key] ?? "", duration: Math.round(item.duration) } }
     function start(key) {
@@ -209,6 +210,11 @@ Item {
         if (Sums.resume(at, length)) next[name] = [Math.round(at), Math.round(length)]
         const all = Object.keys(next); if (all.length > 500) delete next[all[0]]
         places = next; Store.set("vaultAt", places)
+    }
+    // Begun and not finished, the last first: the places are kept in the order they were left.
+    readonly property var begun: {
+        const by = new Fast.Map(); for (const item of items) if (item.kind === "video" && !item.gone) by.set(item.spot, item)
+        return Object.keys(places).reverse().map(spot => by.get(spot)).filter(item => item && leftOf(item) > 0).slice(0, 12)
     }
     function leftOf(item) { const one = item ? places[Sums.place(item.file)] : null; return one ? Sums.resume(one[0], one[1]) : 0 }
 

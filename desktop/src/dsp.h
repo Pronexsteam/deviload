@@ -16,8 +16,8 @@ struct Filter {
   float b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0;
   Frame s1, s2;
   // RBJ's peaking filter, Q 0.7: the one browsers have.
-  void set(double place, double db) {
-    const double a = std::pow(10., db / 40), w = Tau * place / Rate, alpha = std::sin(w) / 1.4, c = std::cos(w), n = 1 + alpha / a;
+  void set(double place, double db, double rate = Rate) {
+    const double a = std::pow(10., db / 40), w = Tau * std::min(place, rate * 0.45) / rate, alpha = std::sin(w) / 1.4, c = std::cos(w), n = 1 + alpha / a;
     b0 = float((1 + alpha * a) / n); b1 = float(-2 * c / n); b2 = float((1 - alpha * a) / n); a1 = b1; a2 = float((1 - alpha / a) / n);
   }
   double at(double w) const {
@@ -84,7 +84,15 @@ class Deck {
   void trim() { if (at > 24000) { const size_t n = size_t(at) - 4; kept.erase(kept.begin(), kept.begin() + std::min(n, kept.size())); at -= double(n); } }
   // WSOLA: pieces of 20 ms, each started where it fits the one before best.
   bool stretch(double rate) {
-    if (kept.size() < size_t(at) + Look + Hop + Lap + 1) return false;
+    if (kept.size() < size_t(at) + Look + Hop + Lap + 1) {
+      // The last crumbs of a song are too short to be fitted: they go as they are.
+      const size_t end = kept.size() - std::min(extra, kept.size()), from = size_t(at);
+      if (!whole || from >= end) return false;
+      made.assign(kept.begin() + ptrdiff_t(from), kept.begin() + ptrdiff_t(end)); given = 0;
+      for (size_t n = 0; n < made.size() && n < tail.size(); n++) { const float part = (n + 0.5f) / Lap; made[n] = {tail[n].l + (made[n].l - tail[n].l) * part, tail[n].r + (made[n].r - tail[n].r) * part}; }
+      tail.clear(); at = double(end);
+      return true;
+    }
     const size_t from = size_t(at);
     size_t best = 0;
     if (!tail.empty()) {
@@ -130,24 +138,41 @@ public:
   float gain = 0, aim = 0;
   double speed = 1;          // how fast the song goes
   bool bent = false;         // the pitch goes with it
+  bool held = false;         // it waits: a pause, or a song that has not begun
+  bool whole = false;        // its last sample is here already
+  double tip = 0;            // the second of the song where what has come ends
+  double rate = Rate;        // samples in a second of it
   int starved = 0;
   double waiting() const { return std::max(0., double(kept.size()) - at) + double(made.size() - given); }
   bool sounds() const { return running; }
+  /// Where in the song the next sample to be played is, in seconds.
+  double place() const { return tip - (std::max(0., double(kept.size() - extra) - at) + double(made.size() - given) * speed) / rate; }
   void push(const Frame *from, size_t count) { trim(); kept.insert(kept.end(), from, from + count); }
+  void push(const Frame *from, size_t count, double second) { push(from, count); tip = second + double(count) / rate; }
   /// Said its last: nothing of it may ring on.
   void mute() { jumped = false; last = bump = {}; }
   /// The song jumped: what waited belongs to another moment.
-  void cut() { kept.clear(); made.clear(); tail.clear(); at = 0; given = 0; extra = 0; running = false; jumped = true; since = 0; }
+  void cut() { kept.clear(); made.clear(); tail.clear(); at = 0; given = 0; extra = 0; running = whole = false; jumped = true; since = 0; }
   /// The first samples of the next song, only to round the last curve with.
   void peek(const Deck &after) { if (!extra && after.kept.size() > 3) { kept.insert(kept.end(), after.kept.begin(), after.kept.begin() + 3); extra = 3; } }
   double beyond() const { return std::max(0., at - double(kept.size() - extra)); }
   int way(double device) const { return speed != 1 && !bent ? 2 : speed * device != 1 ? 1 : 0; }
   /// Straight after another song, with no break in the wave and at full strength.
   void begin(double device, double from) { at = from; gain = aim; mode = way(device); last = bump = {}; since = 0; running = waiting() > 0; jumped = !running; }
-  /// `device`: our second against the device's. With `whole` nothing more will come: answers where the song ran out.
-  int mix(Frame *out, int count, double device, bool whole = false) {
+  /// Silence, and before it the last of the wave: it fades in a few milliseconds.
+  int rest(Frame *out, int count) {
+    if (jumped) { bump = {last.l + bump.l, last.r + bump.r}; last = {}; jumped = false; }
+    if (bump.l || bump.r) for (int n = 0; n < count; n++) { out[n].l += bump.l * gain; out[n].r += bump.r * gain; bump = {bump.l * 0.992f, bump.r * 0.992f}; }
+    if (std::abs(bump.l) + std::abs(bump.r) < 1e-7f) bump = {};
+    gain = aim;
+    return count;
+  }
+  /// `device`: our second against the device's. Answers where the song ran out, when it is `whole`.
+  int mix(Frame *out, int count, double device) {
+    if (held && running) { running = false; jumped = true; }
     const double own = speed;
     const int how = way(device);
+    if (held) return rest(out, count);
     if (whole && !running) { if (waiting() < 3) return 0; running = jumped = true; }
     if (how != mode) { if (mode == 2) { made.clear(); tail.clear(); given = 0; } mode = how; jumped = true; }
     if (!running) { if (waiting() < need * std::max(1., own) + (how == 2 ? Look + Hop + Lap : 0)) { if (jumped) { bump = {last.l + bump.l, last.r + bump.r}; last = {}; jumped = false; } } else running = jumped = true; }
@@ -161,7 +186,7 @@ public:
       // A break in the wave would click: the difference fades away in a few milliseconds.
       if (jumped) { bump = {last.l + bump.l - f.l, last.r + bump.r - f.r}; jumped = false; }
       last = f;
-      gain += (aim - gain) * 0.0025f;
+      gain += (aim - gain) * 0.0025f; if (std::abs(aim - gain) < 2e-5f) gain = aim;
       out[n].l += (f.l + bump.l) * gain; out[n].r += (f.r + bump.r) * gain;
       bump = {bump.l * 0.992f, bump.r * 0.992f};
     }
@@ -184,12 +209,18 @@ public:
   std::array<double, Bands> bands{};
   double reverb = 0, orbit = 0;      // the share of the room; seconds of one turn
   double device = 1;
+  double rate = Rate;                // samples in a second of what is mixed here
+  void tuneTo(double samples) { rate = samples; fresh = true; for (Deck &deck : decks) deck.rate = samples; }
   bool open = false;
   // Two songs without a gap: the second waits for the last sample of the first.
   int first = -1, second = -1, idle = 0;
-  bool whole = false;
-  void join(int a, int b) { first = a; second = b; idle = 0; whole = false; }
-  void part() { first = second = -1; }
+  void join(int a, int b) { first = a; second = b; idle = 0; starts = -1; }
+  // Or the second begins on a second of the first: a mix lies on the beat to the sample.
+  double starts = -1;
+  void meet(int a, int b, double when) { first = a; second = b; starts = when; decks[b].held = true; }
+  void part() { first = second = -1; starts = -1; }
+  std::array<bool, 2> over{};        // a song has played its last sample
+  int passed = -1;                   // the deck that has just taken over from the other
   float top = 0;                     // the loudest since it was asked
 
   /// Boosts overlap; the loudest place of the whole curve must still fit.
@@ -201,23 +232,48 @@ public:
     return peak > 1.00001 ? 1 / (peak * std::pow(10., 0.5 / 20)) : 1;
   }
   void tune() { headAim = headroom(bands); }
+  bool plain() const {
+    if (reverb || wet || orbit > 0 || walk > 0 || std::abs(head - 1) > 1e-6 || headAim != 1) return false;
+    for (int n = 0; n < Bands; n++) if (bands[n] || std::abs(now[n]) > 1e-3) return false;
+    return true;
+  }
   void render(Frame *out, int count) {
     std::fill(out, out + count, Frame{});
-    if (first >= 0) {
+    const auto alone = [&](int n, int from) {
+      const int end = from + decks[n].mix(out + from, count - from, device);
+      if (end < count) { decks[n].cut(); decks[n].held = over[n] = true; decks[n].mix(out + end, count - end, device); }
+    };
+    if (first >= 0 && starts < 0) {
       Deck &a = decks[first], &b = decks[second];
-      if (whole) a.peek(b);
-      const int end = a.mix(out, count, device, whole);
-      idle = a.sounds() ? 0 : idle + count;
-      if (end < count || idle > Rate / 2) { b.begin(device, a.beyond()); a.cut(); a.mute(); b.mix(out + end % count, count - end % count, device); part(); }
-    } else for (Deck &deck : decks) deck.mix(out, count, device);
+      if (a.whole) a.peek(b);
+      const int end = a.mix(out, count, device);
+      idle = a.sounds() || a.held ? 0 : idle + count;
+      if (end < count || idle > Rate / 2) { b.held = false; b.begin(device, a.beyond()); a.cut(); a.mute(); a.held = true; b.mix(out + end % count, count - end % count, device); passed = second; part(); }
+    } else if (first >= 0) {
+      const Deck &a = decks[first];
+      const double left = a.held || !a.sounds() ? 1e9 : (starts - a.place()) * a.rate / (a.speed * device);
+      const int b = second, from = left < count ? std::max(0, int(left)) : -1;
+      alone(first, 0);
+      if (from >= 0) { decks[b].held = false; alone(b, from); passed = b; part(); }
+    } else { alone(0, 0); alone(1, 0); }
+    if (plain()) {
+      // As it was recorded: only as loud as asked.
+      if (fresh || now != bands) { now = bands; for (Filter &one : filters) one = {}; for (int n = 0; n < Bands; n++) filters[n].set(Places[n], 0); }
+      fresh = false; head = 1;
+      for (int n = 0; n < count; n++) {
+        if (master != (open ? 1 : 0)) { master += ((open ? 1 : 0) - master) * 0.004; if (std::abs(master - (open ? 1 : 0)) < 1e-5) master = open ? 1 : 0; out[n] = {out[n].l * float(master), out[n].r * float(master)}; }
+        top = std::max({top, std::abs(out[n].l), std::abs(out[n].r)});
+      }
+      return;
+    }
     for (int from = 0; from < count; from += 32) {
       const int end = std::min(count, from + 32);
-      for (int n = 0; n < Bands; n++) if (fresh || std::abs(bands[n] - now[n]) > 0.001) { now[n] += (bands[n] - now[n]) * (fresh ? 1 : 0.06); filters[n].set(Places[n], now[n]); }
+      for (int n = 0; n < Bands; n++) if (fresh || std::abs(bands[n] - now[n]) > 0.001) { now[n] += (bands[n] - now[n]) * (fresh ? 1 : 0.06); filters[n].set(Places[n], now[n], rate); }
       fresh = false;
       head += (headAim - head) * 0.05; wet += (reverb - wet) * 0.02; walk += ((orbit > 0 ? 1 : 0) - walk) * 0.01;
       if (wet < 0.0005 && !reverb) wet = 0;
       if (walk < 0.0005 && orbit <= 0) walk = 0;
-      if (orbit > 0) turn = std::fmod(turn + Tau * (end - from) / Rate / device / orbit, Tau);
+      if (orbit > 0) turn = std::fmod(turn + Tau * (end - from) / rate / device / orbit, Tau);
       const float side = float(std::sin(turn) * 0.86), back = float(std::max(0., -std::cos(turn))), share = float(walk);
       const float lg = 1 + share * (float(std::cos((side + 1) * Tau / 8)) * 1.35f - 1), rg = 1 + share * (float(std::sin((side + 1) * Tau / 8)) * 1.35f - 1);
       const float ld = share * std::max(0.f, side) * 26, rd = share * std::max(0.f, -side) * 26;

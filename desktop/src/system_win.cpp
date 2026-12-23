@@ -1,3 +1,4 @@
+#include <functional>
 #include <windows.h>
 #include <shobjidl.h>
 #include <shlobj.h>
@@ -9,10 +10,15 @@
 #include "system.h"
 #include <QAbstractNativeEventFilter>
 #include <QCoreApplication>
+#include <QFile>
+#include <QPainter>
+#include <QSet>
+#include <QSvgRenderer>
 #include <QDir>
 #include <QNetworkInformation>
 #include <QUrl>
 #include <QProcess>
+#include <QWindow>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QTimer>
@@ -56,8 +62,67 @@ struct BareFrame : QAbstractNativeEventFilter {
   }
 };
 
+// Back, play or pause, and next under the picture that the taskbar shows of a window: of the large one and of the small one.
+// Windows makes the button of a window anew each time the window comes back and tells it then; the keys are given to it again.
+struct TaskKeys : QAbstractNativeEventFilter {
+  enum { Back = 0x4d10, Toggle, Next };
+  const UINT born = RegisterWindowMessageW(L"TaskbarButtonCreated");
+  winrt::com_ptr<ITaskbarList3> bar;
+  QSet<HWND> windows;
+  std::function<void(const char *)> pressed;
+  HICON back = nullptr, play = nullptr, pause = nullptr, next = nullptr;
+  bool light = false, has = false, playing = false;
+  QStringList names;               // back, play, pause, next
+
+  bool nativeEventFilter(const QByteArray &kind, void *message, qintptr *result) override {
+    if (kind != "windows_generic_MSG") return false;
+    const auto *msg = static_cast<const MSG *>(message);
+    if (msg->message == born) { give(msg->hwnd, true); return false; }
+    if (msg->message == WM_DESTROY) windows.remove(msg->hwnd);
+    if (msg->message != WM_COMMAND || HIWORD(msg->wParam) != THBN_CLICKED) return false;
+    const int key = LOWORD(msg->wParam);
+    if (key < Back || key > Next) return false;
+    pressed(key == Back ? "back" : key == Next ? "next" : playing ? "pause" : "play");
+    if (result) *result = 0;      // a message on its way from the queue has no place for an answer
+    return true;
+  }
+  static HICON drawn(const char *name, bool ink) {
+    QFile file(QString(":/qt/qml/DevilMusic/icons/%1.svg").arg(name));
+    if (!file.open(QIODevice::ReadOnly)) return nullptr;
+    QSvgRenderer sign(file.readAll().replace("currentColor", ink ? "#1b1b1b" : "#ffffff"));
+    sign.setViewBox(QRectF(3, 3, 18, 18));
+    const int side = GetSystemMetricsForDpi(SM_CXSMICON, GetDpiForSystem());
+    QImage picture(side, side, QImage::Format_ARGB32_Premultiplied); picture.fill(Qt::transparent);
+    QPainter to(&picture); sign.render(&to); to.end();
+    return picture.toHICON();
+  }
+  void draw(bool ink) {
+    if (back && ink == light) return;
+    for (HICON one : {back, play, pause, next}) if (one) DestroyIcon(one);
+    light = ink; back = drawn("back", ink); play = drawn("play", ink); pause = drawn("pause", ink); next = drawn("next", ink);
+  }
+  void give(HWND window, bool first) {
+    if (!bar && (FAILED(CoCreateInstance(CLSID_TaskbarList, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(bar.put()))) || FAILED(bar->HrInit()))) { bar = nullptr; return; }
+    THUMBBUTTON keys[3]{};
+    const HICON signs[]{back, playing ? pause : play, next};
+    const int words[]{0, playing ? 2 : 1, 3};
+    for (int n = 0; n < 3; n++) {
+      keys[n].dwMask = THUMBBUTTONMASK(THB_ICON | THB_TOOLTIP | THB_FLAGS); keys[n].iId = Back + n; keys[n].hIcon = signs[n];
+      keys[n].dwFlags = has ? THBF_ENABLED : THBF_DISABLED;
+      names.value(words[n]).left(259).toWCharArray(keys[n].szTip);
+    }
+    if (first) { if (SUCCEEDED(bar->ThumbBarAddButtons(window, 3, keys))) windows.insert(window); }
+    else bar->ThumbBarUpdateButtons(window, 3, keys);
+  }
+  void tell(bool sounds) {
+    if (sounds == playing) return;
+    playing = sounds; for (HWND one : std::as_const(windows)) give(one, false);
+  }
+};
+
 struct System::Media {
   BareFrame frame;
+  TaskKeys keys;
   HWND window = nullptr;
   winrt::com_ptr<ITaskbarList3> bar;
   SystemMediaTransportControls controls{nullptr};
@@ -75,10 +140,12 @@ System::~System() {
 // Windows remembers a shortcut's picture by the file and the number in it, and after an update went on showing the old one.
 // Asked for by the number of its resource, the picture is a new one to it. Another picture in the program needs another number.
 static void freshIcons() {
-  constexpr int number = 220;
+  constexpr int number = 221;
+  bool changed = false;
   const QString program = QDir::toNativeSeparators(QCoreApplication::applicationFilePath());
-  for (const auto place : {QStandardPaths::DesktopLocation, QStandardPaths::ApplicationsLocation}) {
-    const QString folder = QStandardPaths::writableLocation(place);
+  // The desktop, the Start menu and what the person has pinned to the taskbar.
+  for (const QString &folder : {QStandardPaths::writableLocation(QStandardPaths::DesktopLocation), QStandardPaths::writableLocation(QStandardPaths::ApplicationsLocation),
+                                qEnvironmentVariable("APPDATA") + "/Microsoft/Internet Explorer/Quick Launch/User Pinned/TaskBar"}) {
     for (const QString &path : {folder + "/Deviload.lnk", folder + "/Pronexsteam/Deviload.lnk"}) {
       if (!QFile::exists(path)) continue;
       const std::wstring file = QDir::toNativeSeparators(path).toStdWString();
@@ -90,15 +157,21 @@ static void freshIcons() {
       // Only a shortcut of this very program, and not one whose picture somebody chose.
       if (QString::fromWCharArray(target).compare(program, Qt::CaseInsensitive) || index == -number) continue;
       if (*icon && QString::fromWCharArray(icon).compare(program, Qt::CaseInsensitive)) continue;
-      if (SUCCEEDED(link->SetIconLocation(program.toStdWString().c_str(), -number)) && SUCCEEDED(stored->Save(file.c_str(), TRUE))) SHChangeNotify(SHCNE_UPDATEITEM, SHCNF_PATHW | SHCNF_FLUSHNOWAIT, file.c_str(), nullptr);
+      if (SUCCEEDED(link->SetIconLocation(program.toStdWString().c_str(), -number)) && SUCCEEDED(stored->Save(file.c_str(), TRUE))) { changed = true; SHChangeNotify(SHCNE_UPDATEITEM, SHCNF_PATHW | SHCNF_FLUSHNOWAIT, file.c_str(), nullptr); }
     }
   }
+  // Once after an update: the taskbar and the desktop let go of the pictures they remember.
+  if (changed) SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST | SHCNF_FLUSHNOWAIT, nullptr, nullptr);
 }
 
 void System::attach(quintptr window) {
   media->window = reinterpret_cast<HWND>(window);
   media->frame.window = media->window;
   qApp->installNativeEventFilter(&media->frame);
+  media->keys.pressed = [this](const char *what) { QMetaObject::invokeMethod(this, [this, what] { emit pressed(QString::fromLatin1(what)); }, Qt::QueuedConnection); };
+  media->keys.draw(pale());
+  qApp->installNativeEventFilter(&media->keys);
+  media->keys.give(media->window, true);           // its button may be there already
   // Only a window that has a title is folded, opened and snapped smoothly by Windows. Qt is not told: it would draw one over ours.
   SetWindowLongPtrW(media->window, GWL_STYLE, GetWindowLongPtrW(media->window, GWL_STYLE) | WS_CAPTION);
   SetWindowPos(media->window, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
@@ -128,12 +201,37 @@ void System::attach(quintptr window) {
   }
 }
 
+// Only a solid window hides: one that is clear, layered or lets the pointer through may show what is under it.
+bool System::covered(QObject *object) const {
+  auto *own = qobject_cast<QWindow *>(object); if (!own || !own->handle()) return false;
+  const HWND window = reinterpret_cast<HWND>(own->winId());
+  const auto cloaked = [](HWND one) { DWORD how = 0; return SUCCEEDED(DwmGetWindowAttribute(one, DWMWA_CLOAKED, &how, sizeof how)) && how; };
+  if (cloaked(window)) return true;
+  POINT at{0, 0}; RECT inner;
+  if (!GetClientRect(window, &inner) || !ClientToScreen(window, &at)) return false;
+  const HRGN left = CreateRectRgn(at.x, at.y, at.x + inner.right, at.y + inner.bottom); bool hidden = false;
+  for (HWND one = GetWindow(window, GW_HWNDPREV); one && !hidden; one = GetWindow(one, GW_HWNDPREV)) {
+    RECT r;
+    if (!IsWindowVisible(one) || IsIconic(one) || GetWindowLongPtrW(one, GWL_EXSTYLE) & (WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOREDIRECTIONBITMAP) || cloaked(one)) continue;
+    if (FAILED(DwmGetWindowAttribute(one, DWMWA_EXTENDED_FRAME_BOUNDS, &r, sizeof r))) continue;
+    // The corners of a window are round: a line of eight points is left for them.
+    const HRGN over = IsZoomed(one) ? CreateRectRgnIndirect(&r) : CreateRoundRectRgn(r.left, r.top, r.right + 1, r.bottom + 1, 16, 16);
+    hidden = CombineRgn(left, left, over, RGN_DIFF) == NULLREGION; DeleteObject(over);
+  }
+  DeleteObject(left); return hidden;
+}
 void System::progress(double part) const {
   if (!media->window || (!media->bar && FAILED(CoCreateInstance(CLSID_TaskbarList, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(media->bar.put()))))) return;
   media->bar->SetProgressState(media->window, part < 0 ? TBPF_NOPROGRESS : TBPF_NORMAL);
   if (part >= 0) media->bar->SetProgressValue(media->window, ULONGLONG(part * 1000), 1000);
 }
+int System::keys(const QStringList &names, bool song) {
+  media->keys.names = names; media->keys.has = song; media->keys.draw(pale());
+  for (HWND one : std::as_const(media->keys.windows)) media->keys.give(one, false);
+  return int(media->keys.windows.size());
+}
 void System::show(const QString &title, const QString &artist, const QString &image, bool playing) {
+  media->keys.tell(playing);
   if (!media->controls) return;
   try {
     auto &controls = media->controls;
@@ -147,13 +245,14 @@ void System::show(const QString &title, const QString &artist, const QString &im
     controls.PlaybackStatus(playing ? MediaPlaybackStatus::Playing : MediaPlaybackStatus::Paused);
   } catch (const winrt::hresult_error &error) { qWarning("Media card: %s", winrt::to_string(error.message()).c_str()); }
 }
-void System::silent() { if (media->controls) try { media->controls.IsEnabled(false); } catch (...) {} }
+void System::silent() { media->keys.tell(false); if (media->controls) try { media->controls.IsEnabled(false); } catch (...) {} }
 static QSettings starts() { return QSettings("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Run", QSettings::NativeFormat); }
 bool System::early() const { return starts().contains(base.isEmpty() ? "Deviload" : "Deviload Trial"); }
 void System::setEarly(bool on) const {
   auto all = starts(); const QString name = base.isEmpty() ? "Deviload" : "Deviload Trial";
   if (on) all.setValue(name, "\"" + QDir::toNativeSeparators(QCoreApplication::applicationFilePath()) + "\" --minimized"); else all.remove(name);
 }
+bool System::pale() const { return QSettings("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", QSettings::NativeFormat).value("SystemUsesLightTheme", 0).toInt() == 1; }
 bool System::installed() const { return QFile::exists(QCoreApplication::applicationDirPath() + "/uninstall.exe"); }
 /// The switches of Deviload's own updater: only a bar of progress, and the program starts again after it.
 bool System::install(const QString &setup) const {

@@ -686,6 +686,9 @@ struct ResolveFailure { message: String, retry: bool }
 static ACCOUNT_SESSION: OnceLock<std::path::PathBuf> = OnceLock::new();
 pub(crate) fn set_account_session(path: std::path::PathBuf) { let _ = ACCOUNT_SESSION.set(path); }
 pub(crate) fn account_session() -> Option<std::path::PathBuf> {
+    // The Qt player keeps its sign-ins in a folder of their own, and one made a minute ago already counts.
+    #[cfg(all(feature = "music-core", not(test)))]
+    if let Some(path) = crate::music_core::youtube_session() { return Some(path); }
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     ACCOUNT_SESSION.get().filter(|path| crate::cookies::has_saved_session_file(path, &["youtube.com", "youtu.be", "google.com"], crate::YOUTUBE_SIGNED_IN, now)).cloned()
 }
@@ -1019,7 +1022,12 @@ fn resolve(id: &str, proxy: &str, timeout: Duration, limit: Arc<crate::music_aud
     let exe = crate::binary("yt-dlp")?;
     let deno = crate::binary("deno")?;
     let mut command = crate::ytdlp_command_with(&exe, proxy);
-    if let Some(path) = account { command.arg("--cookies").arg(path); }
+    // yt-dlp writes its cookie file back when it ends: it gets a copy, and the saved sign-in stays as it is.
+    let kept = match account {
+        Some(path) => { let dir = tempfile::tempdir().map_err(|e| e.to_string())?; let copy = dir.path().join("session.txt"); std::fs::copy(path, &copy).map_err(|e| e.to_string())?; Some((dir, copy)) }
+        None => None,
+    };
+    if let Some((_, copy)) = &kept { command.arg("--cookies").arg(copy); }
     command
         .args(["--js-runtimes", &format!("deno:{}", deno.display())])
         // visionos serves full audio without a token, label uploads included; web_embedded covers what it lacks.

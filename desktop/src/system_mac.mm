@@ -5,6 +5,8 @@
 #import <AppKit/AppKit.h>
 #import <MediaPlayer/MediaPlayer.h>
 
+bool macCovered(quintptr view) { NSWindow *window = ((__bridge NSView *)reinterpret_cast<void *>(view)).window; return window && !(window.occlusionState & NSWindowOcclusionStateVisible); }
+
 struct MacCard : DeskCard {
   std::function<void(const char *)> pressed;
   QString cover;

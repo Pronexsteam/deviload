@@ -9,6 +9,7 @@
 #include <QProcess>
 #include <QStandardPaths>
 #include <QUrl>
+#include <QWindow>
 #ifdef Q_OS_LINUX
 #include <QDBusConnection>
 #include <QDBusMessage>
@@ -21,8 +22,16 @@ System::System(QObject *parent) : QObject(parent), media(std::make_unique<Media>
 }
 System::~System() = default;
 void System::attach(quintptr) { media->card = DeskCard::make([this](const char *what) { emit pressed(QString::fromLatin1(what)); }); }
+int System::keys(const QStringList &, bool) { return 0; }
 void System::progress(double part) const { if (media->card) media->card->progress(part); }
 void System::show(const QString &title, const QString &artist, const QString &image, bool playing) { if (media->card) media->card->show(title, artist, image, playing); }
+#ifdef Q_OS_MACOS
+bool macCovered(quintptr view);
+bool System::covered(QObject *object) const { auto *own = qobject_cast<QWindow *>(object); return own && own->handle() && macCovered(own->winId()); }
+#else
+// Neither X11 nor Wayland tells it for certain; Wayland itself stops asking a hidden window for pictures.
+bool System::covered(QObject *) const { return false; }
+#endif
 void System::silent() { if (media->card) media->card->silent(); }
 
 void System::reveal(const QString &file) const {
@@ -53,6 +62,7 @@ static QString starter(bool trial) {
   return QStandardPaths::writableLocation(QStandardPaths::ConfigLocation) + "/autostart/" + name + ".desktop";
 #endif
 }
+bool System::pale() const { return false; }
 bool System::early() const { return QFile::exists(starter(!base.isEmpty())); }
 void System::setEarly(bool on) const {
   const QString path = starter(!base.isEmpty());

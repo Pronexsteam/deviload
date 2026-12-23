@@ -20,10 +20,10 @@ void main() {
   float tall = bar * box.y * 0.62, up = box.y - px.y, thin = smoothstep(0.08, 0.16, cell) * smoothstep(0.92, 0.84, cell);
   o += mix(deep, red, up / box.y) * thin * (1. - smoothstep(tall - 1., tall + 0.5, up)) * step(1., tall) * 0.42;
   float under = smoothstep(0., 1., (px.y - y) / 1.5);
-  o += red * under * on * 0.16 * (1. - clamp((px.y - y) / (box.y - y + 1.), 0., 1.));
+  o += red * under * on * 0.09 * (1. - clamp((px.y - y) / (box.y - y + 1.), 0., 1.));
   vec4 line = mix(ink * 0.5, mix(deep, red, 0.35 + 0.65 * uv.x), on);
   float body = 1. - smoothstep(1.1, 2.1, far);
   o = line * body + o * (1. - body);
-  o += vec4(red.rgb, 0.) * exp(-far * 0.22) * 0.35 * on;
+  o += vec4(red.rgb, 0.) * exp(-far * 0.30) * 0.08 * on;
   fragColor = o * smoothstep(0., 10., px.x) * smoothstep(0., 10., box.x - px.x) * qt_Opacity;
 }

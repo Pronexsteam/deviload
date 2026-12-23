@@ -22,12 +22,12 @@ Panel {
     Item {
         width: parent.width; height: width
         QrPlate { anchors.fill: parent; code: root.code; on: !!root.link }
-        Text { visible: !root.link; anchors.centerIn: parent; width: parent.width - 40; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; color: Ui.ink; font.pixelSize: 15; lineHeight: 1.3
+        Text { visible: !root.link; anchors.centerIn: parent; width: parent.width - 40; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; color: Ui.ink; font.pixelSize: 14; lineHeight: 1.3
             text: root.trouble || (root.got ? root.got.songs ? qsTr("Готово. С телефона пришло: ") + Ui.plural(root.got.songs, qsTr("песня"), qsTr("песни"), qsTr("песен")) : qsTr("Готово. На телефоне и здесь теперь одно и то же") : ends.running ? "" : qsTr("Код устарел")) }
     }
     Repeater { model: [qsTr("Подключите iPhone к тому же Wi-Fi, что и компьютер."), qsTr("Откройте Devil Music, «Настройки», «Синхронизация с компьютером»."), qsTr("Наведите камеру на код. Он работает один раз и десять минут.")]
         Row { required property string modelData; required property int index; spacing: 10
-            Text { text: index + 1; color: Ui.red; font.pixelSize: 14; font.weight: Font.Bold }
+            Text { text: index + 1; color: Ui.red; font.pixelSize: 14; font.weight: Font.DemiBold }
             Text { width: 280; wrapMode: Text.Wrap; text: modelData; color: Ui.soft; font.pixelSize: 13 } } }
     Text { width: parent.width; wrapMode: Text.Wrap; color: Ui.soft; font.pixelSize: 13; text: qsTr("Лайки и плейлисты складываются с обеих сторон. Ничего не удаляется.") }
     Pill { visible: !root.link; name: "loop"; label: qsTr("Новый код"); onClicked: root.start() }

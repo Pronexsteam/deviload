@@ -18,15 +18,11 @@ Item {
     Behavior on near { SmoothedAnimation { velocity: -1; duration: 240 } }
     // A new picture is shown by the edge going over it once.
     SequentialAnimation { id: sweep; NumberAnimation { target: root; property: "edge"; to: 0.82; duration: 420; easing.type: Easing.OutCubic } NumberAnimation { target: root; property: "edge"; to: 0.5; duration: 760; easing.type: Easing.InOutCubic } }
-    RectangularShadow { anchors.fill: frame; radius: 26; blur: 60; spread: -4; offset.x: root.stage.lean.x * -8; offset.y: 18; color: Ui.light ? "#40402010" : Ui.glow(0.22) }
     Rectangle {
         id: frame
-        anchors.fill: parent; radius: 26; color: "#0b090c"; border.color: Ui.line
-        property real tx: root.stage.lean.x * 3
-        property real ty: root.stage.lean.y * -2
-        transform: [Rotation { origin.x: frame.width / 2; origin.y: frame.height / 2; axis { x: 0; y: 1; z: 0 } angle: frame.tx }, Rotation { origin.x: frame.width / 2; origin.y: frame.height / 2; axis { x: 1; y: 0; z: 0 } angle: frame.ty }]
+        anchors.fill: parent; radius: 14; color: "#0b090c"; border.color: Ui.line
         layer.enabled: true; layer.samples: 4; layer.effect: MultiEffect { maskEnabled: true; maskThresholdMin: 0.5; maskSpreadAtMin: 1; maskSource: hole }
-        Item { id: hole; anchors.fill: parent; layer.enabled: true; visible: false; Rectangle { anchors.fill: parent; radius: 26 } }
+        Item { id: hole; anchors.fill: parent; layer.enabled: true; visible: false; Rectangle { anchors.fill: parent; radius: 14 } }
         // Behind everything lies the file's own face, out of focus.
         Image { id: haze; anchors.fill: parent; visible: false; source: root.file ? Morph.face(root.file.id) : ""; fillMode: Image.PreserveAspectCrop; sourceSize.width: 160 }
         MultiEffect { anchors.fill: parent; source: haze; blurEnabled: true; blur: 1; blurMax: 48; brightness: -0.35; saturation: 0.2; opacity: haze.status === Image.Ready ? 1 : 0; Behavior on opacity { NumberAnimation { duration: 300 } } }
@@ -59,10 +55,10 @@ Item {
         // ---- No pictures to compare: the face and the two sizes
         Item {
             anchors.fill: parent; visible: !root.pictures || String(kept.before) === ""
-            Cover { id: face; anchors.centerIn: parent; anchors.verticalCenterOffset: root.pictures ? 0 : -14; readonly property real tall: parent.height * (root.pictures ? 0.8 : 0.52); height: tall; width: root.pictures ? tall * 16 / 9 : tall; radius: 20; picture: root.file ? Morph.face(root.file.id) : ""; rim: 0.6; opacity: root.pictures ? 0.6 : 1 }
+            Cover { id: face; anchors.centerIn: parent; anchors.verticalCenterOffset: root.pictures ? 0 : -14; readonly property real tall: parent.height * (root.pictures ? 0.8 : 0.52); height: tall; width: root.pictures ? tall * 16 / 9 : tall; radius: 14; picture: root.file ? Morph.face(root.file.id) : ""; rim: 0.6; opacity: root.pictures ? 0.6 : 1 }
             Column { visible: !root.pictures && !!root.file && !root.file.error; anchors.horizontalCenter: parent.horizontalCenter; y: parent.height * 0.76; spacing: 8; width: Math.min(420, parent.width - 80)
                 Repeater { model: root.file ? [[root.file.bytes, "#66ffffff"], [root.expected, Ui.red]] : []
-                    Rectangle { required property var modelData; height: 8; radius: 4; color: modelData[1]; width: Math.max(8, parent.width * Math.min(1, modelData[0] / Math.max(1, root.file?.bytes ?? 1, root.expected))); Behavior on width { NumberAnimation { duration: 460; easing.type: Easing.OutCubic } } } } }
+                    Rectangle { required property var modelData; height: 8; radius: 6; color: modelData[1]; width: Math.max(8, parent.width * Math.min(1, modelData[0] / Math.max(1, root.file?.bytes ?? 1, root.expected))); Behavior on width { NumberAnimation { duration: 460; easing.type: Easing.OutCubic } } } } }
         }
         MouseArea {
             id: pull
@@ -73,9 +69,9 @@ Item {
             onWheel: wheel => { if (root.near < 1.05) root.aim = Qt.point(wheel.x / width, wheel.y / height); root.near = Math.max(1, Math.min(8, root.near * (wheel.angleDelta.y > 0 ? 1.35 : 0.74))) }
             onDoubleClicked: mouse => { root.aim = Qt.point(mouse.x / width, mouse.y / height); root.near = root.near > 1.05 ? 1 : 3 }
         }
-        component Tag: Rectangle { property string text; width: said.implicitWidth + 24; height: 30; radius: 15; color: "#a6000000"; Text { id: said; anchors.centerIn: parent; text: parent.text; color: "white"; font.pixelSize: 13; font.weight: Font.DemiBold; textFormat: Text.PlainText; font.features: { "tnum": 1 } } }
+        component Tag: Rectangle { property string text; width: said.implicitWidth + 24; height: 28; radius: 8; color: "#b8000000"; Text { id: said; anchors.centerIn: parent; text: parent.text; color: "white"; font.pixelSize: 13; font.weight: Font.Medium; textFormat: Text.PlainText; font.features: { "tnum": 1 } } }
         Tag { visible: !!root.file && !root.file.error; x: 16; y: 16; text: qsTr("Было ") + Sums.bytes(root.file?.bytes ?? 0) }
-        Tag { visible: !!root.file && !root.file.error && root.expected > 0 && !Morph.wrong(root.file); anchors.right: parent.right; anchors.rightMargin: 16; y: 16; color: Qt.alpha(Ui.red, 0.86)
+        Tag { visible: !!root.file && !root.file.error && root.expected > 0 && !Morph.wrong(root.file); anchors.right: parent.right; anchors.rightMargin: 16; y: 16
             text: (root.file?.state === "done" ? qsTr("Стало ") : qsTr("Станет ") + (root.probe?.bytes && !Morph.choice.limit ? "" : Morph.choice.limit ? qsTr("до ") : qsTr("около "))) + Sums.bytes(root.expected) + " · " + Sums.change(root.file?.bytes ?? 0, root.expected) }
         Tag { visible: root.near > 1.05; anchors.horizontalCenter: parent.horizontalCenter; y: 16; text: Math.round(root.near * 100) + "%" }
         // ---- What stands in the way

@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Window
 // The small player above every window. Pulled by an edge it is a strip, a card or a tall cover with the words;
-// by a button it is a bare record: its rim winds the song, and thrown it flies to the screen's edge.
+// by a button it is a bare record: its rim winds the song. It lies where the hand has put it.
 // It opens the words, the clip or the queue, and remembers the size it was given for each.
 Window {
     id: mini
@@ -27,7 +27,7 @@ Window {
     onWidthChanged: keep.restart()
     onHeightChanged: keep.restart()
     Timer { id: keep; interval: 500; onTriggered: if (mini.visible && !mini.flying) Store.set("mini", { x: mini.x, y: mini.y, w: mini.wide_, h: mini.tall_, side: mini.side_, disc: mini.disc, face: mini.face, lined: mini.lined, sizes: mini.sizes }) }
-    FrameAnimation { running: mini.visible && (Music.playing || mini.stage.beat > 0); onTriggered: mini.stage.step(frameTime) }
+    readonly property real reach: disc ? record.across / 2 : body.way === "wide" ? body.plate / 2 : 0      // the window's clock asks how far from its middle the record is seen turning
 
     // ---- Where it is and how large
     function inside(x, y, w, h, room) { return Qt.point(Math.max(room.x, Math.min(room.x + room.width - w, x)), Math.max(room.y, Math.min(room.y + room.height - h, y))) }
@@ -52,49 +52,40 @@ Window {
     FrameAnimation {
         id: glide
         property rect a; property rect b; property real part: 1
-        function go(x, y, w, h) { mini.flying = false; a = Qt.rect(mini.x, mini.y, mini.width, mini.height); b = Qt.rect(x, y, w, h); part = 0; start() }
+        property real length: 0.26
+        function go(x, y, w, h, quick) { length = quick ? 0.16 : 0.26; a = Qt.rect(mini.x, mini.y, mini.width, mini.height); b = Qt.rect(x, y, w, h); part = 0; start() }
         onTriggered: {
-            part = Math.min(1, part + Math.min(0.034, frameTime) / 0.26); const e = 1 - Math.pow(1 - part, 3), mix = (p, q) => Math.round(p + (q - p) * e)
-            System.place(mini, mix(a.x, b.x), mix(a.y, b.y), mix(a.width, b.width), mix(a.height, b.height)); if (part >= 1) stop()
+            part = Math.min(1, part + Math.min(0.034, frameTime) / length); const e = 1 - Math.pow(1 - part, 3), mix = (p, q) => Math.round(p + (q - p) * e)
+            System.place(mini, mix(a.x, b.x), mix(a.y, b.y), mix(a.width, b.width), mix(a.height, b.height)); if (part >= 1) { stop(); keep.restart() }
         }
     }
-    // Let go in motion it flies on, and the nearest edge catches it.
-    property bool flying: false
-    property point aim
-    property point speed
-    function fling(vx, vy) {
-        let tx = x + vx * 0.24, ty = y + vy * 0.24
-        const room = System.room(tx + width / 2, ty + height / 2), rim = disc ? -width * 0.12 : 14, near = 80, at = inside(tx, ty, width, height, room)
-        tx = at.x - room.x < near ? room.x + rim : room.x + room.width - width - at.x < near ? room.x + room.width - width - rim : at.x
-        ty = at.y - room.y < near ? room.y + rim : room.y + room.height - height - at.y < near ? room.y + room.height - height - rim : at.y
-        aim = Qt.point(tx, ty); speed = Qt.point(vx, vy); flying = Math.abs(tx - x) + Math.abs(ty - y) > 1
+    // Let go, it lies where it is. Only a corner that hangs over the screen's edge, or a gap too thin to be meant, is put right,
+    // in one short even move: nothing flies on and nothing swings.
+    readonly property bool flying: carried || glide.running
+    property bool carried: false
+    function settle() {
+        const room = System.room(x + width / 2, y + height / 2), rim = disc ? 0 : 12, near = 28, at = inside(x, y, width, height, room)
+        let tx = at.x, ty = at.y
+        if (tx - room.x < near) tx = room.x + rim; else if (room.x + room.width - width - tx < near) tx = room.x + room.width - width - rim
+        if (ty - room.y < near) ty = room.y + rim; else if (room.y + room.height - height - ty < near) ty = room.y + room.height - height - rim
+        if (Math.abs(tx - x) + Math.abs(ty - y) > 1) glide.go(tx, ty, width, height, true); else keep.restart()
     }
-    FrameAnimation {
-        running: mini.flying && mini.visible
-        property real fx; property real fy
-        onRunningChanged: { fx = mini.x; fy = mini.y }
-        onTriggered: {
-            const h = Math.min(0.05, frameTime) / 4; let vx = mini.speed.x, vy = mini.speed.y
-            for (let n = 0; n < 4; n++) { vx += ((mini.aim.x - fx) * 130 - vx * 17) * h; vy += ((mini.aim.y - fy) * 130 - vy * 17) * h; fx += vx * h; fy += vy * h }
-            mini.speed = Qt.point(vx, vy)
-            const over = Math.abs(mini.aim.x - fx) + Math.abs(mini.aim.y - fy) < 0.6 && Math.abs(vx) + Math.abs(vy) < 12
-            System.place(mini, Math.round(over ? mini.aim.x : fx), Math.round(over ? mini.aim.y : fy), mini.width, mini.height)
-            if (over) { mini.flying = false; keep.restart() }
-        }
-    }
+    // While it is held it is put under the hand once for every picture of the display, neither oftener nor later.
+    property point hand
+    function follow() { const at = System.cursor(), tx = Math.round(at.x - hand.x), ty = Math.round(at.y - hand.y); if (tx !== x || ty !== y) System.place(mini, tx, ty, width, height) }
+    FrameAnimation { running: mini.carried && mini.visible; onTriggered: mini.follow() }
     component Mover: MouseArea {
-        property point from; property point first; property var trail: []
+        property point from
         cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
-        onPressed: { mini.flying = false; glide.stop(); from = System.cursor(); first = Qt.point(mini.x, mini.y); trail = [] }
+        onPressed: { glide.stop(); from = System.cursor(); mini.hand = Qt.point(from.x - mini.x, from.y - mini.y) }
         onPositionChanged: {
-            const at = System.cursor(), t = Date.now(); if (!pressed || Math.abs(at.x - from.x) + Math.abs(at.y - from.y) < 3 && !trail.length) return
-            trail = trail.filter(one => t - one[0] < 90).concat([[t, at.x, at.y]]); System.place(mini, Math.round(first.x + at.x - from.x), Math.round(first.y + at.y - from.y), mini.width, mini.height)
+            if (!pressed || mini.carried) return
+            const at = System.cursor(); if (Math.abs(at.x - from.x) + Math.abs(at.y - from.y) < 3) return
+            // Linux may forbid a window to place itself; there the system carries it.
+            if (Qt.platform.os === "linux") mini.startSystemMove(); else mini.carried = true
         }
-        onReleased: {
-            if (!trail.length) return
-            const a = trail[0], b = trail[trail.length - 1], dt = (b[0] - a[0]) / 1000, still = Date.now() - b[0] > 80 || dt < 0.012
-            mini.fling(still ? 0 : (b[1] - a[1]) / dt, still ? 0 : (b[2] - a[2]) / dt)
-        }
+        onReleased: if (mini.carried) { mini.follow(); mini.carried = false; mini.settle() }
+        onCanceled: if (mini.carried) { mini.carried = false; mini.settle() }
         onDoubleClicked: mini.back()
         onWheel: event => { const by = event.angleDelta.y > 0 ? 1 : -1; if (event.modifiers & Qt.ControlModifier) mini.size(mini.width * (1 + by * 0.07), mini.height * (1 + by * 0.07), false, false); else { Music.louder(by * 0.05); loud.restart() } }
     }
@@ -102,14 +93,15 @@ Window {
         property bool l: false; property bool r: false; property bool t: false; property bool b: false
         property point from; property size first; property point corner
         cursorShape: l && t || r && b ? Qt.SizeFDiagCursor : l && b || r && t ? Qt.SizeBDiagCursor : l || r ? Qt.SizeHorCursor : Qt.SizeVerCursor
-        onPressed: { mini.flying = false; from = System.cursor(); first = Qt.size(mini.width, mini.height) }
+        onPressed: { glide.stop(); from = System.cursor(); first = Qt.size(mini.width, mini.height) }
         onPositionChanged: if (pressed) { const at = System.cursor(), dx = at.x - from.x, dy = at.y - from.y; mini.size(first.width + (r ? dx : l ? -dx : 0), first.height + (b ? dy : t ? -dy : 0), l, t) }
     }
     component Loudness: Row {
         property bool film: false
+        property bool brief: false      // no room for the line: the sign alone, and the wheel
         spacing: 0
         Press { anchors.verticalCenter: parent.verticalCenter; name: Music.muted || !Music.volume ? "silent" : "sound"; ink: parent.film ? "white" : "soft"; side: 16; tip: Music.muted ? qsTr("Включить звук") : qsTr("Без звука"); onClicked: Music.muted = !Music.muted }
-        Slide { width: 58; clear: parent.film; anchors.verticalCenter: parent.verticalCenter; value: Music.muted ? 0 : Music.volume; onDragChanged: if (held) { Music.muted = false; Music.volume = drag; loud.restart() } onMoved: part => { Music.muted = false; Music.volume = part } onWheel: by => { Music.louder(by * 0.05); loud.restart() } }
+        Slide { visible: !parent.brief; width: 58; clear: parent.film; anchors.verticalCenter: parent.verticalCenter; value: Music.muted ? 0 : Music.volume; onDragChanged: if (held) { Music.muted = false; Music.volume = drag; loud.restart() } onMoved: part => { Music.muted = false; Music.volume = part } onWheel: by => { Music.louder(by * 0.05); loud.restart() } }
     }
     component Tools: Row {
         property bool white: false
@@ -130,7 +122,7 @@ Window {
         property int sy: 1
         signal used()
         readonly property real off: mini.width * 0.3186 - 13
-        visible: mini.shown > 0; opacity: mini.shown * (push.containsMouse ? 1 : 0.85); width: 26; height: 26; radius: 13; color: push.containsMouse ? "#e0301822" : "#c0100a0d"; border.color: "#50ffffff"
+        visible: mini.shown > 0; opacity: mini.shown * (push.containsMouse ? 1 : 0.85); width: 26; height: 26; radius: 12; color: push.containsMouse ? "#e0301822" : "#c0100a0d"; border.color: "#50ffffff"
         x: mini.width / 2 - 13 + sx * (off + 8); y: mini.height / 2 - 13 + sy * (off + 8)
         Icon { anchors.centerIn: parent; name: orb.name; ink: "white"; side: 14 }
         Accessible.role: Accessible.Button; Accessible.name: tip; Accessible.onPressAction: used()
@@ -156,11 +148,13 @@ Window {
             readonly property string inks: film ? "white" : "ink"
             onWayChanged: turned.restart()
             readonly property real k: way === "wide" ? Math.max(0.85, Math.min(1.9, height / 148)) : way === "tall" ? Math.max(0.9, Math.min(1.5, width / 300)) : 1
+            readonly property real plate: height - 20                                 // the record on a card, whole
             readonly property real under: 126 * k + (sung.wanted ? 58 * k : 0)       // what a tall one keeps below its cover
             readonly property real veil: film ? Math.max(mini.shown, Music.wanted ? 0 : 1, mini.say ? 1 : 0) : 1      // over a clip the controls come with the hand
             anchors.fill: parent; visible: opacity > 0; opacity: mini.disc ? 0 : 1; Behavior on opacity { NumberAnimation { duration: 160 } }
             enabled: !mini.disc
-            layer.enabled: true; layer.effect: ShaderEffect { property real radius: body.film ? 18 : Math.min(26, mini.height * 0.3); property size box: Qt.size(width, height); fragmentShader: "/shaders/round.frag.qsb" }
+            Component.onCompleted: System.calm(body)
+            layer.enabled: true; layer.effect: ShaderEffect { property real radius: body.film ? 14 : Math.min(20, mini.height * 0.3); property size box: Qt.size(width, height); fragmentShader: "/shaders/round.frag.qsb" }
             Rectangle { anchors.fill: parent; color: body.film ? "black" : Ui.panel }
             Sky { visible: !body.film; anchors.fill: parent; small: true; pours: true; stage: mini.stage }
             Rectangle { visible: !body.film; anchors.fill: parent; color: Ui.panel; opacity: body.way === "page" ? 0.6 : Ui.theme.live || Ui.theme.pour ? 0.12 : 0.35 }
@@ -186,61 +180,77 @@ Window {
                 id: cover
                 readonly property bool round: body.way === "wide"
                 visible: !body.film
-                property real side: body.way === "bar" ? body.height - 16 : body.way === "page" ? 40 : round ? body.height * 0.576 : Math.min(body.width - 32, body.height - body.under - 16)
+                property real side: body.way === "bar" ? body.height - 16 : body.way === "page" ? 40 : round ? body.plate * 0.46 : Math.min(body.width - 32, body.height - body.under - 16)
                 property real bend: round ? 1 : 0
-                x: body.way === "bar" ? 8 : body.way === "page" ? 14 : round ? body.height * 0.145 : (body.width - side) / 2; y: body.way === "bar" ? 8 : body.way === "page" ? 12 : round ? (body.height - side) / 2 : 16
+                x: body.way === "bar" ? 8 : body.way === "page" ? 14 : round ? 10 + (body.plate - side) / 2 : (body.width - side) / 2; y: body.way === "bar" ? 8 : body.way === "page" ? 12 : round ? (body.height - side) / 2 : 16
                 width: side; height: side
                 Behavior on x { enabled: turned.running; NumberAnimation { duration: 320; easing.type: Easing.OutCubic } } Behavior on y { enabled: turned.running; NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
                 Behavior on side { enabled: turned.running; NumberAnimation { duration: 320; easing.type: Easing.OutCubic } } Behavior on bend { NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
-                Halo { anchors.centerIn: parent; width: cover.side * 2.3; height: width; visible: opacity > 0; opacity: cover.bend; stage: mini.stage; theme: Ui.themes.find(one => one.id === "vinyl") }
+                Halo { anchors.centerIn: parent; width: body.plate / 0.998; height: width; visible: opacity > 0; opacity: cover.bend; stage: mini.stage; theme: Ui.themes.find(one => one.id === "vinyl") }
                 Cover { anchors.fill: parent; radius: (body.way === "page" ? 9 : 12) + (width / 2 - 12) * cover.bend; disc: cover.round; spin: cover.round ? mini.stage.spin : 0; picture: mini.art ? Music.picture(mini.art, cover.side > 250 ? 720 : 480) : "" }
             }
+            // A card is read in three rows beside its record: the song, the keys with the loudness at their end, and the line
+            // of the song from the names to the edge. Together they stand in the middle of the card's height, like the record.
             Column {
                 id: names
                 readonly property bool mid: body.way === "tall"
+                readonly property real first: (body.height - (height + 10 * body.k + keys.height + 6 * body.k + 20)) / 2
+                readonly property real low_: cover.y + cover.side      // a tall one without words keeps the names in the middle of what is left
                 opacity: body.veil; visible: opacity > 0
-                x: body.way === "bar" ? body.height + 4 : body.way === "page" ? 64 : body.film ? 18 : mid ? 18 : body.height * 0.72 + body.height * 0.42 + 6
-                y: body.way === "bar" ? (body.height - height) / 2 - 1 : body.way === "page" ? 13 : body.film ? 10 : mid ? cover.y + cover.side + 12 * body.k : body.height * 0.13
-                width: (body.way === "bar" ? keys.x - 6 : body.width - (mid ? 18 : body.way === "wide" ? 16 : 14 + (tools.width + 8) * mini.shown)) - x; spacing: 1
-                Text { width: parent.width; elide: Text.ElideRight; horizontalAlignment: names.mid ? Text.AlignHCenter : Text.AlignLeft; text: mini.say || (Music.song?.title ?? qsTr("Ничего не играет")); color: body.film ? "white" : Ui.ink; font.pixelSize: Math.round((body.way === "bar" ? 14 : 15 * body.k)); font.weight: Font.DemiBold; textFormat: Text.PlainText }
-                Text { width: parent.width; opacity: body.way === "wide" ? 1 - mini.shown : 1; elide: Text.ElideRight; horizontalAlignment: names.mid ? Text.AlignHCenter : Text.AlignLeft; text: Music.byline(Music.song); color: body.film ? "#d0ffffff" : Ui.soft; font.pixelSize: Math.round(body.way === "bar" ? 12 : 12 * body.k); textFormat: Text.PlainText }
+                x: body.way === "bar" ? body.height + 4 : body.way === "page" ? 64 : body.film ? 18 : mid ? 18 : body.plate + 26
+                y: body.way === "bar" ? (body.height - height) / 2 - 1 : body.way === "page" ? 13 : body.film ? 10 : mid ? low_ + (sung.wanted ? 12 * body.k : Math.max(12 * body.k, (body.height - keys.height - 36 - low_ - height) / 2)) : first
+                width: (body.way === "bar" ? keys.x - 6 : body.width - (mid || body.way === "wide" ? 18 : 14 + (tools.width + 8) * mini.shown)) - x; spacing: 1
+                Text { width: parent.width - (body.way === "wide" ? (tools.width + 2) * mini.shown : 0); elide: Text.ElideRight; horizontalAlignment: names.mid ? Text.AlignHCenter : Text.AlignLeft; text: mini.say || (Music.song?.title ?? qsTr("Ничего не играет")); color: body.film ? "white" : Ui.ink; font.pixelSize: Math.round((body.way === "bar" ? 14 : 15 * body.k)); font.weight: Font.DemiBold; textFormat: Text.PlainText }
+                Text { width: parent.width; elide: Text.ElideRight; horizontalAlignment: names.mid ? Text.AlignHCenter : Text.AlignLeft; text: Music.byline(Music.song); color: body.film ? "#d0ffffff" : Ui.soft; font.pixelSize: Math.round(body.way === "bar" ? 12 : 12 * body.k); textFormat: Text.PlainText }
             }
             Item {
                 id: sung
-                readonly property bool wanted: body.way === "tall" && mini.height > 400 && Verse.lines.length > 0
+                // It asks for the words itself: waiting for somebody else to have asked left the first song without its line.
+                readonly property bool roomy: body.way === "tall" && mini.height > 400 && mini.visible && !mini.disc
+                property bool reading: false
+                function count() { if (roomy !== reading) { reading = roomy; Verse.readers += roomy ? 1 : -1 } }
+                onRoomyChanged: count(); Component.onCompleted: count(); Component.onDestruction: if (reading) Verse.readers--
+                readonly property bool wanted: roomy && Verse.lines.length > 0
                 visible: wanted && !mini.disc; clip: true; x: 14; width: body.width - 28; y: names.y + names.height + 6; height: 56 * body.k
                 WordLine { visible: sung.visible; anchors.centerIn: parent; width: parent.width; stage: mini.stage; boxed: false; size: Math.round(17 * body.k) }
             }
             // The words of the whole song, or what plays next.
             Loader {
                 x: 4; y: 62; width: body.width - 8; height: Math.max(0, body.height - y - 78); clip: true
-                active: body.way === "page" && mini.visible && !mini.disc; sourceComponent: mini.face === "queue" ? rows : verses
+                active: body.way === "page" && mini.visible && !mini.disc; sourceComponent: mini.face === "queue" ? rows : mini.face === "words" ? verses : null
                 Component { id: verses; WordsView { slim: true; stage: mini.stage } }
                 Component { id: rows; QueuePanel { slim: true } }
             }
-            Row {
-                id: keys
+            KeysRow {
+                id: keys; ink: body.inks === "white" ? "white" : Ui.ink
                 readonly property real b: body.way === "bar" ? 19 : 22 * body.k
                 spacing: body.way === "bar" ? 0 : 3; opacity: body.veil; visible: opacity > 0
-                x: body.way === "bar" ? body.width - width - 10 : body.low ? (body.width - width) / 2 : names.x - 6
-                y: body.way === "bar" ? (body.height - height) / 2 : body.low ? body.height - height - (body.way === "tall" ? 12 : 6) : body.height * 0.445
+                x: body.way === "bar" ? body.width - width - 10 : body.low ? (body.width - width) / 2 : names.x - 7
+                y: body.way === "bar" ? (body.height - height) / 2 : body.low ? body.height - height - (body.way === "tall" ? 12 : 6) : names.y + names.height + 10 * body.k
                 Press { visible: body.way !== "bar" || body.width > 380; anchors.verticalCenter: parent.verticalCenter; name: "back"; ink: body.inks; side: keys.b; onClicked: Music.back() }
-                Press { anchors.verticalCenter: parent.verticalCenter; name: Music.wanted ? "pause" : "play"; ink: body.inks; side: keys.b * 1.27; onClicked: Music.toggle() }
+                PlayKey { anchors.verticalCenter: parent.verticalCenter; going: Music.wanted; side: Math.round(keys.b * 1.55); onClicked: Music.toggle() }
                 Press { anchors.verticalCenter: parent.verticalCenter; name: "next"; ink: body.inks; side: keys.b; onClicked: Music.next() }
-                Press { visible: body.way !== "bar" || body.width > 340; anchors.verticalCenter: parent.verticalCenter; name: Music.isLiked(Music.song) ? "loved" : "heart"; ink: body.film ? "white" : "soft"; on: Music.isLiked(Music.song); side: keys.b * 0.9; onClicked: Music.like(Music.song) }
+                Press { visible: !body.low && (body.way !== "bar" || body.width > 340); anchors.verticalCenter: parent.verticalCenter; name: Music.isLiked(Music.song) ? "loved" : "heart"; ink: "soft"; on: Music.isLiked(Music.song); side: keys.b * 0.9; onClicked: Music.like(Music.song) }
                 Loudness { visible: body.way === "bar" && body.width > 470; anchors.verticalCenter: parent.verticalCenter }
                 Tools { visible: body.way === "bar" && mini.shown > 0; whole: body.width > 640; opacity: mini.shown; anchors.verticalCenter: parent.verticalCenter }
             }
-            Slide { id: line; visible: body.way !== "bar" && opacity > 0; opacity: body.veil; clear: body.film; x: body.low ? 22 : names.x; width: body.width - x - 22 - volume.width - 10; y: body.low ? keys.y - (body.way === "tall" ? 24 : 20) : body.height * 0.78; value: Music.duration ? Music.position / Music.duration : 0; rate: Music.playing && Music.duration > 1 ? Music.deck.playbackRate / Music.duration : 0; flowing: Music.playing; hint: part => Music.clock(part * Music.duration); onMoved: part => Music.seek(part * Music.duration) }
-            Loudness { id: volume; visible: line.visible; opacity: body.veil; film: body.film; x: body.width - width - 18; y: line.y + (line.height - height) / 2 }
+            // Where the keys stand in the middle, the heart is at their left and the loudness at their right.
+            Press { visible: body.low && keys.visible; opacity: body.veil; x: 10; y: keys.y + (keys.height - height) / 2; name: Music.isLiked(Music.song) ? "loved" : "heart"; ink: body.film ? "white" : "soft"; on: Music.isLiked(Music.song); side: keys.b * 0.9; onClicked: Music.like(Music.song) }
+            Loudness {
+                id: volume
+                readonly property real room: body.low ? (body.width - keys.width) / 2 - 12 : body.width - 12 - keys.x - keys.width
+                visible: body.way !== "bar" && keys.visible && room >= 34; brief: room < 96; opacity: body.veil; film: body.film
+                x: body.width - width - (brief ? 10 : 18); y: keys.y + (keys.height - height) / 2
+            }
+            Slide { id: line; visible: body.way !== "bar" && opacity > 0; opacity: body.veil; clear: body.film; x: body.low ? 18 : names.x; width: body.width - x - 18; y: body.low ? keys.y - (body.way === "tall" ? 24 : 20) : keys.y + keys.height + 6 * body.k; value: Music.duration ? Music.position / Music.duration : 0; rate: Music.playing && Music.duration > 1 ? Music.deck.playbackRate / Music.duration : 0; flowing: Music.playing; hint: part => Music.clock(part * Music.duration); onMoved: part => Music.seek(part * Music.duration) }
             Rectangle { visible: body.way === "bar"; y: body.height - 3; height: 3; width: body.width * (Music.duration ? Music.position / Music.duration : 0); color: Ui.red }
-            // The doors to the words, the clip and the queue: in a card they take the singer's line, elsewhere the corner.
+            // The doors to the words, the clip and the queue come with the hand, at the end of the song's own row or in the corner.
             Rectangle {
                 id: tools
-                visible: body.way !== "bar" && mini.shown > 0; opacity: mini.shown; width: doors.width + (body.way === "wide" ? 0 : 6); height: 32; radius: 16
-                x: body.way === "wide" ? names.x - 7 : body.width - width - 8; y: body.way === "wide" ? names.y + 20 * body.k : body.way === "page" ? 16 : 8
+                visible: body.way !== "bar" && mini.shown > 0; opacity: mini.shown; width: doors.width + (body.way === "wide" ? 0 : 6); height: 32; radius: 12
+                x: body.width - width - 8; y: body.way === "wide" ? names.y + 10 * body.k - 16 : body.way === "page" ? 16 : 8
                 color: body.way === "tall" ? "#a0100a0d" : "transparent"
-                Tools { id: doors; anchors.centerIn: parent; white: body.way === "tall" || body.film }
+                Tools { id: doors; anchors.centerIn: parent; white: body.way === "tall" || body.film; whole: body.way !== "wide" || names.width >= 250 }
             }
             Edge { width: 6; height: parent.height; l: true } Edge { anchors.right: parent.right; width: 6; height: parent.height; r: true }
             Edge { width: parent.width; height: 6; t: true } Edge { anchors.bottom: parent.bottom; width: parent.width; height: 6; b: true }
@@ -252,8 +262,8 @@ Window {
             id: record
             anchors.fill: parent; visible: opacity > 0; opacity: mini.disc ? 1 : 0; scale: 0.86 + 0.14 * opacity; Behavior on opacity { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
             enabled: mini.disc
-            // A thing (a record, a wreath, the liquid) has to fit whole; light may run on, it goes out before the window's edge.
-            readonly property bool solid: ["vinyl", "xmas", "magnet"].includes(rays.name)
+            // A thing (a record, the liquid) has to fit whole; light may run on, it goes out before the window's edge.
+            readonly property bool solid: ["vinyl", "magnet"].includes(rays.name)
             readonly property real across: width * (solid ? 0.434 : 0.5)
             property real wound: 0                       // turned by hand, in radians
             property real gone: 0                        // how far the hand has put the picture from its own turning
@@ -321,11 +331,21 @@ Window {
             Orb { visible: mini.shown > 0 && record.width >= 170; name: "list"; tip: qsTr("Очередь"); sx: -1; sy: 1; onUsed: mini.page("queue") }
             // The handle for its size sits on the glow, where a clock has half past four.
             Rectangle {
-                visible: mini.shown > 0; opacity: mini.shown * 0.9; width: 22; height: 22; radius: 11; color: "#c0100a0d"; border.color: "#50ffffff"; x: record.width / 2 + record.width * 0.27 * 1.18 - 5; y: x
+                visible: mini.shown > 0; opacity: mini.shown * 0.9; width: 22; height: 22; radius: 10; color: "#c0100a0d"; border.color: "#50ffffff"; x: record.width / 2 + record.width * 0.27 * 1.18 - 5; y: x
                 Icon { anchors.centerIn: parent; name: "grow"; ink: "white"; side: 12 }
                 Edge { anchors.fill: parent; anchors.margins: -4; r: true; b: true }
             }
         }
+    }
+    // For checks: where it was on every picture, and where the hand was.
+    FrameAnimation { id: track; running: false; property var list: []; onTriggered: { const at = System.cursor(); list.push([Date.now() % 100000, mini.x, mini.y, Math.round(at.x), Math.round(at.y)]) } }
+    // Checks ask the whole program through here: the chain of steps in the main window can take no more.
+    Loader { id: probe; active: false; sourceComponent: Probe { home: mini.stage; small: mini } }
+    function check(what) {
+        if (what[0] === "?") { probe.active = true; probe.item.run(what.slice(1)) }
+        else if (what === "track") { track.list = []; track.start() }
+        else if (what === "tracked") { track.stop(); console.warn("WAY", JSON.stringify(track.list)) }
+        else { const at = what.split(","); System.place(mini, Number(at[0]), Number(at[1]), width, height); settle() }
     }
     function report() { return { x: x, y: y, w: width, h: height, disc: disc, way: body.way, face: face, lined: lined, flying: flying, volume: Music.volume, at: +Music.position.toFixed(1) } }
 }

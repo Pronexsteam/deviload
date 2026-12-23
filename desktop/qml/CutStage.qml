@@ -8,7 +8,7 @@ Item {
     id: root
     required property var stage
     readonly property bool here: Ui.section === "cut" && Cut.editing && !Ui.view
-    readonly property rect area: Cut.full ? Qt.rect(0, 0, width, height) : Qt.rect(299, 96, Math.max(200, width - 299 - 359), Math.max(120, height - Cut.desk - 20 - 14 - 96))
+    readonly property rect area: Cut.full ? Qt.rect(0, 0, width, height) : Qt.rect(282, 62, Math.max(200, width - 282 - 342), Math.max(120, height - Cut.desk - 20 - 14 - 62))
     readonly property var first: Cut.infos[Cut.project.clips[0]?.key] ?? null
     readonly property real shape: Sums.CANVASES.find(one => one[0] === Cut.project.canvas)?.[1] || (first ? first.width / first.height : 16 / 9)
     readonly property real wide: Math.floor(Math.min(area.width, area.height * shape))
@@ -224,7 +224,7 @@ Item {
             property real kind: root.mixing ? Math.max(1, Sums.TRANSITIONS.findIndex(one => one[0] === root.lead.look.transition)) : 1
             property size box: Qt.size(width, height)
             property real part: root.blend
-            property real radius: Cut.full ? 0 : 18
+            property real radius: Cut.full ? 0 : 12
             fragmentShader: "/shaders/cutmix.frag.qsb"
         }
         Text { visible: root.lead.broken; anchors.centerIn: parent; text: root.lead.key && Cut.address(root.lead.key) ? qsTr("Это видео здесь не открывается") : qsTr("Файла нет на месте"); color: "white"; font.pixelSize: 18; font.weight: Font.DemiBold }
@@ -249,8 +249,8 @@ Item {
     Column {
         visible: !Cut.project.clips.length; x: root.area.x; y: root.area.y + root.area.height / 2 - height / 2; width: root.area.width; spacing: 12
         transform: Translate { x: root.stage.lean.x * -14; y: root.stage.lean.y * -8 }
-        Icon { anchors.horizontalCenter: parent.horizontalCenter; name: "cut"; side: 54; ink: "red" }
-        Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("С чего начнём?"); color: Ui.ink; font.pixelSize: 34; font.weight: Font.Light }
+        Icon { anchors.horizontalCenter: parent.horizontalCenter; name: "cut"; side: 40; ink: "soft" }
+        Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("С чего начнём?"); color: Ui.ink; font.pixelSize: 28; font.weight: Font.Bold; font.letterSpacing: -0.4 }
         Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; text: qsTr("Нажмите на видео слева или бросьте файл в окно"); color: Ui.ink; opacity: 0.75; font.pixelSize: 15 }
         Item { width: 1; height: 4 }
         Pill { anchors.horizontalCenter: parent.horizontalCenter; main: true; name: "plus"; label: qsTr("Выбрать файлы"); onClicked: Ui.pick("cutFiles") }

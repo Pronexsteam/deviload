@@ -28,6 +28,9 @@ fn library() -> Result<std::path::PathBuf, String> {
 }
 // Deviload's own folder, when it is installed for this person.
 pub(crate) fn deviload() -> Option<std::path::PathBuf> { std::env::var_os("DEVILMUSIC_DEVILOAD").map(std::path::PathBuf::from).or_else(|| dirs::data_dir().map(|dir| dir.join("com.deviload.desktop"))).filter(|dir| dir.is_dir()) }
+/// The listener's own YouTube sign-in, when there is one.
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) fn youtube_session() -> Option<std::path::PathBuf> { crate::account_window::youtube_session(&library().ok()?.with_file_name("accounts"), deviload().as_deref()) }
 // The room helper Deviload has already downloaded serves here too; its checksum is verified either way.
 fn room_folder() -> Result<std::path::PathBuf, String> { Ok(deviload().filter(|dir| dir.join("engines").join(crate::music_room::HELPER).is_file()).unwrap_or(library()?)) }
 
@@ -58,7 +61,19 @@ fn value<T: serde::Serialize>(result: Result<T, String>) -> Result<Value, String
     result.and_then(|data| serde_json::to_value(data).map_err(|_| "Invalid response".into()))
 }
 
+/// The song whose saving was called off.
+static CALLED_OFF: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+fn called_off(id: &str) -> bool { CALLED_OFF.lock().is_ok_and(|now| *now == id) }
+
+/// How far a line of yt-dlp's says the download is: "DEVI_PART 1024/4096".
+fn part_of(line: &str) -> Option<f64> {
+    let (done, whole) = line.trim().strip_prefix("DEVI_PART ")?.split_once('/')?;
+    let (done, whole): (f64, f64) = (done.trim().parse().ok()?, whole.trim().parse().ok()?);
+    (whole > 0.0 && done >= 0.0).then(|| (done / whole).min(1.0))
+}
+
 /// Saves a song with its cover and names, and answers with the file: the sound just as it came, or made into an MP3.
+/// On the way it tells how far it is. What is not ready yet lies aside, never in the listener's own folder.
 fn save(id: &str, name: &str, folder: &str, kind: &str, proxy: &str) -> Result<Value, String> {
     const FAILED: &str = "Could not save this song.";
     if id.len() != 11 || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') { return Err("Invalid music request".into()); }
@@ -68,19 +83,58 @@ fn save(id: &str, name: &str, folder: &str, kind: &str, proxy: &str) -> Result<V
     // Only what every file system takes; "%" would be read by yt-dlp as a field.
     let clean: String = name.chars().map(|c| if c.is_control() || r#"<>:"/\|?*%"#.contains(c) { ' ' } else { c }).take(150).collect();
     let clean = clean.split_whitespace().collect::<Vec<_>>().join(" ").trim_matches('.').to_owned();
-    let base = folder.join(if clean.is_empty() { id } else { &clean });
+    let clean = if clean.is_empty() { id.to_owned() } else { clean };
     let kind = if kind == "m4a" { "m4a" } else { "mp3" };
-    let file = std::path::PathBuf::from(format!("{}.{kind}", base.display()));
+    let file = folder.join(format!("{clean}.{kind}"));
     if file.is_file() { return Ok(json!(file)); }
+    if let Ok(mut off) = CALLED_OFF.lock() { off.clear(); }
+    let aside = library()?.join("saving").join(id);
+    let _ = std::fs::remove_dir_all(&aside);
+    std::fs::create_dir_all(&aside).map_err(|_| FAILED)?;
+    let done = fetch_song(id, &clean, &aside, kind, proxy).and_then(|()| {
+        let made = aside.join(format!("{clean}.{kind}"));
+        // Another disk takes a copy instead of a move.
+        std::fs::rename(&made, &file).or_else(|_| std::fs::copy(&made, &file).map(|_| ())).map_err(|_| { let _ = std::fs::remove_file(&file); FAILED.to_owned() })
+    });
+    let _ = std::fs::remove_dir_all(&aside);
+    if called_off(id) { return Err("Stopped".into()); }
+    done.map(|()| json!(file)).map_err(|error| { eprintln!("{error}"); FAILED.into() })
+}
+
+fn fetch_song(id: &str, name: &str, aside: &std::path::Path, kind: &str, proxy: &str) -> Result<(), String> {
+    use std::process::Stdio;
+    use std::time::{Duration, Instant};
     let mut command = crate::command(&crate::binary("yt-dlp")?);
     command.args(["--ignore-config", "--no-playlist", "--no-warnings", "-q", "-f", "bestaudio[ext=m4a]/bestaudio", "-x", "--audio-format", kind, "--audio-quality", "0", "--embed-metadata", "--embed-thumbnail", "--convert-thumbnails", "jpg"])
+        .args(["--newline", "--progress", "--progress-delta", "0.2", "--progress-template", "download:DEVI_PART %(progress.downloaded_bytes)s/%(progress.total_bytes,progress.total_bytes_estimate)s"])
         .arg("--ffmpeg-location").arg(crate::binary("ffmpeg")?)
         .arg("--js-runtimes").arg(format!("deno:{}", crate::binary("deno")?.display()))
-        .arg("-o").arg(format!("{}.%(ext)s", base.display()));
+        .arg("-o").arg(format!("{}.%(ext)s", aside.join(name).display()));
     if !proxy.is_empty() { command.args(["--proxy", proxy]); }
-    command.arg(format!("https://music.youtube.com/watch?v={id}"));
-    let output = crate::engine_update::json_output_large(&mut command, std::time::Duration::from_secs(300)).map_err(|_| FAILED)?;
-    if output.status.success() && file.is_file() { Ok(json!(file)) } else { eprintln!("{}", String::from_utf8_lossy(&output.stderr)); Err(FAILED.into()) }
+    command.arg(format!("https://music.youtube.com/watch?v={id}")).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    #[cfg(unix)] { use std::os::unix::process::CommandExt; command.process_group(0); }
+    let mut child = command.spawn().map_err(|e| e.to_string())?;
+    crate::child_job::bind(&child);
+    let (out, mut err) = (child.stdout.take(), child.stderr.take());
+    let song = id.to_owned();
+    let told = std::thread::spawn(move || {
+        let mut last = -1.0;
+        for line in out.into_iter().flat_map(|out| std::io::BufReader::new(out).lines()).map_while(Result::ok) {
+            if let Some(part) = part_of(&line) { if part >= 1.0 || part - last >= 0.01 || part < last { last = part; tell("save-part", json!({"id": song, "part": part})); } }
+        }
+    });
+    let trouble = std::thread::spawn(move || { let mut text = Vec::new(); if let Some(err) = err.as_mut() { let _ = std::io::Read::read_to_end(err, &mut text); } String::from_utf8_lossy(&text).into_owned() });
+    let end = Instant::now() + Duration::from_secs(300);
+    let ended = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Some(status),
+            Ok(None) if !called_off(id) && Instant::now() < end => std::thread::sleep(Duration::from_millis(50)),
+            _ => { crate::kill_tree(child.id()); let _ = child.kill(); let _ = child.wait(); break None }
+        }
+    };
+    let _ = told.join();
+    let trouble = trouble.join().unwrap_or_default();
+    if ended.is_some_and(|status| status.success()) { Ok(()) } else { Err(trouble) }
 }
 
 /// Serves until stdin closes, that is until the player is gone. The engine it started ends with this process.
@@ -171,6 +225,7 @@ pub fn serve() {
                 "roomReady" => Ok(json!(room_folder().is_ok_and(|dir| dir.join("engines").join(crate::music_room::HELPER).is_file()))),
                 "roomTell" => serde_json::from_value(args.clone()).map_err(|_| "Invalid room".to_owned()).and_then(|state| value(crate::music_room::refresh(state))),
                 "roomRead" => value(crate::music_room::follow(&text("link"))),
+                "roomWave" => { crate::music_room::wave(args["sign"].as_u64().unwrap_or(99).min(99) as u8); Ok(Value::Null) }
                 "roomStop" => { crate::music_room::stop(); Ok(Value::Null) }
                 "phoneStart" => serde_json::from_value(args.clone()).map_err(|_| "Invalid state".to_owned()).and_then(|state| value(crate::music_remote::begin(state, |action, amount| { tell("phone", json!({"action": action, "value": amount})); Ok(()) }))),
                 "phoneTell" => serde_json::from_value(args.clone()).map_err(|_| "Invalid state".to_owned()).and_then(|state| value(Ok(crate::music_remote::refresh(state)))),
@@ -194,6 +249,7 @@ pub fn serve() {
                 }),
                 "deviloadFiles" => Ok(json!(deviload().map(|dir| crate::music_offline::downloaded_in(&dir)).unwrap_or_default())),
                 "aiArtists" => value(crate::music_ai_artists::download(&proxy)),
+                "saveStop" => { if let Ok(mut off) = CALLED_OFF.lock() { *off = text("id"); } Ok(Value::Null) }
                 "save" => save(&text("id"), &text("name"), &text("folder"), &text("kind"), &proxy),
                 "loudness" => { let id = text("id"); wait(Box::pin(async move { value(crate::music_engine::music_loudness(id).await) })) }
                 _ => Err("Unknown command".into()),
@@ -207,4 +263,15 @@ pub fn serve() {
     crate::section_cut::close();
     crate::section_convert::close();
     crate::section_downloads::stop();
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_part_of_a_download_is_read_from_its_line() {
+        assert_eq!(super::part_of("DEVI_PART 1024/4096"), Some(0.25));
+        assert_eq!(super::part_of("DEVI_PART 10/4.0"), Some(1.0));
+        assert_eq!(super::part_of("DEVI_PART 1024/NA"), None);
+        assert_eq!(super::part_of("[download] 5%"), None);
+    }
 }

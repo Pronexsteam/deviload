@@ -1,11 +1,16 @@
 import QtQuick
-// One's own theme: what is behind, where the colours come from, the ring round the song.
-Column {
+// One's own theme: what is behind, where the colours come from, the ring round the song. It lies on a ground of its own: the
+// picture round it stays as bright as it is, for it is what is being set here.
+Item {
     id: root
     signal picking()
-    spacing: 8
+    height: body.height + 36
+    Rectangle { anchors.fill: parent; radius: 22; color: Qt.alpha(Ui.floor, Ui.light ? 0.88 : 0.80); border.width: 1; border.color: Ui.wash(0.07) }
+    Column {
+    id: body
+    x: 10; y: 22; width: parent.width - 20; spacing: 4
     component Pick: Pill { implicitHeight: 34 }
-    Text { text: qsTr("Настройка своей темы"); color: Ui.ink; font.pixelSize: 24; font.weight: Font.Light; topPadding: 10; bottomPadding: 6 }
+    Text { text: qsTr("Своя тема"); color: Ui.ink; font.pixelSize: 32; font.weight: Font.DemiBold; font.letterSpacing: -0.7; leftPadding: 14; bottomPadding: 12 }
     SettingRow {
         icon: "theme"; label: qsTr("Фон"); plain: true
         note: Ui.ownFile ? decodeURIComponent(Ui.ownFile.split("/").pop()) : qsTr("Без файла: переливы из цветов темы")
@@ -20,7 +25,7 @@ Column {
     }
     SettingRow {
         icon: "disc"; label: qsTr("Кольцо вокруг песни"); note: qsTr("Дышит под бас"); plain: true
-        Chips { readonly property var all: ["live", "eclipse", "polar", "rain", "deep", "magnet"]; labels: [qsTr("Живое"), qsTr("Корона"), qsTr("Сияние"), qsTr("Дождь"), qsTr("Пузырь"), qsTr("Магнит")]; at: all.indexOf(Ui.ownHalo); onPicked: index => Ui.choose("ownHalo", all[index]) }
+        Chips { readonly property var all: ["live", "eclipse", "polar", "rain", "deep", "magnet"]; labels: [qsTr("Живое"), qsTr("Корона"), qsTr("Сияние"), qsTr("Дождь"), qsTr("Пузырь"), qsTr("Ртуть")]; at: all.indexOf(Ui.ownHalo); onPicked: index => Ui.choose("ownHalo", all[index]) }
     }
     SettingRow {
         icon: "theme"; label: qsTr("Палитра"); plain: true
@@ -30,4 +35,5 @@ Column {
         Chips { readonly property var all: Ui.ownFile ? ["cover", "file", "hand"] : ["cover", "hand"]; labels: all.map(one => one === "cover" ? qsTr("С обложки") : one === "hand" ? qsTr("Свои цвета") : Ui.ownFilm ? qsTr("Из видео") : qsTr("Из фото")); at: all.indexOf(Ui.ownFrom); onPicked: index => Ui.choose("ownFrom", all[index]) }
     }
     Paints { visible: Ui.ownFrom === "hand"; width: parent.width }
+    }
 }

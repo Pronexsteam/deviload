@@ -1,20 +1,21 @@
 pragma Singleton
 import QtQuick
 import "stats.mjs" as Stats
+import "fast.mjs" as Fast
 // Artists the listener follows, and what they have released lately. Their pages are read twice a day at most,
 // one at a time; the first reading only learns what is already there.
 Item {
     id: root
     property var artists: Array.from(Store.get("follows") ?? [])       // { id, kind, title, image, subtitle }
     property var fresh: Array.from(Store.get("releases") ?? [])        // albums and singles of this year and the last
-    property var seen: new Set(Store.get("releasesSeen") ?? [])
+    property var seen: new Fast.Set(Store.get("releasesSeen") ?? [])
     property bool reading: false
     property bool refused: false      // the last reading did not get through
-    readonly property var ids: new Set(artists.map(one => one.id))
+    readonly property var ids: new Fast.Set(artists.map(one => one.id))
     // Those often listened to count too, without being followed: only their new things and their neighbours are shown.
     property var near: Array.from(Store.get("artistsNear") ?? [])     // artists like them
     property var known_: Store.get("artistIds") ?? {}                  // name -> id
-    function often() { const names = Stats.recap(Music.history, 90).artists.slice(0, 14).map(one => one.name), mine = new Set(artists.map(one => one.title.toLowerCase())); return names.filter(name => name && !mine.has(name.toLowerCase())).slice(0, 12) }
+    function often() { const names = Stats.recap(Music.history, 90).artists.slice(0, 14).map(one => one.name), mine = new Fast.Set(artists.map(one => one.title.toLowerCase())); return names.filter(name => name && !mine.has(name.toLowerCase())).slice(0, 12) }
     function follows(id) { return ids.has(id) }
     function turn(artist) {
         const was = follows(artist.id)
@@ -28,7 +29,7 @@ Item {
         const others = often()
         if (reading || !artists.length && !others.length) return
         reading = true
-        const all = artists.slice(0, 40).concat(others.map(name => ({ id: known_[name] ?? "", title: name, often: true }))), found = [], news = [], beside = new Map(), early = !fresh.length; let failed = 0, hands = 2, told = 0
+        const all = artists.slice(0, 40).concat(others.map(name => ({ id: known_[name] ?? "", title: name, often: true }))), found = [], news = [], beside = new Fast.Map(), early = !fresh.length; let failed = 0, hands = 2, told = 0
         // Two at a time, each with its own breath between the questions.
         const next = pause => {
             const one = all.shift()
@@ -61,7 +62,7 @@ Item {
             refused = failed > 0
             // This year first, and of each artist the latest before the second latest.
             fresh = order(found); Store.set("artistIds", known_)
-            const heard = new Set(Stats.recap(Music.history, 36500).artists.map(one => one.name.toLowerCase()))
+            const heard = new Fast.Set(Stats.recap(Music.history, 36500).artists.map(one => one.name.toLowerCase()))
             if (beside.size) { near = Array.from(beside.values()).filter(one => !follows(one.item.id) && !heard.has(one.item.title.toLowerCase())).sort((a, b) => b.hits - a.hits).slice(0, 24).map(one => ({ id: one.item.id, kind: "artist", title: one.item.title, image: one.item.image, subtitle: qsTr("Исполнитель") })); Store.set("artistsNear", near) }
             Store.set("releases", fresh); Store.set("releasesSeen", Array.from(seen).slice(-3000))
             if (!failed) Store.set("releasesAt", Date.now())
@@ -91,7 +92,7 @@ Item {
     // ---- Artists known to publish music made by AI: left out of what is offered, never out of the search.
     property bool human: Store.get("human") === true
     property bool asking: false
-    property var made: new Set(Store.get("madeByAi") ?? [])
+    property var made: new Fast.Set(Store.get("madeByAi") ?? [])
     function filter() {
         if (human) { human = false; Store.set("human", false); return }
         human = true; Store.set("human", true); list()
@@ -100,7 +101,7 @@ Item {
         asking = true
         Core.call("aiArtists", {}, names => {
             asking = false
-            if (names) { made = new Set(Array.from(names).map(name => name.toLowerCase())); Store.set("madeByAi", Array.from(made)); Store.set("madeAt", Date.now()) }
+            if (names) { made = new Fast.Set(Array.from(names).map(name => name.toLowerCase())); Store.set("madeByAi", Array.from(made)); Store.set("madeAt", Date.now()) }
             else if (!made.size) { human = false; Store.set("human", false); Music.said(qsTr("Список не скачался. Попробуйте позже")) }
         })
     }

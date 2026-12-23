@@ -16,8 +16,8 @@ Flickable {
         readonly property bool reading: Bring.reading === service
         readonly property color dye: service === "youtube" ? "#ff0033" : "#1ed760"
         height: 72
-        Gem { anchors.fill: parent; radius: 22; body: 0.7; hand: over; accent: door.dye }
-        Rectangle { anchors.fill: parent; radius: 22; opacity: 0.16 + 0.10 * glow; property real glow: over.hovered ? 1 : 0; Behavior on glow { NumberAnimation { duration: 240 } } gradient: Gradient { orientation: Gradient.Horizontal; GradientStop { position: 0; color: door.dye } GradientStop { position: 0.6; color: "transparent" } } }
+        Gem { anchors.fill: parent; radius: 20; body: 0.7; hand: over; accent: door.dye }
+        Rectangle { anchors.fill: parent; radius: 20; opacity: 0.16 + 0.10 * glow; property real glow: over.hovered ? 1 : 0; Behavior on glow { NumberAnimation { duration: 240 } } gradient: Gradient { orientation: Gradient.Horizontal; GradientStop { position: 0; color: door.dye } GradientStop { position: 0.6; color: "transparent" } } }
         HoverHandler { id: over }
         Brand { x: 18; anchors.verticalCenter: parent.verticalCenter; service: door.service; side: 34 }
         Column {
@@ -32,8 +32,8 @@ Flickable {
                 visible: !door.opening && !door.reading; width: words.width + 30; height: 34; scale: press.pressed ? 0.96 : 1; Behavior on scale { NumberAnimation { duration: 140 } }
                 enabled: !root.busy; opacity: enabled || Ui.covered ? 1 : 0.45
                 Accessible.role: Accessible.Button; Accessible.name: words.text + " " + Bring.names[door.service]; Accessible.onPressAction: door.enter()
-                Rectangle { anchors.fill: parent; radius: 17; color: hand.hovered ? Qt.lighter(door.dye, 1.12) : door.dye; Behavior on color { ColorAnimation { duration: 160 } } }
-                Text { id: words; anchors.centerIn: parent; text: door.state_ ? qsTr("Моя музыка") : qsTr("Войти"); color: door.service === "youtube" ? "white" : "#0b0b0b"; font.pixelSize: 14; font.weight: Font.DemiBold }
+                Rectangle { anchors.fill: parent; radius: 14; color: hand.hovered ? Qt.lighter(door.dye, 1.12) : door.dye; Behavior on color { ColorAnimation { duration: 160 } } }
+                Text { id: words; anchors.centerIn: parent; text: door.state_ ? qsTr("Моя музыка") : qsTr("Войти"); color: door.service === "youtube" ? "white" : "#0b0b0b"; font.pixelSize: 14; font.weight: Font.Medium }
                 HoverHandler { id: hand; cursorShape: Qt.PointingHandCursor }
                 TapHandler { id: press; onTapped: door.enter() }
             }
@@ -46,9 +46,9 @@ Flickable {
 
     Column {
         id: body
-        y: 104; width: root.width - 24; spacing: 22
+        y: Ui.head; width: root.width - 24; spacing: 22
         Column { width: parent.width; spacing: 6
-            Text { text: qsTr("Перенос музыки"); color: Ui.ink; font.pixelSize: 40; font.weight: Font.Light }
+            Text { text: qsTr("Перенос музыки"); color: Ui.ink; font.pixelSize: 32; font.weight: Font.DemiBold; font.letterSpacing: -0.7 }
             Say { width: parent.width; text: qsTr("Вход идёт на странице самого сервиса, пароль плеер не видит. В аккаунтах ничего не меняется.") } }
         Grid {
             width: parent.width; columns: root.narrow ? 1 : 2; spacing: 18
@@ -59,18 +59,29 @@ Flickable {
             Entry { id: link; width: Math.min(460, body.width - 190); hint: qsTr("Или ссылка на плейлист YouTube или Spotify"); limit: 400; onAccepted: go.clicked() }
             Pill { id: go; name: "link"; label: Bring.reading === "link" ? qsTr("Читаю…") : qsTr("Перенести"); enabled: !root.busy; onClicked: { if (link.text.trim()) { Bring.link(link.text); link.clear() } else link.focus_() } }
         }
-        Text { visible: !!Bring.trouble; width: parent.width; text: Bring.trouble; color: Ui.high; font.pixelSize: 15; wrapMode: Text.Wrap }
+        Text { visible: !!Bring.trouble; width: parent.width; text: Bring.trouble; color: Ui.high; font.pixelSize: 14; wrapMode: Text.Wrap }
+        // Until something is on its way: what is going to happen, in three steps.
+        Column { visible: !Bring.running && !Bring.over; width: parent.width; spacing: 14; topPadding: 12
+            Text { text: qsTr("Как это будет"); color: Ui.ink; font.pixelSize: 20; font.weight: Font.DemiBold }
+            Grid { width: parent.width; columns: root.narrow ? 1 : 3; spacing: 18
+                Repeater { model: [[qsTr("Вы выбираете"), qsTr("Любимые песни и плейлисты из аккаунта, или один плейлист по ссылке")], [qsTr("Плеер ищет те же песни"), qsTr("По названию и артисту, песня за песней. Музыка тем временем играет")], [qsTr("Вы видите итог"), qsTr("Что нашлось, уже лежит в библиотеке. Сомнительное и ненайденное показано списком")]]
+                    Item { id: step; required property var modelData; required property int index; width: root.narrow ? body.width : (body.width - 36) / 3; height: Math.max(84, told.height + 32)
+                        Gem { anchors.fill: parent; radius: 20; body: 0.5 }
+                        Rectangle { x: 16; y: 16; width: 32; height: 32; radius: 16; color: Ui.wash(0.08); Text { anchors.centerIn: parent; text: step.index + 1; color: Ui.ink; font.pixelSize: 14; font.weight: Font.DemiBold; font.features: Ui.digits } }
+                        Column { id: told; x: 62; y: 16; width: parent.width - 80; spacing: 3
+                            Text { width: parent.width; text: step.modelData[0]; color: Ui.ink; font.pixelSize: 14; font.weight: Font.Medium; elide: Text.ElideRight }
+                            Say { width: parent.width; font.pixelSize: 13; text: step.modelData[1] } } } } } }
 
         // ---- On the way
         Item {
             visible: Bring.running || Bring.over; width: parent.width; height: 128
-            Gem { anchors.fill: parent; radius: 26; body: 0.8; accent: Ui.red }
-            Cover { x: 18; y: 18; width: 92; height: 92; radius: 18; picture: Music.picture(Bring.current?.image ?? "", 240) }
+            Gem { anchors.fill: parent; radius: 20; body: 0.8; accent: Ui.red }
+            Cover { x: 18; y: 18; width: 92; height: 92; radius: 14; picture: Music.picture(Bring.current?.image ?? "", 240) }
             Column {
                 x: 130; width: parent.width - 130 - ends.width - 34; anchors.verticalCenter: parent.verticalCenter; spacing: 8
                 Text { width: parent.width; elide: Text.ElideRight; color: Ui.ink; font.pixelSize: 20; font.weight: Font.DemiBold; textFormat: Text.PlainText
                     text: Bring.running ? qsTr("Переношу: ") + Bring.done + qsTr(" из ") + Ui.plural(Bring.total, qsTr("песни"), qsTr("песен"), qsTr("песен")) : qsTr("Готово: ") + Ui.plural(Bring.taken, qsTr("песня"), qsTr("песни"), qsTr("песен")) + (Bring.taken < Bring.total ? qsTr(" из ") + Bring.total : "") }
-                Rectangle { width: parent.width; height: 8; radius: 4; color: Ui.wash(0.14); Rectangle { height: 8; radius: 4; width: parent.width * (Bring.total ? Bring.done / Bring.total : 0); Behavior on width { NumberAnimation { duration: 300; easing.type: Easing.OutCubic } } gradient: Gradient { orientation: Gradient.Horizontal; GradientStop { position: 0; color: Ui.deep } GradientStop { position: 1; color: Ui.red } } } }
+                Rectangle { width: parent.width; height: 8; radius: 6; color: Ui.wash(0.14); Rectangle { height: 8; radius: 6; width: parent.width * (Bring.total ? Bring.done / Bring.total : 0); Behavior on width { NumberAnimation { duration: 300; easing.type: Easing.OutCubic } } gradient: Gradient { orientation: Gradient.Horizontal; GradientStop { position: 0; color: Ui.deep } GradientStop { position: 1; color: Ui.red } } } }
                 Say { width: parent.width; elide: Text.ElideRight; wrapMode: Text.NoWrap; text: Bring.slow ? qsTr("YouTube просит не спешить, продолжу сам через несколько секунд") : Bring.running ? (Bring.current ? Bring.current.title + " · " + Music.byline(Bring.current) : qsTr("Ищу первую песню")) + (Bring.remains ? qsTr(" · осталось ") + Bring.remains : "")
                     : [Bring.doubts.length ? qsTr("проверить: ") + Bring.doubts.length : "", Bring.losses.length ? qsTr("не нашлось: ") + Bring.losses.length : ""].filter(Boolean).join(", ") || qsTr("Нашлись все песни") }
             }
@@ -80,19 +91,19 @@ Flickable {
         }
         Column {
             visible: Bring.doubts.length > 0; width: parent.width; spacing: 6
-            Row { spacing: 14; Text { text: qsTr("Это те песни?"); color: Ui.ink; font.pixelSize: 22; font.weight: Font.DemiBold; anchors.verticalCenter: parent.verticalCenter } Pill { implicitHeight: 34; name: "check"; label: qsTr("Да, все"); onClicked: Bring.settleAll() } }
+            Row { spacing: 14; Text { text: qsTr("Это те песни?"); color: Ui.ink; font.pixelSize: 20; font.weight: Font.DemiBold; anchors.verticalCenter: parent.verticalCenter } Pill { implicitHeight: 34; name: "check"; label: qsTr("Да, все"); onClicked: Bring.settleAll() } }
             Say { width: parent.width; text: qsTr("Название или исполнитель совпали не до конца. Без вашего ответа они не добавятся.") }
             Repeater {
                 model: Bring.doubts.slice(0, 40)
                 Item { id: ask; required property var modelData; width: body.width; height: 64
-                    Gem { anchors.fill: parent; radius: 16; body: 0.35; hand: near } HoverHandler { id: near }
+                    Gem { anchors.fill: parent; radius: 12; body: 0.35; hand: near } HoverHandler { id: near }
                     Column { x: 18; width: parent.width * 0.32; anchors.verticalCenter: parent.verticalCenter; spacing: 2
-                        Text { width: parent.width; elide: Text.ElideRight; text: ask.modelData.want.title; color: Ui.ink; font.pixelSize: 14; font.weight: Font.DemiBold; textFormat: Text.PlainText }
+                        Text { width: parent.width; elide: Text.ElideRight; text: ask.modelData.want.title; color: Ui.ink; font.pixelSize: 14; font.weight: Font.Medium; textFormat: Text.PlainText }
                         Text { width: parent.width; elide: Text.ElideRight; text: Array.from(ask.modelData.want.artists ?? []).join(", "); color: Ui.soft; font.pixelSize: 12; textFormat: Text.PlainText } }
                     Icon { x: parent.width * 0.32 + 26; anchors.verticalCenter: parent.verticalCenter; name: "right"; ink: "soft"; side: 18 }
                     Cover { x: parent.width * 0.32 + 58; y: 10; width: 44; height: 44; radius: 10; picture: Music.picture(ask.modelData.guess.image, 96) }
                     Column { x: parent.width * 0.32 + 114; width: parent.width - x - tools.width - 24; anchors.verticalCenter: parent.verticalCenter; spacing: 2
-                        Text { width: parent.width; elide: Text.ElideRight; text: ask.modelData.guess.title; color: Ui.ink; font.pixelSize: 14; font.weight: Font.DemiBold; textFormat: Text.PlainText }
+                        Text { width: parent.width; elide: Text.ElideRight; text: ask.modelData.guess.title; color: Ui.ink; font.pixelSize: 14; font.weight: Font.Medium; textFormat: Text.PlainText }
                         Text { width: parent.width; elide: Text.ElideRight; text: Music.byline(ask.modelData.guess); color: Ui.soft; font.pixelSize: 12; textFormat: Text.PlainText } }
                     Row { id: tools; anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter; spacing: 2
                         Press { name: "play"; tip: qsTr("Послушать"); onClicked: Music.play([ask.modelData.guess], 0) }
@@ -105,11 +116,11 @@ Flickable {
         }
         Column {
             visible: Bring.losses.length > 0; width: parent.width; spacing: 6
-            Text { text: qsTr("Не нашлось"); color: Ui.ink; font.pixelSize: 22; font.weight: Font.DemiBold }
+            Text { text: qsTr("Не нашлось"); color: Ui.ink; font.pixelSize: 20; font.weight: Font.DemiBold }
             Repeater {
                 model: Bring.losses.slice(0, 40)
                 Item { id: lost; required property var modelData; width: body.width; height: 54
-                    Gem { anchors.fill: parent; radius: 16; body: 0.25; hand: by } HoverHandler { id: by }
+                    Gem { anchors.fill: parent; radius: 12; body: 0.25; hand: by } HoverHandler { id: by }
                     Text { x: 18; width: parent.width - 130; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight; text: lost.modelData.title + " · " + Array.from(lost.modelData.artists ?? []).join(", "); color: Ui.ink; font.pixelSize: 14; textFormat: Text.PlainText }
                     Row { anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter
                         Press { id: seek; name: "search"; tip: qsTr("Поискать вручную"); onClicked: Bring.other(lost.modelData, seek.mapToItem(null, 0, seek.height)) }
@@ -137,12 +148,12 @@ Flickable {
                     readonly property bool on: Bring.picks[modelData.key] === true
                     width: 172; height: 232; scale: tap.pressed ? 0.97 : 1; Behavior on scale { NumberAnimation { duration: 140 } }
                     Accessible.role: Accessible.CheckBox; Accessible.name: modelData.name; Accessible.checked: on; Accessible.onPressAction: Bring.pick(modelData.key)
-                    Gem { anchors.fill: parent; radius: 22; body: 0.5; chosen: card.on; hand: aim }
-                    Cover { x: 12; y: 12; width: 148; height: 148; radius: 14; picture: Music.picture(card.modelData.image, 320); opacity: card.on ? 1 : 0.55; Behavior on opacity { NumberAnimation { duration: 200 } } }
-                    Rectangle { x: 128; y: 18; width: 26; height: 26; radius: 13; color: card.on ? Ui.red : "#90100a0d"; border.color: card.on ? "transparent" : "#a0ffffff"; border.width: 1.5; Behavior on color { ColorAnimation { duration: 180 } }
+                    Gem { anchors.fill: parent; radius: 20; body: 0.5; chosen: card.on; hand: aim }
+                    Cover { x: 12; y: 12; width: 148; height: 148; radius: 12; picture: Music.picture(card.modelData.image, 320); opacity: card.on ? 1 : 0.55; Behavior on opacity { NumberAnimation { duration: 200 } } }
+                    Rectangle { x: 128; y: 18; width: 26; height: 26; radius: 8; color: card.on ? Ui.key : "#90100a0d"; border.color: card.on ? "transparent" : "#a0ffffff"; border.width: 1.5; Behavior on color { ColorAnimation { duration: 180 } }
                         Icon { anchors.centerIn: parent; name: "check"; ink: "white"; side: 16; scale: card.on ? 1 : 0; Behavior on scale { SpringAnimation { spring: 5; damping: 0.35 } } } }
                     Column { x: 14; y: 170; width: 146; spacing: 2
-                        Text { width: parent.width; elide: Text.ElideRight; text: card.modelData.name; color: Ui.ink; font.pixelSize: 14; font.weight: Font.DemiBold; textFormat: Text.PlainText }
+                        Text { width: parent.width; elide: Text.ElideRight; text: card.modelData.name; color: Ui.ink; font.pixelSize: 14; font.weight: Font.Medium; textFormat: Text.PlainText }
                         Text { width: parent.width; elide: Text.ElideRight; text: Ui.plural(card.modelData.songs.length, qsTr("песня"), qsTr("песни"), qsTr("песен")) + (Bring.memory[card.modelData.key] ? qsTr(" · обновить") : ""); color: Ui.soft; font.pixelSize: 12 } }
                     HoverHandler { id: aim; cursorShape: Qt.PointingHandCursor }
                     TapHandler { id: tap; onTapped: Bring.pick(card.modelData.key) }

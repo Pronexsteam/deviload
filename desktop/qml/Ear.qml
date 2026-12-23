@@ -13,7 +13,8 @@ Popup {
     property var heard: Array.from(Store.get("heard") ?? [])
     readonly property bool busy: state_ === "listening" || state_ === "thinking"
     anchors.centerIn: parent; width: 480; height: 560; modal: true; padding: 0
-    background: Rectangle { color: Ui.sheet; radius: 30; border.color: Ui.line }
+    Overlay.modal: Rectangle { color: "#80000000" }
+    background: Sheet { radius: 20 }
     enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 160 } NumberAnimation { property: "scale"; from: 0.92; to: 1; duration: 220; easing.type: Easing.OutCubic } }
     exit: Transition { NumberAnimation { property: "opacity"; to: 0; duration: 120 } }
     property bool given: false         // a file came with the opening
@@ -49,6 +50,8 @@ Popup {
         Core.call("catalog", { kind: "search", value: song.artist + " " + song.title, filter: "songs", language: Ui.language }, data => { const one = Music.songsOf(data?.sections?.[0]?.items)[0]; if (one) { paused = false; Music.playAlone(one); root.close() } else Music.said(qsTr("Этой песни нет в каталоге")) })
     }
     function ago(when) { const days = Math.floor((new Date().setHours(0, 0, 0, 0) - new Date(when).setHours(0, 0, 0, 0)) / 86400000); return days <= 0 ? Qt.formatTime(new Date(when), "HH:mm") : days === 1 ? qsTr("Вчера") : Qt.formatDate(new Date(when), "d MMMM") }
+    // Another microphone is tried at once.
+    Connections { target: Music; enabled: root.opened && root.from === 1; function onMicChanged() { root.past = false; root.listen() } }
     Connections { target: Core; enabled: root.state_ === "listening"; function onEvent(name, data) { if (name === "ear") root.loud = Math.max(Math.min(1, Math.sqrt(data)), root.loud * 0.72) } }
     WorkerScript {
         id: mind
@@ -67,11 +70,31 @@ Popup {
     contentItem: Item {
         Press { anchors.right: parent.right; anchors.rightMargin: 16; y: 18; name: "close"; tip: qsTr("Закрыть"); onClicked: root.close(); z: 2 }
         Chips { x: 22; y: 20; labels: [qsTr("Компьютер"), qsTr("Микрофон"), qsTr("Файл")]; at: root.past ? -1 : root.from; onPicked: index => root.choose(index) }
+        // Which microphone listens: the same choice as in the settings.
+        Item {
+            id: which
+            readonly property var usual: Music.mics.find(one => one.usual)
+            readonly property string named: Music.micName || usual?.name || qsTr("нет микрофона")
+            z: 2; y: 70; anchors.horizontalCenter: parent.horizontalCenter; height: 34; width: Math.min(400, said.implicitWidth + 74)
+            visible: opacity > 0; opacity: root.from === 1 && !root.past ? 1 : 0; Behavior on opacity { NumberAnimation { duration: 180 } }
+            Accessible.role: Accessible.Button; Accessible.name: qsTr("Микрофон") + ": " + named; Accessible.onPressAction: pick()
+            function pick() {
+                const row = one => [one.id === Music.mic ? "check" : "", one.name, () => Music.mic = one.id]
+                Ui.menu(null, { choices: () => [[Music.micName ? "" : "check", qsTr("Как в системе"), () => Music.mic = ""]].concat(Music.mics.map(row)) }, mapToItem(null, width / 2 - 134, height + 6))
+            }
+            Gem { anchors.fill: parent; radius: 17; hand: near_; press: hit }
+            Icon { x: 14; anchors.verticalCenter: parent.verticalCenter; name: "mic"; side: 16 }
+            Text { id: said; x: 38; width: parent.width - 74; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight; text: which.named; color: Ui.ink; font.pixelSize: 13; font.weight: Font.Medium; textFormat: Text.PlainText }
+            Icon { anchors.right: parent.right; anchors.rightMargin: 14; anchors.verticalCenter: parent.verticalCenter; anchors.verticalCenterOffset: 1; name: "s-down-0"; side: 9; ink: "soft" }
+            HoverHandler { id: near_; cursorShape: Qt.PointingHandCursor }
+            TapHandler { id: hit; onTapped: which.pick() }
+        }
         Item {
             anchors.fill: parent; opacity: root.past ? 0 : 1; visible: opacity > 0; scale: root.past ? 0.95 : 1
             Behavior on opacity { NumberAnimation { duration: 200 } } Behavior on scale { NumberAnimation { duration: 280; easing.type: Easing.OutCubic } }
             Item {
-                y: 84; width: 220; height: 220; anchors.horizontalCenter: parent.horizontalCenter
+                y: root.from === 1 ? 100 : 84; width: 220; height: 220; anchors.horizontalCenter: parent.horizontalCenter
+                Behavior on y { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
                 Repeater {
                     model: 4
                     Rectangle {
@@ -88,10 +111,10 @@ Popup {
                 Rectangle { anchors.centerIn: parent; width: 96 + root.loud * 74; height: width; radius: width / 2; color: Ui.glow(0.24); visible: root.state_ === "listening"; Behavior on width { NumberAnimation { duration: 110; easing.type: Easing.OutQuad } } }
                 Rectangle {
                     anchors.centerIn: parent; width: 96; height: 96; radius: 48; visible: root.state_ !== "found"
-                    gradient: Gradient { GradientStop { position: 0; color: Ui.high } GradientStop { position: 1; color: Ui.deep } }
+                    color: Ui.key
                     Icon { anchors.centerIn: parent; name: ["ear", "mic", "folder"][root.from]; ink: "on"; side: 44 }
                 }
-                Cover { anchors.fill: parent; visible: root.state_ === "found"; radius: 26; picture: root.found?.image ?? "" }
+                Cover { anchors.fill: parent; visible: root.state_ === "found"; radius: 20; picture: root.found?.image ?? "" }
             }
             Column {
                 y: 326; width: parent.width - 48; x: 24; spacing: 6
@@ -101,7 +124,7 @@ Popup {
                     text: root.state_ === "listening" ? root.from ? qsTr("Поднесите ближе к музыке. Запись не сохраняется и никуда не уходит") : qsTr("Включите видео, игру или фильм с музыкой. Нужно секунд десять")
                         : root.state_ === "found" ? root.found.artist + (root.found.album ? " · " + root.found.album : "")
                         : root.state_ === "none" ? root.from === 2 ? qsTr("Такой записи нет в базе") : qsTr("Музыки не слышно, или такой записи нет в базе")
-                        : root.state_ === "error" ? root.from === 1 ? qsTr("Проверьте, что микрофон подключён и разрешён в Windows") : root.from === 2 ? qsTr("В этом файле не нашлось звука") : qsTr("Проверьте интернет и попробуйте ещё раз") : "" }
+                        : root.state_ === "error" ? root.from === 1 ? qsTr("Проверьте, что микрофон подключён и разрешён в настройках системы") : root.from === 2 ? qsTr("В этом файле не нашлось звука") : qsTr("Проверьте интернет и попробуйте ещё раз") : "" }
                 Item { width: 1; height: 6 }
                 Row {
                     anchors.horizontalCenter: parent.horizontalCenter; spacing: 10
@@ -120,12 +143,12 @@ Popup {
                     id: row
                     required property var modelData
                     width: ListView.view.width; height: 60
-                    Gem { anchors.fill: parent; radius: 18; body: 0; hand: over; press: tap }
+                    Gem { anchors.fill: parent; radius: 14; body: 0; hand: over; press: tap }
                     HoverHandler { id: over; cursorShape: Qt.PointingHandCursor }
                     TapHandler { id: tap; onTapped: root.play(row.modelData) }
                     Cover { x: 8; anchors.verticalCenter: parent.verticalCenter; width: 44; height: 44; radius: 12; picture: row.modelData.image ?? "" }
                     Column { x: 64; width: parent.width - 170; anchors.verticalCenter: parent.verticalCenter; spacing: 3
-                        Text { width: parent.width; elide: Text.ElideRight; text: row.modelData.title; color: Ui.ink; font.pixelSize: 15; font.weight: Font.DemiBold; textFormat: Text.PlainText }
+                        Text { width: parent.width; elide: Text.ElideRight; text: row.modelData.title; color: Ui.ink; font.pixelSize: 14; font.weight: Font.Medium; textFormat: Text.PlainText }
                         Text { width: parent.width; elide: Text.ElideRight; text: row.modelData.artist; color: Ui.soft; font.pixelSize: 13; textFormat: Text.PlainText } }
                     Text { anchors.right: parent.right; anchors.rightMargin: 14; anchors.verticalCenter: parent.verticalCenter; visible: !over.hovered; text: root.ago(row.modelData.when); color: Ui.soft; font.pixelSize: 12 }
                     Press { anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; visible: over.hovered; name: "trash"; side: 18; tip: qsTr("Убрать"); onClicked: root.forget(row.modelData) }

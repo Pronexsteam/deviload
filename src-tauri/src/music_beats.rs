@@ -96,6 +96,11 @@ pub fn beat_grid(samples: &[f32], from: f64) -> Option<BeatGrid> {
 // Only the music player's own sources: its loopback relays and local files.
 fn source(url: &str) -> Result<(String, &'static str), String> {
     if url.starts_with("http://127.0.0.1:") { return Ok((url.to_owned(), "http,tcp")); }
+    // The Qt player names a song on this computer by its plain address; no web page ever speaks to that helper.
+    if cfg!(feature = "music-core") && url.starts_with("file:///") {
+        let path = url::Url::parse(url).ok().and_then(|address| address.to_file_path().ok()).filter(|path| path.is_file()).ok_or("This source cannot be analysed")?;
+        return Ok((path.to_string_lossy().into_owned(), "file"));
+    }
     let encoded = url.strip_prefix("http://asset.localhost/").or_else(|| url.strip_prefix("asset://localhost/"))
         .ok_or("This source cannot be analysed")?;
     let bytes = encoded.as_bytes();
@@ -195,5 +200,7 @@ mod tests {
         let encoded: String = file.to_string_lossy().bytes().map(|b| if b.is_ascii_alphanumeric() || b == b'.' { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
         assert_eq!(source(&format!("http://asset.localhost/{encoded}")).unwrap().0, file.to_string_lossy());
         assert!(source("http://asset.localhost/C%3A%5Cmissing.mp3").is_err());
+        let address = url::Url::from_file_path(&file).unwrap();
+        assert_eq!(source(address.as_str()).ok().map(|found| found.0), cfg!(feature = "music-core").then(|| file.to_string_lossy().into_owned()));
     }
 }

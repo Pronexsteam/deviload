@@ -41,6 +41,7 @@ Phosphor Icons (selected SVGs)            MIT                 https://phosphoric
 Simple Icons (service logos)              CC0-1.0             https://simpleicons.org
 QRCode.js                                 MIT                 https://github.com/davidshimjs/qrcodejs
 Inter typeface (Latin and Cyrillic)       OFL-1.1             https://rsms.me/inter   inter.OFL.txt
+Onest typeface (Latin and Cyrillic)       OFL-1.1             https://github.com/googlefonts/onest   onest.OFL.txt
 
 The player itself does not run in a browser. Only the sign-in windows (YouTube,
 Spotify, Instagram, TikTok, X) use the web view of the system: Microsoft Edge

@@ -38,20 +38,20 @@ Item {
 
     Item {
         id: left
-        // A record, a paper sun, a wreath and the magnet's ring are solid: the song's name stands clear of them.
+        // A record, a paper sun and the magnet's ring are solid: the song's name stands clear of them.
         readonly property bool solid: !!Ui.theme.disc || Ui.light || !!Ui.theme.over
         width: root.slim ? 0 : Math.min(400, root.width * 0.34); height: root.height; visible: !root.slim
         Halo { stage: root.stage; square: true; width: moon.width * 2.3; height: width; anchors.centerIn: moon; z: Ui.theme.over ? 1 : 0; opacity: 0.8 }
         Cover {
             id: moon
-            width: left.solid ? Math.min(190, parent.width * 0.44) : Math.min(320, parent.width - 40); height: width; radius: Ui.theme.plain ? Ui.theme.plain : width / 2; ball: Ui.theme.plain ? 0 : 1; lit: Ui.theme.plain ? 1 : 0; lean: root.stage.lean; disc: !!Ui.theme.disc; spin: disc ? root.stage.spin : 0
-            anchors.horizontalCenter: parent.horizontalCenter; y: root.height / 2 - height / 2 - 50; picture: Music.picture(Music.song?.image, 720); film: root.stage.live.sheet; alive: root.stage.live.alive
+            width: left.solid ? Math.min(190, parent.width * 0.44) : Math.min(320, parent.width - 40); height: width; radius: Ui.theme.plain ? Ui.theme.plain : width / 2; ball: Ui.theme.plain ? 0 : 1; lean: root.stage.lean; disc: !!Ui.theme.disc; spin: disc ? root.stage.spin : 0
+            anchors.horizontalCenter: parent.horizontalCenter; y: root.height / 2 - height / 2 - 50; picture: Music.picture(Music.song?.image, 720); film: root.slim ? null : root.stage.live.sheet; alive: root.slim ? 0 : root.stage.live.alive
         }
         Column {
             anchors.top: moon.bottom; anchors.topMargin: left.solid ? moon.width * 0.62 + 16 : Ui.theme.own ? moon.width * 0.17 + 18 : 34; width: parent.width; spacing: 5
-            Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; text: Music.song?.title ?? ""; color: Ui.ink; font.pixelSize: 22; font.weight: Font.DemiBold; textFormat: Text.PlainText }
+            Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; text: Music.song?.title ?? ""; color: Ui.ink; font.pixelSize: 20; font.weight: Font.DemiBold; textFormat: Text.PlainText }
             Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; text: Music.byline(Music.song); color: Ui.soft; font.pixelSize: 14; textFormat: Text.PlainText }
-            Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; visible: root.state_ === "ready"; topPadding: 6; text: qsTr("Текст: ") + root.source; color: Ui.soft; opacity: 0.7; font.pixelSize: 11 }
+            Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; visible: root.state_ === "ready"; topPadding: 6; text: qsTr("Текст: ") + root.source; color: Ui.soft; opacity: 0.7; font.pixelSize: 12 }
         }
     }
     ListView {
@@ -61,7 +61,7 @@ Item {
         topMargin: root.height * 0.42; bottomMargin: root.height * 0.5; spacing: root.slim ? 12 : 22; model: root.lines
         cacheBuffer: 4000; boundsBehavior: Flickable.StopAtBounds
         onMovementStarted: { glide.stop(); root.handled = Date.now() + 4000 }
-        layer.enabled: true
+        layer.enabled: true; Component.onCompleted: System.calm(list)
         layer.effect: ShaderEffect { property real fade: 0.16; fragmentShader: "/shaders/fade.frag.qsb" }
         delegate: Item {
             id: line
@@ -75,7 +75,7 @@ Item {
             Behavior on opacity { NumberAnimation { duration: 260 } }
             scale: on ? 1 : 0.95; transformOrigin: Item.Left
             Behavior on scale { NumberAnimation { duration: 380; easing.type: Easing.OutCubic } }
-            Text { id: whole; visible: !words.visible; width: parent.width; text: line.modelData.text || "♪"; color: Ui.ink; font.pixelSize: Math.round((root.slim ? Math.max(18, Math.min(30, root.width / 17)) : 34) * Verse.size); font.weight: Font.Bold; wrapMode: Text.Wrap; textFormat: Text.PlainText }
+            Text { id: whole; visible: !words.visible; width: parent.width; text: line.modelData.text || "♪"; color: Ui.ink; font.pixelSize: Math.round((root.slim ? Math.max(18, Math.min(30, root.width / 17)) : 34) * Verse.size); font.weight: Font.DemiBold; wrapMode: Text.Wrap; textFormat: Text.PlainText }
             SungLine { id: words; visible: line.on && line.modelData.words.length > 0; width: parent.width; words: visible ? line.modelData.words : []; now: root.now - Verse.shift; font: whole.font }
             Text { id: roman; visible: Verse.letters && !!text && Verse.latin.id === Verse.songId; y: line.tall + 4; width: parent.width; text: Verse.latin[line.modelData.text.trim()] ?? ""; color: Ui.ink; opacity: 0.72; font.pixelSize: root.slim ? 14 : 19; font.weight: Font.Medium; wrapMode: Text.Wrap; textFormat: Text.PlainText }
             Text { id: under; visible: Verse.wish && !!text && Verse.russian.id === Verse.songId; y: line.tall + 4 + (roman.visible ? roman.height + 4 : 0); width: parent.width; text: Verse.russian[line.modelData.text.trim()] ?? ""; color: Ui.high; font.pixelSize: root.slim ? 14 : 19; font.weight: Font.DemiBold; wrapMode: Text.Wrap; textFormat: Text.PlainText }

@@ -6,12 +6,13 @@ Popup {
     property bool choosing: false
     width: 380; height: choosing ? Math.min(560, parent.height - 210) : body.height + 40; padding: 20; modal: false; closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
     Behavior on height { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
-    background: Rectangle { color: Ui.sheet; radius: 26; border.color: Ui.line }
+    Overlay.modal: Rectangle { color: "#80000000" }
+    background: Sheet { radius: 20 }
     enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 150 } NumberAnimation { property: "scale"; from: 0.9; to: 1; duration: 260; easing.type: Easing.OutBack } }
     exit: Transition { NumberAnimation { property: "opacity"; to: 0; duration: 120 } }
     transformOrigin: Popup.TopRight; clip: true
     onAboutToShow: choosing = false
-    component Head: Text { color: Ui.ink; font.pixelSize: 14; font.weight: Font.DemiBold }
+    component Head: Text { color: Ui.ink; font.pixelSize: 14; font.weight: Font.Medium }
     component Line: Item { id: line; property string label; property bool on; signal flipped(); width: parent?.width ?? 0; height: 40
         Head { anchors.verticalCenter: parent.verticalCenter; text: line.label }
         Pill { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; implicitHeight: 34; label: line.on ? qsTr("Включено") : qsTr("Выключено"); main: line.on; onClicked: line.flipped() } }
@@ -43,9 +44,9 @@ Popup {
                     required property var modelData
                     readonly property bool mine: Verse.picked === modelData.id
                     width: ListView.view.width; height: 58
-                    Gem { anchors.fill: parent; radius: 16; body: 0; hand: over; press: tap; chosen: one.mine }
+                    Gem { anchors.fill: parent; radius: 12; body: 0; hand: over; press: tap; chosen: one.mine }
                     Column { x: 14; width: parent.width - 28; anchors.verticalCenter: parent.verticalCenter; spacing: 3
-                        Text { width: parent.width; elide: Text.ElideRight; text: one.modelData.artist + " – " + one.modelData.title; color: one.mine ? Ui.red : Ui.ink; font.pixelSize: 14; font.weight: Font.DemiBold; textFormat: Text.PlainText }
+                        Text { width: parent.width; elide: Text.ElideRight; text: one.modelData.artist + " – " + one.modelData.title; color: Ui.ink; font.pixelSize: 14; font.weight: Font.Medium; textFormat: Text.PlainText }
                         Text { width: parent.width; elide: Text.ElideRight; color: Ui.soft; font.pixelSize: 12; textFormat: Text.PlainText
                             text: [Music.clock(one.modelData.duration ?? 0), one.modelData.words ? qsTr("по словам") : one.modelData.synced ? qsTr("по строкам") : qsTr("без времени"), Ui.plural(one.modelData.lines, qsTr("строка"), qsTr("строки"), qsTr("строк"))].join(" · ") } }
                     HoverHandler { id: over; cursorShape: Qt.PointingHandCursor }

@@ -1,7 +1,7 @@
 #version 440
 layout(location = 0) in vec2 qt_TexCoord0;
 layout(location = 0) out vec4 fragColor;
-layout(std140, binding = 0) uniform buf { mat4 qt_Matrix; float qt_Opacity; float time; float beat; vec2 box; vec2 lean; vec4 a; vec4 b; vec4 c; };
+layout(std140, binding = 0) uniform buf { mat4 qt_Matrix; float qt_Opacity; float time; float beat; vec2 box; vec2 lean; vec4 a; vec4 b; vec4 c; vec2 sun; float eye; };
 layout(binding = 1) uniform sampler2D shape;
 float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float noise(vec2 p) {
@@ -20,6 +20,7 @@ void main() {
   o *= 1. + warm * (beat * 0.55 + 0.10 * sin(time * 1.7 + uv.x * 90. + uv.y * 60.)); o = mix(o, g * 0.62, 0.35);
   vec2 p = vec2(qt_TexCoord0.x * box.x / box.y, qt_TexCoord0.y); float dot_ = fwidth(p.y);
   float s = snow(p, 34., 1.1, 0.4, 3.) * 0.30 * smoothstep(0.20, 0.08, dot_ * 34.) + snow(p, 19., 0.95, 0.4, 17.) * 0.42 + snow(p, 9.5, 0.75, 0.25, 31.) * 0.50 + snow(p, 4.2, 0.52, 0.02, 47.) * 0.22;
-  o += vec3(0.80, 0.88, 1.) * s * 0.62; o *= 1. - 0.30 * smoothstep(0.55, 0.10, qt_TexCoord0.x) - 0.20 * smoothstep(0.75, 1., qt_TexCoord0.y);
-  o += (hash(gl_FragCoord.xy + fract(time)) - 0.5) / 160.; fragColor = vec4(o, 1.) * qt_Opacity;
+  // Near the song the flakes take its warm light.
+  float near = exp(-max(length(qt_TexCoord0 * box - sun) / eye - 1., 0.) * 1.4); o += mix(vec3(0.80, 0.88, 1.) * 0.62, vec3(1.15, 0.86, 0.55), near) * s; o *= 1. - 0.30 * smoothstep(0.55, 0.10, qt_TexCoord0.x) - 0.20 * smoothstep(0.75, 1., qt_TexCoord0.y);
+  o += (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 255.; fragColor = vec4(o, 1.) * qt_Opacity;
 }

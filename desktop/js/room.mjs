@@ -10,6 +10,14 @@ export function roomPosition(packet, elapsed = 0) {
     : 0;
   return Math.min(state.duration > 0 ? state.duration : 86400, position + extra);
 }
+// A film takes seconds to come up at another place, so it is hurried or held back for longer before it is moved.
+export function filmCorrection(actual, expected) {
+  const drift = expected - actual,
+    far = Math.abs(drift);
+  if (far > 3) return { seek: expected, rate: 1 };
+  const by = far < 0.15 ? 0 : far < 0.5 ? 0.04 : 0.08;
+  return { seek: null, rate: drift > 0 ? 1 + by : 1 - by };
+}
 export function roomCorrection(actual, expected) {
   const drift = expected - actual;
   if (Math.abs(drift) > 1.25) return { seek: expected, rate: 1 };

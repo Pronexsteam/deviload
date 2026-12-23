@@ -1,6 +1,7 @@
 pragma Singleton
 import QtQuick
 import "bring.mjs" as Sums
+import "fast.mjs" as Fast
 // The listener's own YouTube and Spotify: signing in on the site's page in a window of its own, reading what is kept
 // there, and carrying it here. Nothing changes in those accounts, and no password passes through the player.
 Item {
@@ -30,6 +31,17 @@ Item {
             if (own[service] && !before) { Music.said(names[service] + qsTr(" подключён")); read(service) }
         })
     }
+    /// Signs in without leaving what is on the screen, and goes on with it.
+    function admit(service, then) {
+        if (opening === service) return
+        opening = service
+        Core.call("accountOpen", { service: service }, (data, error) => {
+            if (opening === service) opening = ""
+            if (!data) return Music.said(qsTr("Не удалось открыть окно входа. Попробуйте ещё раз"))
+            const before = own[service]; know(data)
+            if (own[service]) { if (!before) Music.said(names[service] + qsTr(" подключён")); then() }
+        })
+    }
     function cancel() { opening = ""; Core.call("accountClose", {}, data => { if (data) root.know(data) }) }
     function leave(service) {
         Core.call("accountLeave", { service: service }, (data, error) => {
@@ -50,14 +62,14 @@ Item {
         })
     }
     function unpack(service, data) {
-        const all = Array.from(data.entries ?? []), by = new Map(all.map(one => [one.key, one])), lists = []
+        const all = Array.from(data.entries ?? []), by = new Fast.Map(all.map(one => [one.key, one])), lists = []
         const liked = all.filter(one => one.liked)
         if (liked.length) lists.push({ key: service + ":liked", name: qsTr("Любимые песни"), songs: liked, liked: true })
         Array.from(data.playlists ?? []).forEach(list => { const songs = Array.from(list.keys ?? []).map(key => by.get(key)).filter(Boolean); if (songs.length) lists.push({ key: service + ":" + list.name, name: list.name, songs: songs }) })
         for (const list of lists) list.image = list.songs.find(one => one.image)?.image ?? ""
         shelf = { service: service, lists: lists, warnings: Array.from(data.warnings ?? []) }
         // Spotify's songs have to be found one by one, so a very large library is not taken whole by itself.
-        const many = new Set(); for (const list of lists) for (const one of list.songs) many.add(one.key)
+        const many = new Fast.Set(); for (const list of lists) for (const one of list.songs) many.add(one.key)
         const next = {}; for (const list of lists) next[list.key] = service === "youtube" || many.size <= 1500 || !!list.liked || !!memory[list.key]; picks = next
         if (!lists.length) trouble = qsTr("В этой библиотеке пока нет песен")
     }
@@ -83,12 +95,12 @@ Item {
         const lists = (shelf?.lists ?? []).filter(list => picks[list.key]); if (lists.length && !running) carry(lists)
     }
     function carry(lists) {
-        const wants = new Map(), places = new Map()
-        lists.forEach((list, n) => { for (const one of list.songs) { wants.set(one.key, one); if (!places.has(one.key)) places.set(one.key, new Set()); places.get(one.key).add(n) } })
-        job = { lists: lists, places: places, got: new Map(), left: lists.map(list => new Set(list.songs.map(one => one.key)).size), queue: Array.from(wants.values()), at: 0, first: "", put: 0, left_out: [] }
+        const wants = new Fast.Map(), places = new Fast.Map()
+        lists.forEach((list, n) => { for (const one of list.songs) { wants.set(one.key, one); if (!places.has(one.key)) places.set(one.key, new Fast.Set()); places.get(one.key).add(n) } })
+        job = { lists: lists, places: places, got: new Fast.Map(), left: lists.map(list => new Fast.Set(list.songs.map(one => one.key)).size), queue: Array.from(wants.values()), at: 0, first: "", put: 0, left_out: [] }
         doubts = []; losses = []; current = null; done = 0; taken = 0; total = job.queue.length; running = true; over = false; slow = false; began = Date.now()
         const here = Sums.shelf(Music.liked.concat(Music.history, ...Music.lists.map(list => list.songs)))
-        const mine = job, open = [], songs = new Map(), past = new Map(), no = new Set(refused)
+        const mine = job, open = [], songs = new Fast.Map(), past = new Fast.Map(), no = new Fast.Set(refused)
         for (const song of Music.liked.concat(...Music.lists.map(list => list.songs))) songs.set(song.id, song)
         for (const list of lists) { const by = memory[list.key]?.by ?? {}; for (const key in by) past.set(key, by[key]) }
         for (const want of job.queue) {
@@ -130,13 +142,13 @@ Item {
     function step(mine, want) { done++; count(mine, want.key); if (done >= total) finish(mine); else next(mine) }
     /// Writes a list, or renews the one carried before: songs added here by hand stay in it.
     function put(mine, n) {
-        const list = mine.lists[n], seen = new Set(), before = memory[list.key], came = Object.values(before?.by ?? {})
+        const list = mine.lists[n], seen = new Fast.Set(), before = memory[list.key], came = Object.values(before?.by ?? {})
         const songs = list.songs.map(one => mine.got.get(one.key)).filter(song => song && !seen.has(song.id) && seen.add(song.id)).map(Music.plain)
         if (!songs.length) return
         let id = before?.list ?? ""
         if (list.liked) {
             // A song taken out of the favourites here does not come back.
-            const past = new Set(came), fresh = songs.filter(song => !past.has(song.id) && !Music.likedIds.has(song.id)); if (fresh.length) Music.addLiked(fresh)
+            const past = new Fast.Set(came), fresh = songs.filter(song => !past.has(song.id) && !Music.likedIds.has(song.id)); if (fresh.length) Music.addLiked(fresh)
         } else if (id && Music.lists.some(one => one.id === id)) { Music.lists = Music.lists.map(one => one.id === id ? Object.assign({}, one, { songs: Sums.renew(one.songs, songs, came) }) : one); Store.set("lists", Music.lists) }
         else id = Music.newList(list.name, songs) 
         const by = list.liked ? Object.assign({}, before?.by) : {}; for (const one of list.songs) { const song = mine.got.get(one.key); if (song) by[one.key] = song.id }
@@ -155,10 +167,10 @@ Item {
         if (!song || !job) return
         job.got.set(want.key, song); taken++; for (const n of job.places.get(want.key)) if (job.left[n] === 0 || !running) put(job, n)
     }
-    function settleAll() { const all = doubts, mine = job; doubts = []; if (!mine) return; const touched = new Set(); for (const one of all) { mine.got.set(one.want.key, one.guess); taken++; for (const n of mine.places.get(one.want.key)) touched.add(n) } touched.forEach(n => { if (mine.left[n] === 0 || !root.running) root.put(mine, n) }) }
+    function settleAll() { const all = doubts, mine = job; doubts = []; if (!mine) return; const touched = new Fast.Set(); for (const one of all) { mine.got.set(one.want.key, one.guess); taken++; for (const n of mine.places.get(one.want.key)) touched.add(n) } touched.forEach(n => { if (mine.left[n] === 0 || !root.running) root.put(mine, n) }) }
     function other(want, at) {
         Core.call("catalog", { kind: "search", value: Sums.query(want), filter: "all", language: Ui.language }, data => {
-            const seen = new Set(), items = Music.songsOf([].concat(...Array.from(data?.sections ?? []).map(section => Array.from(section.items ?? [])))).filter(one => !seen.has(one.id) && seen.add(one.id)).slice(0, 8)
+            const seen = new Fast.Set(), items = Music.songsOf([].concat(...Array.from(data?.sections ?? []).map(section => Array.from(section.items ?? [])))).filter(one => !seen.has(one.id) && seen.add(one.id)).slice(0, 8)
             if (!items.length) return Music.said(qsTr("Похожих песен не нашлось"))
             Ui.menu(null, { choices: () => items.map(one => ["note", one.title + " · " + Music.byline(one) + (one.duration ? " · " + Music.clock(one.duration) : ""), () => root.settle(want, one)]) }, at)
         })

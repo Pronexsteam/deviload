@@ -2,12 +2,10 @@
 layout(location = 0) in vec2 qt_TexCoord0;
 layout(location = 0) out vec4 fragColor;
 layout(std140, binding = 0) uniform buf { mat4 qt_Matrix; float qt_Opacity; float time; float beat; float hole; vec4 accent; vec4 b; };
-layout(binding = 1) uniform sampler2D shape;
-layout(binding = 2) uniform sampler2D more;
-// A fir wreath made in Blender (scenes/xmas.py). Its lamps were lit in a picture of their own, so they can really shine: in turn, and with the bass.
+// The light of a warm window in a snowy night: it falls from the song and is lost in the cold air. The snow in it is lit by sky-xmas.
 void main() {
-  vec2 p = qt_TexCoord0 * 2. - 1.; float r = length(p), t = atan(p.y, p.x); vec4 o = texture(shape, qt_TexCoord0); vec3 l = texture(more, qt_TexCoord0).rgb;
-  float turn = 0.62 + 0.38 * sin(t * 17. + time * 1.4) * sin(t * 3. - time * 0.5); l = l * l * (1.15 * turn + beat * 1.5) + l * 0.25;
-  float far = abs(r - hole * 1.29), air = exp(-far * 9.) * 0.055 * (1. + beat * 1.6); vec3 c = o.rgb * (1. + beat * 0.08) + l + vec3(1., 0.60, 0.26) * air * smoothstep(1., 0.8, r);
-  fragColor = vec4(c, clamp(max(o.a, max(l.r, air)), 0., 1.)) * qt_Opacity;
+  vec2 p = (qt_TexCoord0 * 2. - 1.) / hole; float r = max(length(p), 1.), l = log2(r), low = 0.5 + 0.5 * p.y / r, calm = 1. + 0.05 * sin(time * 0.9) * sin(time * 0.37);
+  vec3 c = mix(accent.rgb * accent.rgb, vec3(1., 0.80, 0.55), 0.55 * exp2(-6. * l)) * (0.55 * exp2(-9. * l) + 0.045 * exp2(-2.8 * l)) * (0.80 + 0.20 * low) * calm * (0.85 + beat * 0.7);
+  c = pow(0.85 * (1. - exp(-c * 1.2)), vec3(1. / 2.2)) * smoothstep(1. / hole, 1. / hole * 0.5, r); c += (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 255.;
+  float cut = smoothstep(0.985, 0.995, length(p)); fragColor = vec4(c, max(c.r, max(c.g, c.b)) * 0.6) * cut * qt_Opacity;
 }

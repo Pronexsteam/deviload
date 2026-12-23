@@ -35,6 +35,10 @@ const board = { url: "https://i.ytimg.com/sb/x/M$M.jpg", wide: 160, tall: 90, co
 assert.deepEqual(K.still([board], 275, 1000), { url: "https://i.ytimg.com/sb/x/M1.jpg", x: 320, y: 0, wide: 160, tall: 90, across: 800 });
 assert.equal(K.still([], 5, 10), null); assert.equal(K.chapterAt([{ at: 0 }, { at: 60 }], 59.99), 1); assert.equal(K.chapterAt([], 5), -1);
 assert.equal(K.inserts({ duration: 100, segments: [{ start: 5, end: 20, category: "sponsor" }, { start: 30, end: 50, category: "music_offtopic" }] }, 101).length, 1); assert.equal(K.inserts({ duration: 100, segments: [{ start: 5, end: 20 }] }, 300).length, 0);
+const parts = [{ at: 0, title: "Начало" }, { at: 60, title: "Реклама: кофе" }, { at: 100, title: "Реклама 90-х годов" }, { at: 200, title: "Sponsor" }, { at: 230, title: "Ad astra" }, { at: 300, title: "Реклама" }];
+assert.deepEqual(K.inserts(null, 900, parts), [{ start: 60, end: 100, own: false }, { start: 200, end: 230, own: false }]);
+assert.deepEqual(K.inserts({ duration: 900, segments: [{ start: 90, end: 110, category: "selfpromo" }, { start: 500, end: 503, category: "interaction" }] }, 900, parts), [{ start: 60, end: 110, own: false }, { start: 200, end: 230, own: false }, { start: 500, end: 503, own: true }]);
+assert.deepEqual(K.inserts(null, 0, parts), []);
 assert.ok(K.peak(Array.from({ length: 100 }, (_, n) => n === 50 ? 1 : 0.1), 1000) === 498 && K.peak([], 10) === null);
 // Kept
 let kept = K.remember([], v("a", "A", "1"), 100, 100, now); kept = K.remember(kept, v("a", "A", "1"), 50, 150, now + DAY); assert.deepEqual([kept.length, kept[0].spent, kept[0].at, kept[0].times], [1, 150, 150, 2]);

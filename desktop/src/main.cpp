@@ -1,13 +1,16 @@
 // DevilMusic: the player's window. Qt draws and plays; music-core.exe finds the music.
+#include "build.h"
 #include "beat.h"
 #include "core.h"
 #include "look.h"
 #include "lyrics.h"
 #include "store.h"
 #include "system.h"
+#include "threads.h"
 #include "tongue.h"
 #include <QDir>
 #include <QElapsedTimer>
+#include <QFontDatabase>
 #include <QGuiApplication>
 #include <QIcon>
 #include <QJsonDocument>
@@ -73,6 +76,22 @@ struct Size {
 
 /// The window hides into the tray when it is closed. When the whole program is asked to end, by the menu of a Mac or because the
 /// computer shuts down, the window is told first, so it does not refuse.
+// Tells the window that somebody is here: the glass follows every frame then, and rests when nobody touches anything.
+struct Hand : QObject {
+  QObject *window;
+  QElapsedTimer since;
+  explicit Hand(QObject *one) : window(one) { since.start(); }
+  bool eventFilter(QObject *, QEvent *event) override {
+    switch (event->type()) {
+      case QEvent::MouseMove: case QEvent::MouseButtonPress: case QEvent::MouseButtonRelease: case QEvent::Wheel: case QEvent::KeyPress: case QEvent::KeyRelease: case QEvent::TouchUpdate: case QEvent::DragMove:
+      case QEvent::NativeGesture:
+        if (since.elapsed() > 150) { since.restart(); QMetaObject::invokeMethod(window, "stir", Qt::QueuedConnection); }
+        break;
+      default: break;
+    }
+    return false;
+  }
+};
 struct Ending : QObject {
   QObject *window;
   explicit Ending(QObject *one) : window(one) {}
@@ -91,6 +110,9 @@ int main(int argc, char **argv) {
   app.setApplicationName("DevilMusic");
   app.setDesktopFileName("deviload");
   app.setApplicationVersion(APP_VERSION);
+  // One typeface on Windows, Mac and Linux: made with Cyrillic in mind, and its numbers can keep one width.
+  for (const char *cut : {"Regular", "Medium", "SemiBold", "Bold"}) QFontDatabase::addApplicationFont(QStringLiteral(":/fonts/Onest-%1.ttf").arg(QLatin1String(cut)));
+  { QFont face("Onest"); face.setPixelSize(14); face.setHintingPreference(QFont::PreferNoHinting); app.setFont(face); }
   app.styleHints()->setColorScheme(Qt::ColorScheme::Dark);
   const QStringList words = app.arguments();
   // "--data <folder>" is a separate library, for trying things out.
@@ -117,6 +139,8 @@ int main(int argc, char **argv) {
   if (network.open(QIODevice::ReadOnly)) System::way(QJsonDocument::fromJson(network.readAll())["network"]["proxy"].toString());
   Covers covers(data + "/covers");
   QQmlApplicationEngine engine;
+  Builder builder;
+  engine.setIncubationController(&builder);
   engine.setNetworkAccessManagerFactory(&covers);
   // Before the engine in the order of ends: the page may still ask them something while it closes.
   auto *store = new Store(data, &app);
@@ -138,6 +162,8 @@ int main(int argc, char **argv) {
   context->setContextProperty("System", system);
   context->setContextProperty("appDir", QUrl::fromLocalFile(belongings()).toString());
   context->setContextProperty("startArgs", words);
+  qmlRegisterType<Threads>("DevilMusic.Drawn", 1, 0, "Threads");
+  qmlRegisterType<Player>("DevilMusic.Drawn", 1, 0, "Player");
   engine.loadFromModule("DevilMusic", "Main");
   if (engine.rootObjects().isEmpty()) return 1;
   auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
@@ -148,6 +174,8 @@ int main(int argc, char **argv) {
   });
   Ending ending(window);
   app.installEventFilter(&ending);
+  Hand hand(window);
+  app.installEventFilter(&hand);
   QObject::connect(&app, &QCoreApplication::aboutToQuit, store, &Store::save);
 
   // Frames really shown, in the title for the measurements.

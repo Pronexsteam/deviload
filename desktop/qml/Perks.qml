@@ -57,6 +57,10 @@ Item {
 
     // ---- The media keys and Windows' own card
     property Timer card: Timer { interval: 250; onTriggered: if (Music.song) System.show(Music.song.title, Music.byline(Music.song), Music.picture(Music.song.image, 480), Music.wanted); else System.silent() }
+    readonly property var keyNames: [qsTr("Предыдущая песня"), qsTr("Слушать"), qsTr("Пауза"), qsTr("Следующая песня")]
+    readonly property bool some: !!Music.song       // a song from the last time can be started from there too
+    onKeyNamesChanged: System.keys(keyNames, some)
+    onSomeChanged: System.keys(keyNames, some)
     Connections { target: System; function onPressed(what) { if (what === "next") Music.next(); else if (what === "back") Music.back(); else if ((what === "play") !== Music.wanted) Music.toggle() } }
 
     // ---- Discord. Off until the listener asks: friends see what is playing.
@@ -75,7 +79,7 @@ Item {
     property bool polite: Store.get("polite") === true
     property bool gaveWay: false
     onPoliteChanged: { Store.set("polite", polite); Core.call("others", { on: polite }); if (!polite) gaveWay = false }
-    Component.onCompleted: if (polite) Core.call("others", { on: true })
+    Component.onCompleted: { System.keys(keyNames, some); if (polite) Core.call("others", { on: true }) }
     Connections { target: Core; enabled: root.polite; function onEvent(name, data) {
         if (name !== "others") return
         if (data && Music.playing) { Music.toggle(); root.gaveWay = true } else if (!data && root.gaveWay) { root.gaveWay = false; if (!Music.playing) Music.toggle() }
@@ -83,6 +87,13 @@ Item {
     Connections { target: Music; function onPlayingChanged() { if (Music.playing) root.gaveWay = false } }
 
     property var saving: []
+    property real part: -1            // how far the first of them is: 1 while the file is being made, -1 before the first word
+    property string calledOff: ""
+    Connections { target: Core; enabled: root.saving.length > 0; function onEvent(name, data) { if (name === "save-part" && data.id === root.saving[0]?.id) root.part = data.part } }
+    function stop(item) {
+        if (saving[0]?.id !== item.id) saving = saving.filter(one => one.id !== item.id)
+        else if (calledOff !== item.id) { calledOff = item.id; Core.call("saveStop", { id: item.id }) }
+    }
     property string saved: ""
     function save(item) {
         if (saving.some(one => one.id === item.id)) return
@@ -104,10 +115,12 @@ Item {
     function stopSaving() { saving = saving.slice(0, 1) }
     function fetch() {
         const item = saving[0]
+        part = -1; calledOff = ""
         if (!item) return
         const who = item.artists?.[0] ?? ""
         Core.call("save", { id: item.id, name: (who && !item.title.startsWith(who) ? who + " - " : "") + item.title, folder: System.folder(), kind: kind }, (file, error) => {
-            if (file) { saved = file; Files.keep(item, file); if (saving.length < 2 || !many) Music.said(qsTr("Сохранено в папку «Музыка»: ") + item.title) } else Music.said(qsTr("Не получилось скачать «") + item.title + "»")
+            if (!file && calledOff === item.id) Music.said(qsTr("Скачивание остановлено"))
+            else if (file) { saved = file; Files.keep(item, file); if (saving.length < 2 || !many) Music.said(qsTr("Сохранено в папку «Музыка»: ") + item.title) } else Music.said(qsTr("Не получилось скачать «") + item.title + "»")
             saving = saving.slice(1); if (!saving.length) many = false; fetch()
         })
     }

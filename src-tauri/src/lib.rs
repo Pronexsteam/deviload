@@ -62,6 +62,8 @@ mod section_convert;
 #[cfg(feature = "music-core")]
 mod section_cinema;
 #[cfg(feature = "music-core")]
+mod film_account;
+#[cfg(feature = "music-core")]
 mod section_cut;
 mod music_translate;
 mod music_pinyin;
@@ -2996,21 +2998,24 @@ fn inspect_now(urls: &[String], auth: Options, dir: &Path) -> Result<InspectInfo
     }
     let info: serde_json::Value = serde_json::from_slice(&output.stdout)
         .map_err(|_| "yt-dlp returned invalid metadata".to_string())?;
+    Ok(inspected(&info, &urls[0]))
+}
+fn inspected(info: &serde_json::Value, url: &str) -> InspectInfo {
     let thumbnail = info["id"].as_str().filter(|id| id.len() == 11 &&
         id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'))
         .map(|id| format!("https://i.ytimg.com/vi/{id}/mqdefault.jpg")).unwrap_or_default();
-    let formats = download_details::formats(&info);
-    let selected_format_ids = download_details::selected_ids(&info);
-    let source_size = download_details::source_size(&info,&urls[0],&formats,&selected_format_ids);
-    Ok(InspectInfo {
+    let formats = download_details::formats(info);
+    let selected_format_ids = download_details::selected_ids(info);
+    let source_size = download_details::source_size(info,url,&formats,&selected_format_ids);
+    InspectInfo {
         title: info["title"].as_str().unwrap_or("").chars().take(500).collect(),
         channel: info["channel"].as_str().or_else(|| info["uploader"].as_str()).unwrap_or("").chars().take(200).collect(),
         duration: info["duration"].as_f64(), thumbnail,
         item_count: info["playlist_count"].as_u64().or_else(|| info["n_entries"].as_u64()),
         chapter_count: info["chapters"].as_array().map_or(0, Vec::len),
         is_list: info["_type"].as_str() == Some("playlist"), live: info["is_live"] == true, formats,
-        subtitle_languages: download_details::subtitles(&info), selected_format_ids, source_size,
-    })
+        subtitle_languages: download_details::subtitles(info), selected_format_ids, source_size,
+    }
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]

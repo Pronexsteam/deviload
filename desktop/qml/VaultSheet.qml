@@ -9,7 +9,8 @@ Popup {
     property var inside: null
     property bool failed: false
     anchors.centerIn: parent; width: 620; height: Math.min(parent.height - 80, body.height + 56); modal: true; padding: 0; focus: true
-    background: Rectangle { color: Ui.sheet; radius: 30; border.color: Ui.line }
+    Overlay.modal: Rectangle { color: "#80000000" }
+    background: Sheet { radius: 20 }
     enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 160 } NumberAnimation { property: "scale"; from: 0.94; to: 1; duration: 220; easing.type: Easing.OutCubic } }
     exit: Transition { NumberAnimation { property: "opacity"; to: 0; duration: 120 } }
     function show(list) {
@@ -32,18 +33,18 @@ Popup {
         return [[qsTr("Размер"), Sums.bytes(inside.bytes)], [qsTr("Длина"), inside.duration > 0 && item?.kind !== "photo" ? Sums.clock(inside.duration) : ""], [qsTr("Исполнитель"), inside.artist], [qsTr("Альбом"), inside.album]]
             .concat(Array.from(inside.streams).map(one => [names[one.kind] ?? one.kind, [one.codec.toUpperCase(), one.detail, one.bitrate > 0 && item?.kind !== "photo" ? Math.round(one.bitrate / 1000) + qsTr(" кбит/с") : "", one.language === "und" ? "" : one.language].filter(part => part).join(" · ")]), [[qsTr("Главы"), inside.chapters ? String(inside.chapters) : ""]]).filter(one => one[1])
     }
-    component Head: Text { color: Ui.soft; font.pixelSize: 13; font.weight: Font.DemiBold }
+    component Head: Text { color: Ui.soft; font.pixelSize: 13; font.weight: Font.Medium }
     contentItem: Flickable {
         contentHeight: body.height + 56; clip: true; boundsBehavior: Flickable.StopAtBounds
         Column {
             id: body
             x: 28; y: 28; width: parent.width - 56; spacing: 12
             Row { width: parent.width; spacing: 18; visible: !!root.item
-                Cover { id: face; width: 176; height: 99; radius: 18; picture: Vault.face(root.item) }
+                Cover { id: face; width: 176; height: 99; radius: 14; picture: Vault.face(root.item) }
                 Column { width: parent.width - 194; spacing: 6; anchors.verticalCenter: parent.verticalCenter
-                    Text { width: parent.width; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; text: root.item?.title ?? ""; color: Ui.ink; font.pixelSize: 19; font.weight: Font.DemiBold; textFormat: Text.PlainText }
+                    Text { width: parent.width; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; text: root.item?.title ?? ""; color: Ui.ink; font.pixelSize: 20; font.weight: Font.DemiBold; textFormat: Text.PlainText }
                     Text { width: parent.width; wrapMode: Text.WrapAnywhere; maximumLineCount: 2; elide: Text.ElideRight; text: root.item?.file ?? ""; color: Ui.soft; font.pixelSize: 12; textFormat: Text.PlainText } } }
-            Text { visible: !root.item; text: Ui.plural(root.keys.length, qsTr("файл"), qsTr("файла"), qsTr("файлов")); color: Ui.ink; font.pixelSize: 24; font.weight: Font.Light }
+            Text { visible: !root.item; text: Ui.plural(root.keys.length, qsTr("файл"), qsTr("файла"), qsTr("файлов")); color: Ui.ink; font.pixelSize: 20; font.weight: Font.DemiBold; font.letterSpacing: -0.7 }
             Head { topPadding: 6; text: qsTr("Коллекция") }
             Entry { id: group; width: parent.width; hint: root.item ? qsTr("Без коллекции") : qsTr("Оставить как есть"); limit: 60; onAccepted: root.done() }
             Flow { visible: Vault.groups.length > 0; width: parent.width; spacing: 8; Repeater { model: Vault.groups.slice(0, 12); Pill { required property var modelData; implicitHeight: 32; label: modelData[0]; main: group.text.trim() === modelData[0]; onClicked: group.text = group.text.trim() === modelData[0] ? "" : modelData[0] } } }

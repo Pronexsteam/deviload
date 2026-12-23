@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="src-tauri/icons/128x128@2x.png" alt="Deviload" width="96">
+<img src="docs/icon.webp" alt="Deviload" width="112">
 
 # Deviload
 
@@ -39,7 +39,7 @@ Deviload is free. If it saves you time, a coffee helps me keep building it.
 
 </div>
 
-![DevilMusic with the Eclipse theme: the cover of the song sits inside a solar corona that moves with the bass](docs/screenshots/music-2.20.webp)
+![DevilMusic with the Eclipse theme: the cover of the song as a planet with a solar corona behind it that moves with the bass](docs/screenshots/music-2.20.webp)
 
 Deviload is a free, open-source app for listening to music, watching videos, saving them and making clips. Six sections live in one window and work with each other: a song you play can be saved, a film you watch can be downloaded, and a finished file opens in the editor or the converter in one click.
 
@@ -60,11 +60,13 @@ Search and play the YouTube Music catalog without an account or a subscription.
 - **Offline songs,** your own music folders, an equalizer, a sleep timer, Last.fm, ListenBrainz and Discord.
 - **13 themes** drawn for this version, from a black hole to a snowy forest, and one more for your own photo or video.
 
-![The themes of DevilMusic: Eclipse, Black hole, Magnet, Glow, Rain and Depth](docs/screenshots/themes-2.20.webp)
+![Six of the themes: Black hole, Glow, Rain, Depth, Vinyl and Noon](docs/screenshots/themes-2.20.webp)
 
 ### DevilCinema
 
 YouTube without the noise. Continue watching, watch later, channels you follow, chapters, subtitles, speed and quality up to 4K. Sponsor segments are skipped, and the film can stay in a small window while you do something else. What you watch is remembered only on your computer.
+
+The search suggests words while you type, and any video can be shared from the moment you are at. If YouTube wants a sign-in for a video, the button is right on the screen.
 
 ![DevilCinema: a film with its chapters and similar videos beside it](docs/screenshots/cinema-2.20.webp)
 
@@ -78,7 +80,7 @@ Paste a link from YouTube, TikTok, Instagram, VK or thousands of other sites tha
 - Pause, resume, a speed limit, and a start at the time you choose.
 - A Sign in button on the task when a site asks for it.
 
-![Deviload: the link field, the quality and the finished downloads](docs/screenshots/downloads-2.20.webp)
+![Deviload: a pasted link with its picture, the size of every quality and the finished downloads](docs/screenshots/downloads-2.20.webp)
 
 ### DevilFiles
 
@@ -88,7 +90,7 @@ Everything you saved in one place, with search, sorting, favorites, collections 
 
 Cut and join clips on a timeline, add text, music, transitions and looks. It can put the cuts on the beats of the song or cut the pauses out of speech. Save as MP4, WebM, GIF or sound, for YouTube, stories or a square post.
 
-![DevilCut: two clips on the timeline, the preview and the looks](docs/screenshots/cut-2.20.webp)
+![DevilCut: two clips on the timeline, the preview and the sound settings](docs/screenshots/cut-2.20.webp)
 
 ### DevilConvert
 
@@ -204,7 +206,7 @@ Deviload has no telemetry, no account of its own and no server of its own.
 - ListenBrainz, Last.fm and Discord, only if you turn them on.
 - GitHub for new versions of Deviload and yt-dlp, and for a public list of AI artists if you ask to hide them.
 
-**Signing in** opens the site's own page in a separate window. Deviload keeps only the session of that site on your computer and uses it to read your lists or to download. It never sees your password.
+**Signing in** opens the site's own page in a separate window. Deviload keeps only the session of that site on your computer and uses it to read your lists, to download, and to open a video or a song that YouTube does not give to guests. It never sees your password.
 
 **The phone remote, file transfer and iPhone sync** work over your local network and only while they are open. **Listen together** sends the name of the song and the position through a temporary Cloudflare tunnel, not the music.
 
@@ -261,4 +263,4 @@ Deviload is free and stays free. If it saves you time, you can buy me a coffee o
 
 ## Licence
 
-Deviload is [MIT licensed](LICENSE). It uses Qt under the LGPL v3 as separate libraries, and ships yt-dlp (Unlicense), FFmpeg (GPL v3 build) and Deno (MIT). See [bundled licences](LICENSES/README.txt) for the details.
+Deviload is [MIT licensed](LICENSE). It uses Qt under the LGPL v3 and the FFmpeg libraries that come with Qt under the LGPL v2.1, both as separate libraries, and ships yt-dlp (Unlicense), FFmpeg (GPL v3 build) and Deno (MIT). See [bundled licences](LICENSES/README.txt) for the details.

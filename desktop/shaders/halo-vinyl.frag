@@ -14,9 +14,9 @@ void main() {
   // No record is quite flat: its glints rock as it goes round.
   float rock = 0.030 * sin(go * 6.28318 + r * 2.) + 0.012 * sin(go * 12.566 - r * 5.), s = sin(rock), c_ = cos(rock);
   vec3 c = texture(shape, (mat2(c_, -s, s, c_) * p) * 0.5 + 0.5).rgb; float turn = t - go;
-  float cut = 0.55 + 0.55 * ring(vec2(r * 60., turn * 24.), 24.) + 0.40 * ring(vec2(r * 190., turn * 60.), 60.);
+  // Grooves finer than a dot of the screen would only be noise: they are left out until the record is drawn large enough.
+  float cut = 0.55 + 0.55 * ring(vec2(r * 60., turn * 24.), 24.) + 0.40 * mix(0.5, ring(vec2(r * 190., turn * 60.), 60.), smoothstep(0.42, 0.20, 190. * w));
   c = c * c * 1.9 * mix(1., cut, smoothstep(0.02, 0.12, c.g)) * (1. + beat * 0.7) + c * 0.45;
-  float dust = step(0.9965, hash(floor(vec2(r * 300., fract(turn) * 1400.)))) * 0.10; c += vec3(1., 0.9, 0.78) * dust * smoothstep(hole, hole + 0.05, r);
   float disc = smoothstep(0.90 + w, 0.90 - w, r) * smoothstep(hole - 0.02, hole, r);
   // Its shadow falls on the wall below, away from the lamp.
   float d = length(p - vec2(-0.020, 0.050)), shade = smoothstep(0.99, 0.84, d) * 0.62 * smoothstep(hole, hole + 0.1, r);

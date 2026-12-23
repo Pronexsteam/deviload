@@ -1,4 +1,5 @@
 // From Deviload's music-daylist-model.js by port.mjs.
+import { Set, Map } from "./fast.mjs";
 const pairs = list => { const out = {}; for (const pair of list) out[pair[0]] = pair[1]; return out; };
 // Daylist: a playlist that follows the time of day and names itself, like Spotify's daylist. Everything comes from
 // this device: the listening history, likes, the listener's own playlist names and the tempos DJ mix has measured.

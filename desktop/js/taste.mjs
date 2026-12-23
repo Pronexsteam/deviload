@@ -1,6 +1,7 @@
 // From Deviload's music-taste-map-model.js by port.mjs.
 // The taste map: artists from this device's listening as stars, sized by how much they were played, and
 // joined when they sing together or were listened to one after another. Nothing leaves the device.
+import { Set, Map } from "./fast.mjs";
 const SESSION_GAP = 45 * 60000;
 const clean = value => (typeof value === "string" ? value.trim().replace(/\s+/g, " ").slice(0, 60) : "");
 const keyOf = name => name.normalize("NFKC").toLowerCase();
@@ -23,11 +24,12 @@ export function tasteGraph({ entries = [], recent = [], maxNodes = 60, maxLinks 
     nodes.set(key, node);
     return key;
   };
-  const join = (a, b, weight) => {
+  const join = (a, b, weight, sung) => {
     if (!a || !b || a === b) return;
     const id = a < b ? `${a}\u0000${b}` : `${b}\u0000${a}`;
     const link = links.get(id) || { a: a < b ? a : b, b: a < b ? b : a, weight: 0 };
     link.weight += weight;
+    if (sung) link.sung = true;
     links.set(id, link);
   };
   const played = (Array.isArray(entries) ? entries : []).filter(
@@ -38,7 +40,7 @@ export function tasteGraph({ entries = [], recent = [], maxNodes = 60, maxLinks 
       weight = Math.max(1, Number(entry.plays) || 0);
     const keys = names.map((name, i) => add(name, weight / names.length, entry.item.image, i === 0));
     // Singing together is the strongest bond.
-    for (let i = 0; i < keys.length; i++) for (let j = i + 1; j < keys.length; j++) join(keys[i], keys[j], 2);
+    for (let i = 0; i < keys.length; i++) for (let j = i + 1; j < keys.length; j++) join(keys[i], keys[j], 2, true);
   }
   // Listened to one after another in the same sitting.
   const timed = played
@@ -68,32 +70,6 @@ export function tasteGraph({ entries = [], recent = [], maxNodes = 60, maxLinks 
     nodes: kept.map(node => ({ key: node.key, name: node.name, weight: node.weight, image: node.image, group: group.get(node.key) ?? 0 })),
     links: edges,
   };
-}
-
-// Pushes apart stars whose discs overlap, in pixels: [radius] and [place] give each star's size and screen
-// position, [scale] turns pixels back into map units. Returns whether anything moved.
-export function separateStars(stars, place, scale, gap = 6) {
-  let moved = false;
-  const at = stars.map(place);
-  for (let i = 0; i < stars.length; i++)
-    for (let j = i + 1; j < stars.length; j++) {
-      const need = stars[i].size + stars[j].size + gap,
-        x = at[j].x - at[i].x,
-        y = at[j].y - at[i].y,
-        d = Math.hypot(x, y) || 0.01;
-      if (d >= need) continue;
-      const push = ((need - d) / 2 / scale) * 0.9,
-        ux = x / d,
-        uy = y / d;
-      stars[i].x -= ux * push;
-      stars[i].y -= uy * push;
-      stars[j].x += ux * push;
-      stars[j].y += uy * push;
-      at[i] = place(stars[i]);
-      at[j] = place(stars[j]);
-      moved = true;
-    }
-  return moved;
 }
 
 // Neighbourhoods by weighted label spreading: each artist takes the label its strongest neighbours share.
@@ -131,53 +107,56 @@ export function tasteGroups(nodes, links) {
   return new Map([...label].map(([key, value]) => [key, order.indexOf(value)]));
 }
 
-// A stable starting place for each artist, so the map looks the same each time it opens.
-export function seedPosition(key, index, total) {
-  let hash = 2166136261;
-  for (const char of key) hash = Math.imul(hash ^ char.codePointAt(0), 16777619);
-  const angle = ((hash >>> 0) / 4294967296) * Math.PI * 2,
-    radius = 0.15 + 0.8 * Math.sqrt((index + 0.5) / Math.max(1, total));
-  return { x: Math.cos(angle) * radius, y: Math.sin(angle) * radius };
+// The order round the table. Neighbourhoods sit together, those with most in common side by side; in each of them the ones
+// heard most sit in the middle and the others to both sides of them, so the circle swells and falls like a string of beads.
+export function seatArtists(nodes, links) {
+  const crews = new Map(), home = new Map(nodes.map(node => [node.key, node.group])), bond = new Map();
+  for (const node of nodes) crews.set(node.group, [...(crews.get(node.group) || []), node]);
+  for (const link of links) {
+    const a = home.get(link.a), b = home.get(link.b);
+    if (a !== b) for (const id of [a + " " + b, b + " " + a]) bond.set(id, (bond.get(id) || 0) + link.weight);
+  }
+  const left = [...crews.keys()].sort((a, b) => crews.get(b).length - crews.get(a).length || a - b), order = left.splice(0, 1);
+  while (left.length) {
+    const first = order[0], last = order[order.length - 1];
+    let best = 0, most = -1, front = false;
+    left.forEach((crew, n) => {
+      const after = bond.get(last + " " + crew) || 0, before = bond.get(first + " " + crew) || 0;
+      if (Math.max(after, before) > most) { most = Math.max(after, before); best = n; front = before > after; }
+    });
+    const crew = left.splice(best, 1)[0];
+    if (front) order.unshift(crew); else order.push(crew);
+  }
+  const out = [];
+  for (const crew of order) {
+    const row = [];
+    crews.get(crew).slice().sort((a, b) => b.weight - a.weight).forEach((node, n) => (n % 2 ? row.push(node) : row.unshift(node)));
+    out.push(...row);
+  }
+  return out;
 }
 
-// One step of a force layout in a square from -1 to 1 (Fruchterman and Reingold): every star pushes the others
-// away, links pull, a light gravity keeps the galaxy round, and no star moves further than [heat]. Returns the
-// cooler heat for the next step.
-export function settleStars(stars, edges, heat) {
-  const count = stars.length;
-  if (!count) return 0;
-  const k = Math.sqrt(4 / count) * 0.5;
-  for (const star of stars) star.dx = star.dy = 0;
-  for (let i = 0; i < count; i++)
-    for (let j = i + 1; j < count; j++) {
-      const a = stars[i],
-        b = stars[j],
-        x = a.x - b.x,
-        y = a.y - b.y,
-        d = Math.max(0.01, Math.hypot(x, y)),
-        push = (k * k) / d;
-      a.dx += (x / d) * push;
-      a.dy += (y / d) * push;
-      b.dx -= (x / d) * push;
-      b.dy -= (y / d) * push;
-    }
-  for (const { a, b, strength = 1 } of edges) {
-    const x = b.x - a.x,
-      y = b.y - a.y,
-      d = Math.max(0.01, Math.hypot(x, y)),
-      pull = ((d * d) / k) * (0.3 + 0.7 * strength);
-    a.dx += (x / d) * pull;
-    a.dy += (y / d) * pull;
-    b.dx -= (x / d) * pull;
-    b.dy -= (y / d) * pull;
+// An ellipse measured by the way along it: spot(part) gives the place and the direction outward after that part of the whole
+// way, so beads keep their distance wherever the string is turned to.
+export function ringOf(wide, high, steps = 720) {
+  const ways = [0];
+  let x = wide, y = 0;
+  for (let n = 1; n <= steps; n++) {
+    const a = (n / steps) * Math.PI * 2, u = Math.cos(a) * wide, v = Math.sin(a) * high;
+    ways.push(ways[n - 1] + Math.hypot(u - x, v - y));
+    x = u;
+    y = v;
   }
-  for (const star of stars) {
-    star.dx -= star.x * 1.2;
-    star.dy -= star.y * 1.2;
-    const length = Math.hypot(star.dx, star.dy) || 1,
-      move = Math.min(length, heat);
-    star.x = Math.max(-1, Math.min(1, star.x + (star.dx / length) * move));
-    star.y = Math.max(-1, Math.min(1, star.y + (star.dy / length) * move));
-  }
-  return heat * 0.97;
+  const length = ways[steps];
+  return {
+    length,
+    spot(part) {
+      const want = (part - Math.floor(part)) * length;
+      let low = 0, top = steps;
+      while (top - low > 1) { const mid = (low + top) >> 1; if (ways[mid] <= want) low = mid; else top = mid; }
+      const a = ((low + (want - ways[low]) / Math.max(1e-9, ways[top] - ways[low])) / steps) * Math.PI * 2;
+      const nx = Math.cos(a) / wide, ny = Math.sin(a) / high, d = Math.hypot(nx, ny);
+      return { x: Math.cos(a) * wide, y: Math.sin(a) * high, nx: nx / d, ny: ny / d };
+    },
+  };
 }

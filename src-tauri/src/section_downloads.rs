@@ -126,7 +126,21 @@ pub fn call(command: &str, args: &Value, dir: &Path, say: fn(&str, Value)) -> Re
         "loadsLook" => {
             let urls = model::parse_urls(&text("text"))?;
             let auth = options(&engine, &args["options"])?;
-            inspect_now(&urls[..1], auth, &engine.dir).and_then(|info| serde_json::to_value(info).map_err(|e| e.to_string()))
+            let proxy = crate::PROXY.lock().map(|own| own.clone()).unwrap_or_default();
+            let quick = crate::section_cinema::look(&urls[0], &proxy).transpose()?;
+            let face = quick.as_ref().and_then(|info| info["thumbnail"].as_str()).unwrap_or("").to_owned();
+            let info = match quick { Some(info) => crate::inspected(&info, &urls[0]), None => inspect_now(&urls[..1], auth, &engine.dir)? };
+            let mut info = serde_json::to_value(info).map_err(|e| e.to_string())?;
+            if info["thumbnail"] == "" { info["thumbnail"] = json!(face); }
+            Ok(info)
+        }
+        "loadsChapters" => {
+            let urls = model::parse_urls(&text("text"))?;
+            crate::section_cinema::chapters(&urls[0], &crate::PROXY.lock().map(|own| own.clone()).unwrap_or_default())
+        }
+        "loadsName" => {
+            let urls = model::parse_urls(&text("text"))?;
+            crate::section_cinema::glance(&urls[0], &crate::PROXY.lock().map(|own| own.clone()).unwrap_or_default())
         }
         "loadsList" => {
             let urls = model::parse_urls(&text("text"))?;

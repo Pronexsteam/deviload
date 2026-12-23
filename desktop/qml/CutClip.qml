@@ -11,6 +11,8 @@ Item {
     readonly property var wave: Cut.waves[clip?.key] ?? null
     readonly property bool on: Cut.picked.includes(one)
     readonly property real speed: clip?.look.speed ?? 1
+    /// Its file is not where it was.
+    readonly property bool lost: !!clip && Cut.ready && !Cut.address(clip.key)
     property bool carried: false
     property real shift: 0
     visible: !!spot
@@ -35,7 +37,7 @@ Item {
     Item {
         id: body
         anchors.fill: parent; clip: true
-        Rectangle { anchors.fill: parent; radius: 9; color: Ui.light ? "#d8d0cc" : "#1d161a" }
+        Rectangle { anchors.fill: parent; radius: 10; color: Ui.light ? "#d8d0cc" : "#1d161a" }
         Repeater {
             model: root.places
             Image {
@@ -48,17 +50,17 @@ Item {
                 fillMode: Image.PreserveAspectCrop; asynchronous: true; retainWhileLoading: true
             }
         }
-        Rectangle { y: root.tall; width: parent.width; height: root.heard; color: Ui.light ? "#f0e8e4" : "#120d10" }
-        CutWave { y: root.tall; width: parent.width; height: root.heard; low: root.x; near: root.line.near; far: root.line.far; zoom: root.line.zoom; sound: root.wave; from: root.clip?.start ?? 0; rate: root.speed; gain: root.clip?.look.volume ?? 0; rise: root.clip?.look.fadeIn ?? false; fall: root.clip?.look.fadeOut ?? false }
+        Rectangle { y: root.tall; width: parent.width; height: root.heard; color: Ui.light ? "#f0ece9" : "#101011" }
+        CutWave { y: root.tall; width: parent.width; height: root.heard; ink: Ui.light ? "#a89c96" : "#8f898c"; low: root.x; near: root.line.near; far: root.line.far; zoom: root.line.zoom; sound: root.wave; from: root.clip?.start ?? 0; rate: root.speed; gain: root.clip?.look.volume ?? 0; rise: root.clip?.look.fadeIn ?? false; fall: root.clip?.look.fadeOut ?? false }
         Icon { visible: root.clip?.look.volume === 0 && root.width > 40; x: 6 + root.from; y: root.tall + (root.heard - side) / 2; name: "silent"; side: 13; ink: "soft" }
         // Both clips are seen here at once.
         Rectangle { visible: (root.spot?.over ?? 0) > 0; width: (root.spot?.over ?? 0) * root.line.zoom; height: parent.height; gradient: Gradient { orientation: Gradient.Horizontal; GradientStop { position: 0; color: Ui.glow(0.75) } GradientStop { position: 1; color: Ui.glow(0) } } }
-        Rectangle { visible: root.width > 74; x: 8 + root.from; y: 7; width: name.width + 14; height: 19; radius: 7; color: "#99000000"
-            Text { id: name; x: 7; anchors.verticalCenter: parent.verticalCenter; width: Math.min(implicitWidth, Math.max(0, root.till - root.from - 40)); elide: Text.ElideRight; color: "white"; font.pixelSize: 11; textFormat: Text.PlainText
+        Rectangle { visible: root.width > 74 && !root.lost; x: 8 + root.from; y: 7; width: name.width + 14; height: 19; radius: 6; color: "#99000000"
+            Text { id: name; x: 7; anchors.verticalCenter: parent.verticalCenter; width: Math.min(implicitWidth, Math.max(0, root.till - root.from - 40)); elide: Text.ElideRight; color: "white"; font.pixelSize: 12; textFormat: Text.PlainText
                 text: root.clip ? (root.speed !== 1 ? root.speed + "×  " : "") + (root.clip.look.caption.trim() ? "«" + root.clip.look.caption.trim() + "»" : Cut.name(root.clip.key)) : "" } }
-        Rectangle { visible: !!root.clip && Cut.ready && !Cut.address(root.clip.key); anchors.fill: parent; color: "#b0301010"; Text { anchors.centerIn: parent; visible: root.width > 90; text: qsTr("Нет файла"); color: "white"; font.pixelSize: 12 } }
+        Rectangle { visible: root.lost; anchors.fill: parent; color: "#b0301010"; Text { anchors.centerIn: parent; visible: root.width > 150; text: qsTr("Файла нет на месте"); color: "white"; font.pixelSize: 12 } Icon { anchors.centerIn: parent; visible: root.width <= 150 && root.width > 40; name: "hide"; side: 16; ink: "white" } }
     }
-    Rectangle { anchors.fill: parent; radius: 9; color: "transparent"; border.width: root.on ? 2.5 : 1; border.color: root.on ? Ui.red : over.hovered ? Ui.edge : Ui.wash(0.14); Behavior on border.color { ColorAnimation { duration: 120 } } }
+    Rectangle { anchors.fill: parent; radius: 10; color: "transparent"; border.width: root.on ? 2.5 : 1; border.color: root.on ? Ui.red : over.hovered ? Ui.edge : Ui.wash(0.14); Behavior on border.color { ColorAnimation { duration: 120 } } }
     HoverHandler { id: over }
 
     MouseArea {
@@ -98,7 +100,7 @@ Item {
     // How this clip comes in.
     Rectangle {
         readonly property bool set: root.clip?.look.transition !== "none"
-        visible: (root.spot?.n ?? 0) > 0 && root.width > 44 && (set || over.hovered || joint.containsMouse); x: 13; y: root.tall - height - 6; width: 24; height: 24; radius: 12; color: set ? Ui.red : "#a0000000"; border.color: "#80ffffff"
+        visible: (root.spot?.n ?? 0) > 0 && root.width > 44 && (set || over.hovered || joint.containsMouse); x: 13; y: root.tall - height - 6; width: 24; height: 24; radius: 12; color: set ? Ui.key : "#a0000000"; border.color: "#80ffffff"
         Icon { anchors.centerIn: parent; name: "blend"; side: 14; ink: parent.set ? "on" : "white" }
         MouseArea { id: joint; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { Cut.pick(root.one); Cut.tab = 3 } }
     }

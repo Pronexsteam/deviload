@@ -1,6 +1,7 @@
 pragma Singleton
 import QtQuick
 import "kino.mjs" as Sums
+import "fast.mjs" as Fast
 // The cinema: what is on, what comes next, and what is worth watching. What was watched stays on this computer.
 Item {
     id: root
@@ -12,14 +13,14 @@ Item {
     property var shown: Store.get("kinoShown") ?? ({})
     property var themes: Array.from(Store.get("kinoThemes") ?? [])     // the topics chosen by hand
     property bool auto: Store.get("kinoAuto") ?? true
-    property bool skips: Store.get("kinoSkips") === true               // advertising is skipped without asking
+    property bool skips: Store.get("kinoSkips") !== false              // advertising is skipped without asking
     property bool peeks: Store.get("kinoPeeks") ?? true                // pictures come alive under the pointer
     property bool keeps: Store.get("kinoKeeps") ?? true                // what was watched is remembered
     function choose(name, value) { root[name] = value; Store.set({ auto: "kinoAuto", skips: "kinoSkips", peeks: "kinoPeeks", keeps: "kinoKeeps", themes: "kinoThemes" }[name], value) }
     readonly property var begun: Sums.begun(past, Date.now())
-    readonly property var watched: { const all = new Map(); for (const one of past) all.set(one.item.id, { part: one.seconds > 0 ? Math.min(1, one.at / one.seconds) : 0, when: one.when, at: one.at }); return all }
-    readonly property var followed: new Set(subs.map(one => one.id))
-    readonly property var saved: new Set(later.map(one => one.id))
+    readonly property var watched: { const all = new Fast.Map(); for (const one of past) all.set(one.item.id, { part: one.seconds > 0 ? Math.min(1, one.at / one.seconds) : 0, when: one.when, at: one.at }); return all }
+    readonly property var followed: new Fast.Set(subs.map(one => one.id))
+    readonly property var saved: new Fast.Set(later.map(one => one.id))
     readonly property var about_: ({ now: Date.now(), watched: watched, shown: shown, nope: nope })
     property var mind: Sums.taste(past, subs, nope, Date.now())
     onPastChanged: relearn.restart()
@@ -66,13 +67,13 @@ Item {
     }
     /// The seven on the big screen: begun ones, new ones, then advice.
     readonly property var stars: {
-        const out = [], met = new Set(), put = (item, why) => { if (item && !met.has(item.id) && out.length < 7) { met.add(item.id); out.push(Object.assign({}, item, { reason: why })) } }
+        const out = [], met = new Fast.Set(), put = (item, why) => { if (item && !met.has(item.id) && out.length < 7) { met.add(item.id); out.push(Object.assign({}, item, { reason: why })) } }
         begun.slice(0, 2).forEach(one => put(one.item, qsTr("Остановились на ") + Sums.clock(one.at)))
         news.slice(0, 2).forEach(one => put(one, qsTr("Новое на вашем канале")))
         advised.slice(0, 7).forEach(one => put(one, one.reason))
         return out
     }
-    function rest() { const top = new Set(stars.map(one => one.id)); return advised.filter(one => !top.has(one.id)) }
+    function rest() { const top = new Fast.Set(stars.map(one => one.id)); return advised.filter(one => !top.has(one.id)) }
     property int turn: 0
     property var pool: []             // where the advice came from, to go on from
     /// Asks many things, a few at a time, and gathers whatever has come.
@@ -111,7 +112,7 @@ Item {
     }
     /// The artists listened to the most of late.
     function singers() {
-        const count = new Map(); Music.liked.slice(0, 200).concat(Music.history.slice(0, 200)).forEach(song => { const name = Array.from(song?.artists ?? [])[0]; if (name) count.set(name, (count.get(name) ?? 0) + 1) })
+        const count = new Fast.Map(); Music.liked.slice(0, 200).concat(Music.history.slice(0, 200)).forEach(song => { const name = Array.from(song?.artists ?? [])[0]; if (name) count.set(name, (count.get(name) ?? 0) + 1) })
         return Array.from(count).filter(one => one[1] > 2).sort((a, b) => b[1] - a[1]).map(one => one[0])
     }
     function newsSource() { return news.length ? [{ items: news, worth: 1, why: "sub", title: "", id: "subs" }] : [] }
@@ -136,7 +137,7 @@ Item {
             busy = false; if (mine !== turn) return
             for (const one of from) one.more = ""
             const next = found.map(one => { one.ask.source.more = one.data.more ?? ""; return Object.assign({}, one.ask.source, { items: Sums.near(one.ask.source.film ?? { title: one.ask.source.title }, Array.from(one.data.items ?? one.data.related ?? []), followed) }) })
-            const known = new Set(advised.map(one => one.id)), fresh_ = Sums.advise(next, mind, about_, 40).filter(one => !known.has(one.id))
+            const known = new Fast.Set(advised.map(one => one.id)), fresh_ = Sums.advise(next, mind, about_, 40).filter(one => !known.has(one.id))
             advised = advised.concat(fresh_)
             if (page.name === "home") { append(fresh_); more = pool.some(one => one.more) ? "go" : "" }
         })
@@ -155,7 +156,7 @@ Item {
     property int step: 0
     signal turned()
     function fill(list, token) { items = Array.from(list); rows.clear(); if (items.length) rows.append(items.map((one, n) => ({ n: n }))); more = token }
-    function append(list) { const from = items.length, known = new Set(items.map(one => one.kind + one.id)), add = Array.from(list).filter(one => !known.has(one.kind + one.id)); if (!add.length) return; items = items.concat(add); rows.append(add.map((one, n) => ({ n: from + n }))) }
+    function append(list) { const from = items.length, known = new Fast.Set(items.map(one => one.kind + one.id)), add = Array.from(list).filter(one => !known.has(one.kind + one.id)); if (!add.length) return; items = items.concat(add); rows.append(add.map((one, n) => ({ n: from + n }))) }
     function go(next, back) {
         if (!back && page.name !== next.name) trail = trail.concat([page]).slice(-20); else if (!back && page.name === next.name && JSON.stringify(page) !== JSON.stringify(next)) trail = trail.concat([page]).slice(-20)
         page = next; read(); turned()
@@ -168,7 +169,7 @@ Item {
     function read() {
         const mine = ++step, want = ask()
         trouble = ""; busy = false
-        if (!want) { head = null; fill(page.name === "later" ? later : page.name === "past" ? past.map(one => one.item) : rest(), page.name === "home" && pool.some(one => one.more) ? "go" : ""); return }
+        if (!want) { head = null; fill(page.name === "later" ? later : page.name === "subs" ? news : page.name === "past" ? past.map(one => one.item) : rest(), page.name === "home" && pool.some(one => one.more) ? "go" : ""); return }
         if (!(page.name === "channel" && head?.id && head.id === page.id)) head = null
         fill([], ""); busy = true
         Ui.ask(want[0], want[1], (data, error) => {
@@ -193,12 +194,7 @@ Item {
         const next = { name: "search", text: text, kind: page.name === "search" ? page.kind ?? "" : "" }
         if (page.name === "search") { page = next; read(); turned() } else go(next)
     }
-    property bool typing: false       // the page changes while a word is being typed: the line keeps the cursor
     signal seeking()
-    function type(text) {
-        if (page.name === "search") { if (text === page.text) return; page = { name: "search", text: text, kind: page.kind ?? "" }; return read() }
-        typing = true; go({ name: "search", text: text, kind: "" })
-    }
     /// A link leads to a film, a playlist or a channel.
     function take(text) {
         const found = Sums.link(text); if (!found) return false
@@ -208,6 +204,13 @@ Item {
     }
     function visit(item) { if (item.kind === "channel") go({ name: "channel", id: item.id }); else if (item.kind === "list") go({ name: "list", id: item.id, title: item.title }); else play(item, page.name === "list" && head ? { list: page.id } : {}) }
     function channel(id) { if (!id) return; big = false; Ui.section !== "cinema" && Ui.go_("cinema"); go({ name: "channel", id: id }) }
+
+    /// Channels seen here and not followed yet: of what was watched first, then of the storefront.
+    readonly property var around: {
+        const had = new Fast.Set(subs.map(one => one.id)), out = []
+        for (const one of past.map(one => one.item).concat(advised)) if (one.channelId && one.face && !had.has(one.channelId)) { had.add(one.channelId); out.push({ id: one.channelId, title: one.channel, image: one.face }); if (out.length > 23) break }
+        return out
+    }
 
     // ---- What is on
     property var film: null
@@ -227,6 +230,7 @@ Item {
     function play(item, how) {
         if (item.kind && item.kind !== "video") return visit(item)
         how = how ?? {}
+        if (Room.guiding && !how.led) return Room.lead_()
         deck?.save()
         const same = film?.id === item.id
         if (how.list && page.id === how.list) line({ items: items, title: head?.title ?? "", more: more }, how.list, item.id)
@@ -249,15 +253,19 @@ Item {
             if (Sums.tongue(film.title) === "ru") return put(data)
             Ui.ask("cinemaAbout", { id: item.id, language: "en" }, other => { if (mine === run) put(other ?? data) })
         })
-        Core.call("segments", { id: item.id }, data => { if (mine === run) marks = data })
         marks = null
+        mark(item.id, mine, 2)
     }
+    function mark(id, mine, tries) { Core.call("segments", { id: id }, data => { if (mine !== run) return; if (data) marks = data; else if (tries > 1) { unmarked = { id: id, run: mine, tries: tries - 1 }; remark.restart() } }) }
+    property var unmarked: null
+    Timer { id: remark; interval: 5000; onTriggered: root.mark(root.unmarked.id, root.unmarked.run, root.unmarked.tries) }
     property var marks: null
     function line(data, id, now) { const all = Array.from(data.items).filter(one => one.kind === "video"), at = all.findIndex(one => one.id === (now ?? film?.id)); list = { id: id, title: data.title ?? "", items: all, at: at, more: data.more ?? "" } }
     // A long playlist is read on before its known part ends.
-    onListChanged: if (list?.more && list.at > list.items.length - 4) { const mine = list, token = list.more; Core.call("cinemaList", { more: token, language: Ui.language }, data => { if (list !== mine) return; const known = new Set(mine.items.map(one => one.id)); list = Object.assign({}, mine, { items: mine.items.concat(data ? Array.from(data.items).filter(one => !known.has(one.id)) : []), more: data?.items.length ? data.more : "" }) }) }
+    onListChanged: if (list?.more && list.at > list.items.length - 4) { const mine = list, token = list.more; Core.call("cinemaList", { more: token, language: Ui.language }, data => { if (list !== mine) return; const known = new Fast.Set(mine.items.map(one => one.id)); list = Object.assign({}, mine, { items: mine.items.concat(data ? Array.from(data.items).filter(one => !known.has(one.id)) : []), more: data?.items.length ? data.more : "" }) }) }
     property var walked: []           // where to go back to
     function next() {
+        if (Room.guiding) return Room.lead_()
         const one = upnext; if (!one) return false
         walked = walked.concat([film]).slice(-30)
         if (soon.length) { soon = soon.slice(1); play(one, { keep: true, quiet: !big }) }
@@ -266,10 +274,11 @@ Item {
         return true
     }
     function before() {
+        if (Room.guiding) return Room.lead_()
         if (list && list.at > 0) { list = Object.assign({}, list, { at: list.at - 1 }); return play(list.items[list.at], { keep: true, quiet: !big }) }
         const one = walked[walked.length - 1]; if (one) { walked = walked.slice(0, -1); play(one, { quiet: !big }) }
     }
-    function jump(n) { list = Object.assign({}, list, { at: n }); play(list.items[n], { keep: true }) }
+    function jump(n) { if (Room.guiding) return Room.lead_(); list = Object.assign({}, list, { at: n }); play(list.items[n], { keep: true }) }
     function put(item) { soon = [plain(item)].concat(soon.filter(one => one.id !== item.id)); Music.said(qsTr("Будет следующим")) }
     function close() { deck?.save(); film = null; info = null; list = null; soon = []; walked = []; big = false; loose = false; run++; Core.call("cinemaFilm", { id: "" }); if (rested && !Music.playing) Music.toggle(); rested = false }
     function keep(spent, at, length) { if (!film || !keeps || film.live) return; past = Sums.remember(past, Object.assign({}, film, { seconds: Math.round(length) || film.seconds }), spent, at, Date.now()); Store.set("kinoPast", past) }
@@ -279,8 +288,8 @@ Item {
     function address(item, at) { return item.kind === "channel" ? "https://www.youtube.com/channel/" + item.id : item.kind === "list" ? "https://www.youtube.com/playlist?list=" + item.id : "https://youtu.be/" + item.id + (at > 5 ? "?t=" + Math.floor(at) : "") }
     function menu(item, at, more) {
         const url = address(item)
-        Ui.menu(null, { choices: () => (item.kind === "video" ? [["after", qsTr("Смотреть следующим"), () => root.put(item)], ["clock", root.saved.has(item.id) ? qsTr("Убрать из отложенных") : qsTr("Отложить"), () => root.keepLater(item)], ["load", qsTr("Скачать"), () => { Loads.bring(url); Music.said(qsTr("Скачиваю")) }]] : item.kind === "channel" ? [["bell", root.followed.has(item.id) ? qsTr("Не следить") : qsTr("Следить"), () => root.follow(item)]] : [["load", qsTr("Скачать весь"), () => { Ui.go_("loads"); Loads.text = url }]])
-            .concat(more ?? [], item.kind === "video" && item.channelId ? [["person", item.channel || qsTr("Канал"), () => root.channel(item.channelId)]] : [], [["link", qsTr("Скопировать ссылку"), () => { System.copyText(url); Music.said(qsTr("Ссылка скопирована")) }], ["globe", qsTr("Открыть на YouTube"), () => { root.deck?.pause(); Qt.openUrlExternally(url) }]],
+        Ui.menu(null, { choices: () => (item.kind === "video" ? [["after", qsTr("Смотреть следующим"), () => root.put(item)], ["s-later-0", root.saved.has(item.id) ? qsTr("Убрать из отложенных") : qsTr("Отложить"), () => root.keepLater(item)], ["load", qsTr("Скачать"), () => { Loads.bring(url); Music.said(qsTr("Скачиваю")) }]] : item.kind === "channel" ? [["bell", root.followed.has(item.id) ? qsTr("Не следить") : qsTr("Следить"), () => root.follow(item)]] : [["load", qsTr("Скачать весь"), () => { Ui.go_("loads"); Loads.text = url }]])
+            .concat(more ?? [], item.kind === "video" && item.channelId ? [["person", item.channel || qsTr("Канал"), () => root.channel(item.channelId)]] : [], [["share", qsTr("Поделиться"), () => Ui.share(item, root.film?.id === item.id ? root.deck?.place ?? 0 : 0)], ["link", qsTr("Скопировать ссылку"), () => { System.copyText(url); Music.said(qsTr("Ссылка скопирована")) }], ["globe", qsTr("Открыть на YouTube"), () => { root.deck?.pause(); Qt.openUrlExternally(url) }]],
                 item.kind === "video" && root.page.name === "past" && !root.big ? [["trash", qsTr("Убрать из истории"), () => root.forget(item.id)]] : [], item.kind === "video" && root.begun.some(one => one.item.id === item.id) ? [["close", qsTr("Больше не продолжать"), () => root.leave(item.id)]] : [],
                 item.kind === "video" && root.page.name !== "past" ? [["hide", qsTr("Не предлагать это"), () => root.refuse(item, false)]].concat(item.channelId && !root.followed.has(item.channelId) ? [["silent", qsTr("Не предлагать канал"), () => root.refuse(item, true)]] : []) : []) }, at)
     }

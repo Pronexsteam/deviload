@@ -5,9 +5,9 @@ layout(std140, binding = 0) uniform buf { mat4 qt_Matrix; float qt_Opacity; floa
 layout(binding = 1) uniform sampler2D src;
 layout(binding = 2) uniform sampler2D film;
 layout(binding = 3) uniform sampler2D other;
-const float SIDE = 32.;
+const float SIDE = 12.;
 float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
-// A cover of 32 dots read through a round curve: no dots and no grain are left, only its light.
+// A cover of 12 dots read through a round curve: no dots and no grain are left, only its light.
 vec3 soft(sampler2D s, vec2 uv) {
   uv = abs(mod(uv + 1., 2.) - 1.) * (SIDE - 4.) / SIDE + 2. / SIDE;
   vec2 q = uv * SIDE - 0.5, i = floor(q), f = q - i, g = 1. - f;
@@ -20,7 +20,10 @@ vec3 light(vec2 uv) { return swap <= 0. ? soft(src, uv) : swap >= 1. ? soft(othe
 vec3 clean(vec3 c) {
   float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
   c = max(vec3(0.), mix(vec3(l), c, 1.75));
-  return c * (0.62 / (0.30 + l));
+  // What is grey gives no light of its own: next to a colour it would only look like dirt. So most of the white is taken out of it.
+  float most = max(c.r, max(c.g, c.b)), least = min(c.r, min(c.g, c.b)), full = (most - least) / max(most, 0.001);
+  c -= least * 0.62 * smoothstep(0.08, 0.40, full);
+  return c * (0.62 / (0.30 + l)) * mix(0.34, 1., smoothstep(0.05, 0.55, full));
 }
 mat2 turn(float a) { float s = sin(a), c = cos(a); return mat2(c, -s, s, c); }
 void main() {
@@ -30,7 +33,7 @@ void main() {
   vec2 q = p * (1. - 0.05 * bass);
   q += 0.17 * vec2(sin(q.y * 4.1 + t * 3.1), cos(q.x * 3.7 - t * 2.6));
   q += 0.09 * vec2(sin(q.y * 7.3 - t * 4.3 + 1.7), cos(q.x * 6.9 + t * 3.7 + 0.6));
-  vec3 one = clean(light(turn(t * 0.9) * q * 0.95 + 0.5)), two = clean(light(turn(2.1 - t * 0.7) * q * 1.25 + 0.5));
+  vec3 one = clean(light(turn(t * 0.9) * q * 0.62 + 0.5)), two = clean(light(turn(2.1 - t * 0.7) * q * 0.80 + 0.5));
   float veil = smoothstep(-0.55, 0.55, sin(q.x * 5.2 + t * 2.3) * cos(q.y * 6.1 - t * 1.9));
   vec3 o = mix(one, two, veil);
   // Where the light comes from: bass from the floor, the voice from the sides, cymbals from above.
@@ -46,5 +49,5 @@ void main() {
   // Every word over it must be read: what is light is held down, and quieter behind the pages than on the first one.
   float lum = dot(o, vec3(0.2126, 0.7152, 0.0722));
   o *= mix(mix(0.88, 1.15, open), 1., alive) / (1. + 1.7 * lum * (1. - alive));
-  o += (hash(gl_FragCoord.xy + fract(time)) - 0.5) / 180.; fragColor = vec4(o, 1.) * qt_Opacity;
+  o += (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 255.; fragColor = vec4(o, 1.) * qt_Opacity;
 }

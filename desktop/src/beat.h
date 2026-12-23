@@ -1,7 +1,7 @@
 // The bass of what is playing, for the corona. The player hands over the decoded sound a little before it is
 // heard, so every value waits here for its own moment.
 #pragma once
-#include "sound.h"
+#include "player.h"
 #include <QAudioBuffer>
 #include <QAudioBufferOutput>
 #include <QHash>
@@ -27,10 +27,9 @@ class Beat : public QObject {
   std::deque<Moment> ahead;
   // Two players take turns; only the one being heard counts.
   QHash<QMediaPlayer *, QAudioBufferOutput *> taps;
-  QMediaPlayer *heard = nullptr;
+  QObject *heard = nullptr;
   float low1 = 0, low2 = 0, usual = 0.02f, peak = 0.05f, before = 0;
   float now = 0;
-  Sound *sound;
   std::vector<float> mono;
   int silent = 0;
   bool hush = false;
@@ -81,15 +80,13 @@ class Beat : public QObject {
   QMatrix4x4 lowBands() const { return matrix(shown.data()); }
   QMatrix4x4 highBands() const { return matrix(shown.data() + 16); }
 
-  void hear(const QAudioBuffer &buffer) {
+  void hear(const float *both, int frames, double at) {
     // Half the rate and one channel are enough for the eye.
-    const auto *both = buffer.constData<float>();
-    const int count = int(buffer.frameCount() / 2);
+    const int count = frames / 2;
     mono.resize(count);
     for (int n = 0; n < count; n++) mono[n] = (both[n * 4] + both[n * 4 + 1] + both[n * 4 + 2] + both[n * 4 + 3]) * 0.25f;
     const float *sound = mono.data();
     const float soften = 1 - std::exp(-2 * float(M_PI) * 120 / Rate);
-    double at = buffer.startTime() / 1e6;
     // A jump back in the song: what waited belongs to another moment.
     if (!ahead.empty() && at < ahead.back().at - 0.05) { ahead.clear(); waves.clear(); }
     if (wide)
@@ -125,10 +122,17 @@ class Beat : public QObject {
   }
 
 public:
-  Beat(Sound *way, QObject *parent) : QObject(parent), sound(way) {}
+  Beat(Sound *way, QObject *parent) : QObject(parent) {
+    std::lock_guard guard(way->speaker->lock);
+    way->speaker->listener = [this](int seat, const Reel::Held &piece) {
+      QMetaObject::invokeMethod(this, [this, seat, piece] { if (auto *player = qobject_cast<Player *>(heard); player && player->seat() == seat) hear(&piece->sound.front().l, int(piece->sound.size()), piece->at); }, Qt::QueuedConnection);
+    };
+  }
+  ~Beat() override { if (Sound::it) { std::lock_guard guard(Sound::it->speaker->lock); Sound::it->speaker->listener = {}; } }
   bool isHush() const { return hush; }
-  /// A guest's sound is only watched: it keeps its own way to the speakers.
-  Q_INVOKABLE void listen(QObject *object, bool guest = false) {
+  /// A deck of ours, or a guest: Qt's player with its own way to the speakers.
+  Q_INVOKABLE void listen(QObject *object) {
+    if (qobject_cast<Player *>(object)) { if (heard != object) forget(); heard = object; return; }
     auto *player = qobject_cast<QMediaPlayer *>(object);
     if (!player) return;
     if (heard != player) forget();
@@ -139,9 +143,8 @@ public:
     format.setChannelCount(2);
     format.setSampleFormat(QAudioFormat::Float);
     auto *tap = taps[player] = new QAudioBufferOutput(format, this);
-    connect(tap, &QAudioBufferOutput::audioBufferReceived, this, [this, player](const QAudioBuffer &buffer) { if (player == heard) hear(buffer); });
-    connect(player, &QObject::destroyed, this, [this, player] { taps.remove(player); if (heard == player) { heard = nullptr; forget(); } });
-    if (!guest) connect(tap, &QAudioBufferOutput::audioBufferReceived, sound, [way = sound, player](const QAudioBuffer &buffer) { way->feed(player, buffer); }, Qt::DirectConnection);
+    connect(tap, &QAudioBufferOutput::audioBufferReceived, this, [this, player](const QAudioBuffer &buffer) { if (player == heard) hear(buffer.constData<float>(), int(buffer.frameCount()), buffer.startTime() / 1e6); });
+    connect(player, &QObject::destroyed, this, [this, player] { if (auto *gone = taps.take(player)) gone->deleteLater(); if (heard == player) { heard = nullptr; forget(); } });
     player->setAudioBufferOutput(tap);
   }
   /// The bass at this second of the song, 0 to 1: the loudest since the last question.

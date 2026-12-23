@@ -8,7 +8,11 @@ export function named(file) {
   return piece ? plain + " · " + clock(Number(piece[1])) + "–" + clock(Number(piece[2])) : plain;
 }
 export const isAudio = quality => AUDIO.some(one => one[0] === quality);
-export function links(text) { return Array.from(new Set((String(text).match(/https?:\/\/[^\s<>"']+/g) ?? []).map(one => one.replace(/[),.;]+$/, "")))); }
+export function links(text) {
+  // An address copied without its beginning is one too: youtu.be/abc, but not two words with a dot.
+  if (/^\s*(?!\S*\.\.)[\w-]+(\.[\w-]+)*\.[a-z]{2,}\/\S+\s*$/i.test(String(text))) text = "https://" + String(text).trim();
+  return Array.from(new Set((String(text).match(/https?:\/\/[^\s<>"']+/g) ?? []).map(one => one.replace(/[),.;]+$/, ""))));
+}
 export function videoId(url) { const found = /^https?:\/\/(?:[\w-]+\.)*(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|live\/|embed\/)|youtu\.be\/)([\w-]{11})/.exec(url); return found ? found[1] : ""; }
 export function site(url) { const found = /^https?:\/\/(?:www\.|m\.)?([^\/:?#]+)/.exec(url); return found ? found[1].toLowerCase() : ""; }
 const comma = value => String(value).replace(".", qsTr(","));

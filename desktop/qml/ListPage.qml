@@ -8,6 +8,8 @@ Page {
     property var sections: []
     title: where.title ?? ""; note: where.note ?? ""; round: where.sort === "artist"
     empty: where.kind === "fresh" ? qsTr("Послушайте несколько песен, и здесь появятся новинки этих артистов") : qsTr("Здесь пока пусто")
+    albums: !whole || where.kind === "mix"
+    numbered: whole && songs.length > 1 && songs.every(one => (one.image || "") === (songs[0].image || ""))
     readonly property bool artist: where.sort === "artist" || /^UC/.test(where.value ?? "") && !where.params
     readonly property bool whole: where.kind === "browse" && !artist && !/^FE/.test(where.value ?? "") && songs.length > 0
     extra: artist ? following : whole ? taking : null

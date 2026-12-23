@@ -1,6 +1,7 @@
 pragma Singleton
 import QtQuick
 import "morph.mjs" as Sums
+import "vault.mjs" as Vaults
 // The converter: the files that were brought, what each kind of them becomes, and the work itself.
 Item {
     id: root
@@ -14,9 +15,12 @@ Item {
     readonly property alias rows: rows
     ListModel { id: rows }
     onFilesChanged: { const all = {}; for (const one of files) all[one.id] = one; byId = all }
+    property string only: ""                                    // the menu: "", or one kind of files
+    readonly property int seen_: only ? counts[only] : files.length
+    function look(kind) { only = kind; if (kind && file?.kind !== kind) now = files.find(one => one.kind === kind)?.id ?? "" ; else if (!file) now = files[0]?.id ?? "" }
     readonly property var counts: { const out = { video: 0, audio: 0, photo: 0 }; for (const one of files) if (one.kind in out) out[one.kind]++; return out }
     readonly property var kinds: Sums.KINDS.filter(one => counts[one[0]] > 0)
-    readonly property string kind: file && file.kind in counts ? file.kind : kinds.length ? kinds[0][0] : "video"
+    readonly property string kind: file && file.kind in counts ? file.kind : only || (kinds.length ? kinds[0][0] : "video")
     function change(id, part) { files = files.map(one => one.id === id ? Object.assign({}, one, part) : one) }
     function invite(paths) {
         const list = Array.from(paths, one => System.path(String(one))).filter(one => one)
@@ -31,6 +35,7 @@ Item {
             const added = fresh.map(one => Object.assign({}, one, { id: "m" + serial++, state: one.error ? "bad" : "wait", trouble: one.error ? Sums.trouble(one.error) : "" }))
             files = files.concat(added)
             for (const one of added) rows.append({ file: one.id })
+            if (only && !added.some(one => one.kind === only)) only = ""      // what was brought must be seen
             if (!file || file.state === "done") now = (added.find(one => !one.error) ?? added[0]).id
         })
         return true
@@ -81,6 +86,22 @@ Item {
         again()
     }
     function wear(n) { prefer(Sums.ready(kind, n)) }
+    /// The recipes of the empty page: a few of every kind, or all of one. Each is a ready choice of the panel with words of its own.
+    function recipes(only) {
+        const say = {
+            video: [["film", qsTr("Видео для всего"), qsTr("MP4, играет везде")], ["speed", qsTr("Видео вдвое легче"), qsTr("H.265, на вид то же самое")], ["phone", qsTr("В чат до 10 МБ"), qsTr("Подберёт качество под размер")], ["card", qsTr("В почту до 25 МБ"), qsTr("Подберёт качество под размер")], ["cut", qsTr("Для монтажа"), qsTr("MOV, ProRes, без потерь на глаз")], ["note", qsTr("Звук из видео"), qsTr("MP3 в высоком качестве")], ["loop", qsTr("GIF из видео"), qsTr("Короткая, без звука")]],
+            audio: [["note", qsTr("Музыка для всего"), qsTr("MP3, играет везде")], ["speed", qsTr("Музыка полегче"), qsTr("Opus, меньше места")], ["phone", qsTr("Для iPhone"), qsTr("M4A, родной формат")], ["disc", qsTr("Без потерь"), qsTr("FLAC, как в студии")], ["tone", qsTr("Для записи"), qsTr("WAV, без сжатия")]],
+            photo: [["photo", qsTr("Фото для всего"), qsTr("JPG, откроется везде")], ["globe", qsTr("Фото для сайта"), qsTr("WebP, до 1440 точек")], ["speed", qsTr("Самое лёгкое фото"), qsTr("AVIF, меньше всех")], ["tiles", qsTr("Фото без потерь"), qsTr("PNG, точка в точку")]] }
+        const row = (kind, n) => ({ kind: kind, n: n, sign: say[kind][n][0], name: say[kind][n][1], note: say[kind][n][2] })
+        return only ? say[only].map((one, n) => row(only, n)) : [row("video", 2), row("video", 1), row("video", 5), row("video", 6), row("audio", 0), row("photo", 1)]
+    }
+    function prepare(kind, n) { const next = Object.assign({}, choices); next[kind] = Sums.ready(kind, n); choices = next; Store.set("morph", choices) }
+    // What was made here last: { file, spot, name, kind, before, after, at }.
+    property var made: Array.from(Store.get("morphMade") ?? [])
+    function remember(one, file, bytes) {
+        const spot = Vaults.place(file), row = { file: file, spot: spot, name: file.split(/[\\/]/).pop(), kind: Sums.isSound(choiceOf(one).format) ? "audio" : one.kind, before: one.bytes, after: bytes, at: Date.now() }
+        made = [row].concat(made.filter(it => it.spot !== spot)).slice(0, 24); Store.set("morphMade", made)
+    }
     /// What had been done or had failed can be done once more, now that the choice is another.
     function again() { if (files.some(one => one.kind === kind && (one.state === "done" || one.state === "bad" && !one.error))) files = files.map(one => one.kind === kind && !one.error && working[one.id] === undefined ? Object.assign({}, one, { state: "wait", trouble: "" }) : one) }
     function choiceOf(one) { return choices[one.kind] ?? choice }
@@ -142,8 +163,8 @@ Item {
     property var born: []
     property real since: 0
     readonly property real part: { let sum = finished; for (const id in working) sum += working[id]; return asked ? Math.min(1, sum / asked) : 0 }
-    readonly property var todo: files.filter(one => one.state === "wait" && !wrong(one))
-    readonly property var broken: files.filter(one => one.state === "bad" && !one.error)
+    readonly property var todo: files.filter(one => (!only || one.kind === only) && one.state === "wait" && !wrong(one))
+    readonly property var broken: files.filter(one => (!only || one.kind === only) && one.state === "bad" && !one.error)
     function retry() { if (broken.length) files = files.map(one => one.state === "bad" && !one.error ? Object.assign({}, one, { state: "wait", trouble: "" }) : one) }
     readonly property var sums: { let before = 0, after = 0; for (const one of todo) { before += one.bytes; after += expected(one) } return { before: before, after: after } }
     onPartChanged: if (busy) System.progress(Math.max(0.02, part))
@@ -176,7 +197,7 @@ Item {
         mind(id, 0); change(id, { state: "run", trouble: "" })
         Core.call("convertMake", { id: id, job: Sums.jobOf(one, choiceOf(one), folder, fast) }, (data, error) => {
             const stopped = !data && /was stopped/.test(error)
-            if (data) { born = born.concat([data.file]); change(id, { state: "done", made: data.file, size: data.bytes }) }
+            if (data) { born = born.concat([data.file]); change(id, { state: "done", made: data.file, size: data.bytes }); remember(one, data.file, data.bytes) }
             else { if (!stopped) failed++; change(id, { state: stopped ? "wait" : "bad", trouble: stopped ? "" : Sums.trouble(error) }) }
             finished++; mind(id); pump()
         })

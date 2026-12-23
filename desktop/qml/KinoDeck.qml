@@ -10,6 +10,7 @@ Item {
     property bool waiting: true         // nothing moves yet
     property bool over: false
     property string trouble: ""
+    property string gate: ""            // "guest": YouTube wants a sign-in for this film; "again": it wants it once more
     property var facts: null             // what the engine said about the film
     readonly property bool live: !!facts?.live
     readonly property bool ready: front.ready
@@ -40,16 +41,17 @@ Item {
     property int turn: 0
     readonly property var how: ({ stalls: [], held: 0, since: 0, calm: 60000, most: 0 })
     property bool sounds: false        // the film has a sound of its own
-    function open() {
+    function open(fresh) {
         const mine = ++turn, film = Kino.film
-        swap.stop(); spareWanted = 0; facts = null; level = 0; trouble = ""; over = false; held = true; waiting = true; ahead = 0; voice = ""; spoken = 0; cues = []; said = ""
+        swap.stop(); spareWanted = 0; facts = null; level = 0; trouble = gate = ""; over = false; held = true; waiting = true; ahead = 0; voice = ""; spoken = 0; cues = []; said = ""
         quiet(one); quiet(two); sound.stop(); sound.source = ""; place = Kino.from; wanted = true; cueFor = ""
         how.stalls = []; how.held = 0; how.since = Date.now(); how.calm = 60000; how.most = 0; prepared = ""; told = false
         if (!film) return
         const want = Sums.level([{ level: 2160 }, { level: 1440 }, { level: 1080 }, { level: 720 }, { level: 480 }], screenTall, wish, 0, 0)
-        Core.call("cinemaFilm", { id: film.id, height: want, at: place, slot: front.slot, what: "both", voice: "", even: even }, (got, error) => {
+        Core.call("cinemaFilm", { id: film.id, height: want, at: place, slot: front.slot, what: "both", voice: "", even: even, fresh: !!fresh }, (got, error) => {
             if (mine !== turn) return
-            if (!got || got.refused) { waiting = false; trouble = got ? /sign in|bot/i.test(got.reason) ? qsTr("YouTube просит войти, чтобы показать это видео") : /country|region|blocked/i.test(got.reason) ? qsTr("Автор закрыл это видео для вашей страны") : /private/i.test(got.reason) ? qsTr("Это видео закрыто автором") : /age/i.test(got.reason) ? qsTr("Видео с ограничением по возрасту") : qsTr("YouTube не отдаёт это видео") : qsTr("Не получилось открыть. Проверьте интернет"); return }
+            if (!got || got.refused) { waiting = false; if (/sign in|bot|cookies/i.test(got?.reason ?? "") || !got && /sign in|login|403|429|limit/i.test(error ?? "") || got?.refused === "LOGIN_REQUIRED" || !got?.account && /age|member/i.test(got?.reason ?? "")) gate = got?.account || !got && Bring.own.youtube ? "again" : "guest"
+                trouble = gate ? gate === "again" ? qsTr("YouTube просит войти ещё раз") : /age/i.test(got?.reason ?? "") ? qsTr("Видео с ограничением по возрасту. Войдите в YouTube, чтобы посмотреть") : qsTr("YouTube просит войти, чтобы показать это видео") : got ? /country|region|blocked/i.test(got.reason) ? qsTr("Автор закрыл это видео для вашей страны") : /private/i.test(got.reason) ? qsTr("Это видео закрыто автором") : /age/i.test(got.reason) ? qsTr("Видео с ограничением по возрасту") : qsTr("YouTube не отдаёт это видео") : qsTr("Не получилось открыть. Проверьте интернет"); return }
             facts = got; Kino.film = Object.assign({}, Kino.film, { title: Kino.film.title || got.title, channel: Kino.film.channel || got.channel, channelId: Kino.film.channelId || got.channelId, seconds: got.seconds, live: got.live })
             if (got.live) { if (!got.stream) { trouble = qsTr("Эфир ещё не начался"); waiting = false; return } held = false; sounds = false; front.source = got.stream; front.player.play(); return }
             level = got.level; fps = got.fps; voice = got.voice ?? ""; sounds = !!got.sound
@@ -60,7 +62,7 @@ Item {
     }
     Connections { target: Kino; function onRunChanged() { Qt.callLater(root.open) } }
     Component.onCompleted: { Kino.deck = root; Qt.callLater(root.open) }
-    Component.onDestruction: { if (Kino.deck === root) Kino.deck = null; sound.stop(); quiet(one); quiet(two) }
+    Component.onDestruction: { if (Kino.deck === root) Kino.deck = null; sound.source = ""; quiet(one); quiet(two) }
 
     // ---- The two pictures and the sound
     property Reel front: one
@@ -105,16 +107,17 @@ Item {
         if (Date.now() - brokeAt < 15000) { trouble = qsTr("Показ прервался. Проверьте интернет"); waiting = false; return }
         brokeAt = Date.now(); const was = place; Kino.from = was; again.restart()
     }
-    Timer { id: again; interval: 700; onTriggered: root.open() }
+    Timer { id: again; interval: 700; onTriggered: root.open(true) }
 
     function report() { return { trouble: trouble, playing: playing, waiting: waiting, held: held, level: level, fps: fps, place: +place.toFixed(2), gap: sound.position - front.player.position, long: +duration.toFixed(1), ahead: ahead, speed: speed, most: how.most, stalls: how.stalls.length, size: [frame.width, frame.height], slot: front.slot, switching: spareWanted, spare: spareWanted ? [spare.ready, spare.player.position - sound.position, spare.player.mediaStatus, spare.player.playbackState, +spare.player.playbackRate.toFixed(2)] : 0, rate: rate, said: said, cues: cues.length, voices: voices.length, voice: voice, live: live, ads: ads.length, prepared: prepared, status: [front.player.mediaStatus, sound.mediaStatus], loud: +loud.toFixed(2) } }
 
     // ---- What the viewer does
-    function toggle() { if (trouble) return retry(); if (over) { over = false; seek(0); return play() } wanted ? pause() : play() }
+    function toggle() { if (Room.guiding && !trouble) return Room.lead_(); if (trouble) return retry(); if (over) { over = false; seek(0); return play() } wanted ? pause() : play() }
     function play() { wanted = true; over = false; if (Music.playing) { Music.toggle(); Kino.rested = true } quietSince = 0; if (live || !sounds) return front.player.play(); front.player.play(); if (!held) sound.play() }
     function pause() { wanted = false; front.player.pause(); sound.pause(); save() }
     function retry() { Kino.from = place; open() }
-    function seek(to) {
+    function seek(to, sure) {
+        if (Room.guiding && !sure) return Room.lead_()
         if (live || !facts) return
         to = Math.max(0, Math.min(Math.max(0, duration - 0.5), to)); place = to; over = false; settle = Date.now(); quietSince = 0
         if (sounds) { held = true; sound.pause(); sound.position = to * 1000 }
@@ -228,7 +231,7 @@ Item {
         const mine = turn; if (!facts || live) return
         Core.call("cinemaFilm", { id: Kino.film.id, height: level, at: place, slot: "film", what: "sound", voice: voice, even: even }, got => { if (mine !== turn || !got?.sound) return; held = true; sound.stop(); sound.source = got.sound; settle = Date.now(); sound.position = place * 1000; if (!wanted) return; front.player.pause(); sounded.restart() })
     }
-    Timer { id: sounded; interval: 60; onTriggered: root.seek(root.place) }
+    Timer { id: sounded; interval: 60; onTriggered: root.seek(root.place, true) }
 
     // ---- Subtitles
     property var cues: []
@@ -249,8 +252,33 @@ Item {
     Timer { running: root.playing; interval: 15000; repeat: true; onTriggered: root.save() }
 
     // ---- Advertising the viewers have marked
-    readonly property var ads: Sums.inserts(Kino.marks, duration)
+    readonly property var ads: Sums.inserts(Kino.marks, duration, Kino.info?.chapters)
     readonly property var ad: ads.find(one => place >= one.start && place < one.end - 1) ?? null
-    property var jumped: null
-    onAdChanged: if (ad && Kino.skips && jumped !== ad) { jumped = ad; const end = ad.end; seek(end); Music.said(qsTr("Реклама пропущена")) }
+    // Who brings one back, or goes back into the middle of it, wants to see it.
+    property var passed: []
+    property var wanted_: []
+    readonly property bool passes: Kino.skips
+    onAdChanged: Qt.callLater(pass)              // not inside the change itself: the leap changes it again
+    onPassesChanged: Qt.callLater(pass)
+    function pass() {
+        const key = ad ? (Kino.film?.id ?? "") + "@" + Math.round(ad.start) : ""
+        if (!ad || !passes || Room.guiding || wanted_.includes(key) || place > ad.start + 2 && passed.includes(key)) return
+        const from = ad.start, end = ad.end, mine = Kino.film?.id
+        passed = passed.concat(key); seek(end)
+        if (end - from < 5) return
+        missed = { film: mine, key: key, from: from }
+        // A small film has no place for a key of its own: the window's message says it.
+        if (Kino.big) enough_.restart(); else Music.undo(qsTr("Реклама пропущена"), bring)
+    }
+    /// What was just passed over. The key to bring it back stands on the picture, where the eyes are, and twice as long as other messages.
+    property var missed: null
+    Timer { id: enough_; interval: 12000; onTriggered: root.missed = null }
+    function linger(on) { if (on) enough_.stop(); else if (missed) enough_.restart() }
+    function bring() {
+        const it = missed; missed = null; enough_.stop()
+        if (!it || Kino.film?.id !== it.film) return
+        wanted_ = wanted_.concat(it.key); seek(it.from)
+        // Who brings one back for the first time learns that it can be asked about instead.
+        if (Store.get("kinoTold") !== true) { Store.set("kinoTold", true); Music.offer(qsTr("Рекламу можно пропускать по кнопке"), qsTr("Включить"), () => Kino.choose("skips", false)) }
+    }
 }

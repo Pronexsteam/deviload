@@ -16,5 +16,5 @@ void main() {
   at = 1. - abs(mod(at, 2.) - 1.); vec3 s = textureGrad(shape, at, dFdx(qt_TexCoord0) * 0.9, dFdy(qt_TexCoord0) * 0.9).rgb;
   vec3 o = vec3(0.006, 0.006, 0.010) + s * s * mix(vec3(1.), a.rgb * 1.15, 0.22) * 1.55 * smoothstep(eye * 0.9, eye * 1.35, r);
   o += a.rgb * 0.035 * exp(-r / (eye * 2.6)) * (1. + beat);
-  o += (hash(gl_FragCoord.xy + fract(time)) - 0.5) / 160.; fragColor = vec4(o, 1.) * qt_Opacity;
+  o += (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 255.; fragColor = vec4(o, 1.) * qt_Opacity;
 }
