@@ -2,13 +2,18 @@ import QtQuick
 import QtQuick.Window
 // The small player above every window. Pulled by an edge it is a strip, a card or a tall cover with the words;
 // by a button it is a bare record: its rim winds the song, and thrown it flies to the screen's edge.
+// It opens the words, the clip or the queue, and remembers the size it was given for each.
 Window {
     id: mini
     required property var stage
     signal back()
     readonly property var kept: Store.get("mini") ?? ({})
     property bool disc: kept.disc ?? false
-    property real wide_: kept.w ?? 400       // the plate's own size, kept while it is a record
+    property string face: kept.face ?? ""    // what the plate shows besides the song: words, clip, queue or nothing
+    property bool lined: kept.lined ?? false // the line being sung over the clip
+    property var sizes: kept.sizes ?? ({})   // the size it had with every face
+    readonly property var firsts: ({ card: [440, 148], words: [360, 480], clip: [480, 270], queue: [360, 480] })
+    property real wide_: kept.w ?? 440       // the plate's own size, kept while it is a record
     property real tall_: kept.h ?? 148
     property real side_: kept.side ?? 250
     width: 400; height: 148; color: "transparent"; title: "DevilMusic"
@@ -21,19 +26,37 @@ Window {
     onYChanged: keep.restart()
     onWidthChanged: keep.restart()
     onHeightChanged: keep.restart()
-    Timer { id: keep; interval: 500; onTriggered: if (mini.visible && !mini.flying) Store.set("mini", { x: mini.x, y: mini.y, w: mini.wide_, h: mini.tall_, side: mini.side_, disc: mini.disc }) }
+    Timer { id: keep; interval: 500; onTriggered: if (mini.visible && !mini.flying) Store.set("mini", { x: mini.x, y: mini.y, w: mini.wide_, h: mini.tall_, side: mini.side_, disc: mini.disc, face: mini.face, lined: mini.lined, sizes: mini.sizes }) }
     FrameAnimation { running: mini.visible && (Music.playing || mini.stage.beat > 0); onTriggered: mini.stage.step(frameTime) }
 
     // ---- Where it is and how large
     function inside(x, y, w, h, room) { return Qt.point(Math.max(room.x, Math.min(room.x + room.width - w, x)), Math.max(room.y, Math.min(room.y + room.height - h, y))) }
     function size(w, h, right, bottom) {     // grows from the corner that is not held
-        if (disc) { side_ = w = h = Math.max(130, Math.min(640, Math.max(w, h))) } else { wide_ = w = Math.max(250, Math.min(1100, w)); tall_ = h = Math.max(60, Math.min(900, h)) }
+        if (disc) { side_ = w = h = Math.max(130, Math.min(640, Math.max(w, h))) } else { wide_ = w = Math.max(face ? 300 : 250, Math.min(face === "clip" ? 1920 : 1100, w)); tall_ = h = Math.max(face === "clip" ? 169 : face ? 300 : 60, Math.min(1080, h)) }
         System.place(mini, Math.round(right ? x + width - w : x), Math.round(bottom ? y + height - h : y), Math.round(w), Math.round(h))
     }
-    function shape(on) {
-        if (disc === on) return
-        const cx = x + width / 2, cy = y + height / 2; disc = on; turned.restart()
-        const w = on ? side_ : wide_, h = on ? side_ : tall_, at = inside(cx - w / 2, cy - h / 2, w, h, System.room(cx, cy)); System.place(mini, Math.round(at.x), Math.round(at.y), Math.round(w), Math.round(h)); keep.restart()
+    function shape(on) { turn(on, face) }
+    function page(what) {
+        if (what === "words" && face === "clip" && !disc) { lined = !lined; return keep.restart() }
+        turn(false, !disc && face === what ? "" : what)
+    }
+    function turn(on, next) {
+        if (disc === on && face === next) return
+        const cx = x + width / 2, cy = y + height / 2
+        if (!disc) sizes = Object.assign({}, sizes, { [face || "card"]: [wide_, tall_] })
+        if (next !== face) { const s = sizes[next || "card"] ?? firsts[next || "card"]; wide_ = s[0]; tall_ = s[1] }
+        disc = on; face = next; turned.restart()
+        const w = on ? side_ : wide_, h = on ? side_ : tall_, at = inside(cx - w / 2, cy - h / 2, w, h, System.room(cx, cy)); if (visible) glide.go(at.x, at.y, w, h); else System.place(mini, Math.round(at.x), Math.round(at.y), Math.round(w), Math.round(h)); keep.restart()
+    }
+    // From one size to another it grows, it does not jump.
+    FrameAnimation {
+        id: glide
+        property rect a; property rect b; property real part: 1
+        function go(x, y, w, h) { mini.flying = false; a = Qt.rect(mini.x, mini.y, mini.width, mini.height); b = Qt.rect(x, y, w, h); part = 0; start() }
+        onTriggered: {
+            part = Math.min(1, part + Math.min(0.034, frameTime) / 0.26); const e = 1 - Math.pow(1 - part, 3), mix = (p, q) => Math.round(p + (q - p) * e)
+            System.place(mini, mix(a.x, b.x), mix(a.y, b.y), mix(a.width, b.width), mix(a.height, b.height)); if (part >= 1) stop()
+        }
     }
     // Let go in motion it flies on, and the nearest edge catches it.
     property bool flying: false
@@ -62,7 +85,7 @@ Window {
     component Mover: MouseArea {
         property point from; property point first; property var trail: []
         cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
-        onPressed: { mini.flying = false; from = System.cursor(); first = Qt.point(mini.x, mini.y); trail = [] }
+        onPressed: { mini.flying = false; glide.stop(); from = System.cursor(); first = Qt.point(mini.x, mini.y); trail = [] }
         onPositionChanged: {
             const at = System.cursor(), t = Date.now(); if (!pressed || Math.abs(at.x - from.x) + Math.abs(at.y - from.y) < 3 && !trail.length) return
             trail = trail.filter(one => t - one[0] < 90).concat([[t, at.x, at.y]]); System.place(mini, Math.round(first.x + at.x - from.x), Math.round(first.y + at.y - from.y), mini.width, mini.height)
@@ -82,6 +105,37 @@ Window {
         onPressed: { mini.flying = false; from = System.cursor(); first = Qt.size(mini.width, mini.height) }
         onPositionChanged: if (pressed) { const at = System.cursor(), dx = at.x - from.x, dy = at.y - from.y; mini.size(first.width + (r ? dx : l ? -dx : 0), first.height + (b ? dy : t ? -dy : 0), l, t) }
     }
+    component Loudness: Row {
+        property bool film: false
+        spacing: 0
+        Press { anchors.verticalCenter: parent.verticalCenter; name: Music.muted || !Music.volume ? "silent" : "sound"; ink: parent.film ? "white" : "soft"; side: 16; tip: Music.muted ? qsTr("Включить звук") : qsTr("Без звука"); onClicked: Music.muted = !Music.muted }
+        Slide { width: 58; clear: parent.film; anchors.verticalCenter: parent.verticalCenter; value: Music.muted ? 0 : Music.volume; onDragChanged: if (held) { Music.muted = false; Music.volume = drag; loud.restart() } onMoved: part => { Music.muted = false; Music.volume = part } onWheel: by => { Music.louder(by * 0.05); loud.restart() } }
+    }
+    component Tools: Row {
+        property bool white: false
+        property bool whole: true
+        readonly property string tint: white ? "white" : "soft"
+        Press { visible: parent.whole; name: "words"; ink: parent.tint; side: 16; on: mini.face === "words" || mini.face === "clip" && mini.lined; tip: qsTr("Слова песни"); onClicked: mini.page("words") }
+        Press { visible: parent.whole; name: "film"; ink: parent.tint; side: 16; on: mini.face === "clip"; tip: qsTr("Клип"); onClicked: mini.page("clip") }
+        Press { visible: parent.whole; name: "list"; ink: parent.tint; side: 16; on: mini.face === "queue"; tip: qsTr("Очередь"); onClicked: mini.page("queue") }
+        Press { name: "disc"; ink: parent.tint; side: 16; tip: qsTr("Пластинка"); onClicked: mini.shape(true) }
+        Press { name: "grow"; ink: parent.tint; side: 15; tip: qsTr("Развернуть"); onClicked: mini.back() }
+    }
+    // A small round button on the glow of the bare record, where half past one, half past seven and half past ten are.
+    component Orb: Rectangle {
+        id: orb
+        property string name
+        property string tip
+        property int sx: 1
+        property int sy: 1
+        signal used()
+        readonly property real off: mini.width * 0.3186 - 13
+        visible: mini.shown > 0; opacity: mini.shown * (push.containsMouse ? 1 : 0.85); width: 26; height: 26; radius: 13; color: push.containsMouse ? "#e0301822" : "#c0100a0d"; border.color: "#50ffffff"
+        x: mini.width / 2 - 13 + sx * (off + 8); y: mini.height / 2 - 13 + sy * (off + 8)
+        Icon { anchors.centerIn: parent; name: orb.name; ink: "white"; side: 14 }
+        Accessible.role: Accessible.Button; Accessible.name: tip; Accessible.onPressAction: used()
+        MouseArea { id: push; anchors.fill: parent; anchors.margins: -3; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: orb.used() }
+    }
     Timer { id: loud; interval: 1100 }
     Timer { id: turned; interval: 420 }
     readonly property bool hot: over.hovered || trying
@@ -96,36 +150,60 @@ Window {
         // ---- The plate
         Item {
             id: body
-            readonly property string way: height < 104 ? "bar" : height >= 230 && width < height * 1.45 ? "tall" : "wide"
+            readonly property string way: mini.face === "clip" ? "clip" : mini.face ? "page" : mini.tall_ < 104 ? "bar" : mini.tall_ >= 230 && mini.wide_ < mini.tall_ * 1.45 ? "tall" : "wide"
+            readonly property bool film: way === "clip"
+            readonly property bool low: way === "tall" || way === "page" || film         // the keys stand at the bottom
+            readonly property string inks: film ? "white" : "ink"
             onWayChanged: turned.restart()
             readonly property real k: way === "wide" ? Math.max(0.85, Math.min(1.9, height / 148)) : way === "tall" ? Math.max(0.9, Math.min(1.5, width / 300)) : 1
             readonly property real under: 126 * k + (sung.wanted ? 58 * k : 0)       // what a tall one keeps below its cover
+            readonly property real veil: film ? Math.max(mini.shown, Music.wanted ? 0 : 1, mini.say ? 1 : 0) : 1      // over a clip the controls come with the hand
             anchors.fill: parent; visible: opacity > 0; opacity: mini.disc ? 0 : 1; Behavior on opacity { NumberAnimation { duration: 160 } }
             enabled: !mini.disc
-            layer.enabled: true; layer.effect: ShaderEffect { property real radius: Math.min(26, mini.height * 0.3); property size box: Qt.size(width, height); fragmentShader: "/shaders/round.frag.qsb" }
-            Rectangle { anchors.fill: parent; color: Ui.panel }
-            Sky { anchors.fill: parent; small: true; pours: true; stage: mini.stage }
-            Rectangle { anchors.fill: parent; color: Ui.panel; opacity: Ui.theme.live || Ui.theme.pour ? 0.12 : 0.35 }
+            layer.enabled: true; layer.effect: ShaderEffect { property real radius: body.film ? 18 : Math.min(26, mini.height * 0.3); property size box: Qt.size(width, height); fragmentShader: "/shaders/round.frag.qsb" }
+            Rectangle { anchors.fill: parent; color: body.film ? "black" : Ui.panel }
+            Sky { visible: !body.film; anchors.fill: parent; small: true; pours: true; stage: mini.stage }
+            Rectangle { visible: !body.film; anchors.fill: parent; color: Ui.panel; opacity: body.way === "page" ? 0.6 : Ui.theme.live || Ui.theme.pour ? 0.12 : 0.35 }
+            Loader {
+                id: reel
+                readonly property bool on: body.film && mini.visible && !mini.disc
+                // Once made it stays: an answer about a clip may come after it was closed.
+                anchors.fill: parent; active: false; onOnChanged: if (on) active = true; Component.onCompleted: if (on) active = true
+                visible: body.film; sourceComponent: ClipView { slot: "mini"; showing: reel.on }
+            }
             Mover { anchors.fill: parent }
+            Item {
+                anchors.fill: parent; visible: body.film && body.veil > 0; opacity: body.veil
+                Rectangle { width: parent.width; height: 56; gradient: Gradient { GradientStop { position: 0; color: "#90000000" } GradientStop { position: 1; color: "transparent" } } }
+                Rectangle { width: parent.width; height: Math.min(parent.height * 0.7, 130); anchors.bottom: parent.bottom; gradient: Gradient { GradientStop { position: 0; color: "transparent" } GradientStop { position: 1; color: "#d8000000" } } }
+            }
+            Loader {
+                active: body.film && mini.lined; visible: active; anchors.horizontalCenter: parent.horizontalCenter; width: body.width * 0.9
+                y: body.height - (item?.height ?? 0) - 16 - 84 * body.veil
+                sourceComponent: WordLine { stage: mini.stage; size: Math.max(15, Math.min(40, Math.round(body.height / 15))) }
+            }
             Item {
                 id: cover
                 readonly property bool round: body.way === "wide"
-                property real side: body.way === "bar" ? body.height - 16 : round ? body.height * 0.576 : Math.min(body.width - 32, body.height - body.under - 16)
+                visible: !body.film
+                property real side: body.way === "bar" ? body.height - 16 : body.way === "page" ? 40 : round ? body.height * 0.576 : Math.min(body.width - 32, body.height - body.under - 16)
                 property real bend: round ? 1 : 0
-                x: body.way === "bar" ? 8 : round ? body.height * 0.145 : (body.width - side) / 2; y: body.way === "bar" ? 8 : round ? (body.height - side) / 2 : 16
+                x: body.way === "bar" ? 8 : body.way === "page" ? 14 : round ? body.height * 0.145 : (body.width - side) / 2; y: body.way === "bar" ? 8 : body.way === "page" ? 12 : round ? (body.height - side) / 2 : 16
                 width: side; height: side
                 Behavior on x { enabled: turned.running; NumberAnimation { duration: 320; easing.type: Easing.OutCubic } } Behavior on y { enabled: turned.running; NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
                 Behavior on side { enabled: turned.running; NumberAnimation { duration: 320; easing.type: Easing.OutCubic } } Behavior on bend { NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
                 Halo { anchors.centerIn: parent; width: cover.side * 2.3; height: width; visible: opacity > 0; opacity: cover.bend; stage: mini.stage; theme: Ui.themes.find(one => one.id === "vinyl") }
-                Cover { anchors.fill: parent; radius: 12 + (width / 2 - 12) * cover.bend; disc: cover.round; spin: cover.round ? mini.stage.spin : 0; picture: mini.art ? Music.picture(mini.art, cover.side > 250 ? 720 : 480) : "" }
+                Cover { anchors.fill: parent; radius: (body.way === "page" ? 9 : 12) + (width / 2 - 12) * cover.bend; disc: cover.round; spin: cover.round ? mini.stage.spin : 0; picture: mini.art ? Music.picture(mini.art, cover.side > 250 ? 720 : 480) : "" }
             }
             Column {
                 id: names
                 readonly property bool mid: body.way === "tall"
-                x: body.way === "bar" ? body.height + 4 : mid ? 18 : body.height * 0.72 + body.height * 0.42 + 6; y: body.way === "bar" ? (body.height - height) / 2 - 1 : mid ? cover.y + cover.side + 12 * body.k : body.height * 0.13
-                width: (body.way === "bar" ? keys.x - 6 : body.width - (mid ? 18 : 16 + 56 * mini.shown)) - x; spacing: 1
-                Text { width: parent.width; elide: Text.ElideRight; horizontalAlignment: names.mid ? Text.AlignHCenter : Text.AlignLeft; text: mini.say || (Music.song?.title ?? qsTr("Ничего не играет")); color: Ui.ink; font.pixelSize: Math.round((body.way === "bar" ? 14 : 15 * body.k)); font.weight: Font.DemiBold; textFormat: Text.PlainText }
-                Text { width: parent.width; elide: Text.ElideRight; horizontalAlignment: names.mid ? Text.AlignHCenter : Text.AlignLeft; text: Music.byline(Music.song); color: Ui.soft; font.pixelSize: Math.round(body.way === "bar" ? 12 : 12 * body.k); textFormat: Text.PlainText }
+                opacity: body.veil; visible: opacity > 0
+                x: body.way === "bar" ? body.height + 4 : body.way === "page" ? 64 : body.film ? 18 : mid ? 18 : body.height * 0.72 + body.height * 0.42 + 6
+                y: body.way === "bar" ? (body.height - height) / 2 - 1 : body.way === "page" ? 13 : body.film ? 10 : mid ? cover.y + cover.side + 12 * body.k : body.height * 0.13
+                width: (body.way === "bar" ? keys.x - 6 : body.width - (mid ? 18 : body.way === "wide" ? 16 : 14 + (tools.width + 8) * mini.shown)) - x; spacing: 1
+                Text { width: parent.width; elide: Text.ElideRight; horizontalAlignment: names.mid ? Text.AlignHCenter : Text.AlignLeft; text: mini.say || (Music.song?.title ?? qsTr("Ничего не играет")); color: body.film ? "white" : Ui.ink; font.pixelSize: Math.round((body.way === "bar" ? 14 : 15 * body.k)); font.weight: Font.DemiBold; textFormat: Text.PlainText }
+                Text { width: parent.width; opacity: body.way === "wide" ? 1 - mini.shown : 1; elide: Text.ElideRight; horizontalAlignment: names.mid ? Text.AlignHCenter : Text.AlignLeft; text: Music.byline(Music.song); color: body.film ? "#d0ffffff" : Ui.soft; font.pixelSize: Math.round(body.way === "bar" ? 12 : 12 * body.k); textFormat: Text.PlainText }
             }
             Item {
                 id: sung
@@ -133,24 +211,36 @@ Window {
                 visible: wanted && !mini.disc; clip: true; x: 14; width: body.width - 28; y: names.y + names.height + 6; height: 56 * body.k
                 WordLine { visible: sung.visible; anchors.centerIn: parent; width: parent.width; stage: mini.stage; boxed: false; size: Math.round(17 * body.k) }
             }
+            // The words of the whole song, or what plays next.
+            Loader {
+                x: 4; y: 62; width: body.width - 8; height: Math.max(0, body.height - y - 78); clip: true
+                active: body.way === "page" && mini.visible && !mini.disc; sourceComponent: mini.face === "queue" ? rows : verses
+                Component { id: verses; WordsView { slim: true; stage: mini.stage } }
+                Component { id: rows; QueuePanel { slim: true } }
+            }
             Row {
                 id: keys
                 readonly property real b: body.way === "bar" ? 19 : 22 * body.k
-                spacing: body.way === "bar" ? 0 : 3
-                x: body.way === "bar" ? body.width - width - 10 : body.way === "tall" ? (body.width - width) / 2 : names.x - 6
-                y: body.way === "bar" ? (body.height - height) / 2 : body.way === "tall" ? body.height - height - 12 : body.height * 0.445
-                Press { visible: body.way !== "bar" || body.width > 380; anchors.verticalCenter: parent.verticalCenter; name: "back"; ink: "ink"; side: keys.b; onClicked: Music.back() }
-                Press { anchors.verticalCenter: parent.verticalCenter; name: Music.wanted ? "pause" : "play"; ink: "ink"; side: keys.b * 1.27; onClicked: Music.toggle() }
-                Press { anchors.verticalCenter: parent.verticalCenter; name: "next"; ink: "ink"; side: keys.b; onClicked: Music.next() }
-                Press { visible: body.way !== "bar" || body.width > 340; anchors.verticalCenter: parent.verticalCenter; name: Music.isLiked(Music.song) ? "loved" : "heart"; on: Music.isLiked(Music.song); side: keys.b * 0.9; onClicked: Music.like(Music.song) }
-                Press { visible: body.way === "bar" && mini.shown > 0; opacity: mini.shown; anchors.verticalCenter: parent.verticalCenter; name: "disc"; side: 17; tip: qsTr("Пластинка"); onClicked: mini.shape(true) }
-                Press { visible: body.way === "bar" && mini.shown > 0; opacity: mini.shown; anchors.verticalCenter: parent.verticalCenter; name: "grow"; side: 16; tip: qsTr("Развернуть"); onClicked: mini.back() }
+                spacing: body.way === "bar" ? 0 : 3; opacity: body.veil; visible: opacity > 0
+                x: body.way === "bar" ? body.width - width - 10 : body.low ? (body.width - width) / 2 : names.x - 6
+                y: body.way === "bar" ? (body.height - height) / 2 : body.low ? body.height - height - (body.way === "tall" ? 12 : 6) : body.height * 0.445
+                Press { visible: body.way !== "bar" || body.width > 380; anchors.verticalCenter: parent.verticalCenter; name: "back"; ink: body.inks; side: keys.b; onClicked: Music.back() }
+                Press { anchors.verticalCenter: parent.verticalCenter; name: Music.wanted ? "pause" : "play"; ink: body.inks; side: keys.b * 1.27; onClicked: Music.toggle() }
+                Press { anchors.verticalCenter: parent.verticalCenter; name: "next"; ink: body.inks; side: keys.b; onClicked: Music.next() }
+                Press { visible: body.way !== "bar" || body.width > 340; anchors.verticalCenter: parent.verticalCenter; name: Music.isLiked(Music.song) ? "loved" : "heart"; ink: body.film ? "white" : "soft"; on: Music.isLiked(Music.song); side: keys.b * 0.9; onClicked: Music.like(Music.song) }
+                Loudness { visible: body.way === "bar" && body.width > 470; anchors.verticalCenter: parent.verticalCenter }
+                Tools { visible: body.way === "bar" && mini.shown > 0; whole: body.width > 640; opacity: mini.shown; anchors.verticalCenter: parent.verticalCenter }
             }
-            Slide { visible: body.way !== "bar"; x: body.way === "tall" ? 22 : names.x; width: body.width - x - 22; y: body.way === "tall" ? keys.y - 24 : body.height * 0.78; value: Music.duration ? Music.position / Music.duration : 0; rate: Music.playing && Music.duration > 1 ? Music.deck.playbackRate / Music.duration : 0; flowing: Music.playing; hint: part => Music.clock(part * Music.duration); onMoved: part => Music.seek(part * Music.duration) }
+            Slide { id: line; visible: body.way !== "bar" && opacity > 0; opacity: body.veil; clear: body.film; x: body.low ? 22 : names.x; width: body.width - x - 22 - volume.width - 10; y: body.low ? keys.y - (body.way === "tall" ? 24 : 20) : body.height * 0.78; value: Music.duration ? Music.position / Music.duration : 0; rate: Music.playing && Music.duration > 1 ? Music.deck.playbackRate / Music.duration : 0; flowing: Music.playing; hint: part => Music.clock(part * Music.duration); onMoved: part => Music.seek(part * Music.duration) }
+            Loudness { id: volume; visible: line.visible; opacity: body.veil; film: body.film; x: body.width - width - 18; y: line.y + (line.height - height) / 2 }
             Rectangle { visible: body.way === "bar"; y: body.height - 3; height: 3; width: body.width * (Music.duration ? Music.position / Music.duration : 0); color: Ui.red }
+            // The doors to the words, the clip and the queue: in a card they take the singer's line, elsewhere the corner.
             Rectangle {
-                visible: body.way !== "bar" && mini.shown > 0; opacity: mini.shown; anchors.right: parent.right; anchors.rightMargin: 8; y: 8; width: 62; height: 32; radius: 16; color: body.way === "tall" ? "#90100a0d" : "transparent"
-                Row { anchors.centerIn: parent; Press { name: "disc"; ink: body.way === "tall" ? "white" : "soft"; side: 17; tip: qsTr("Пластинка"); onClicked: mini.shape(true) } Press { name: "grow"; ink: body.way === "tall" ? "white" : "soft"; side: 16; tip: qsTr("Развернуть"); onClicked: mini.back() } }
+                id: tools
+                visible: body.way !== "bar" && mini.shown > 0; opacity: mini.shown; width: doors.width + (body.way === "wide" ? 0 : 6); height: 32; radius: 16
+                x: body.way === "wide" ? names.x - 7 : body.width - width - 8; y: body.way === "wide" ? names.y + 20 * body.k : body.way === "page" ? 16 : 8
+                color: body.way === "tall" ? "#a0100a0d" : "transparent"
+                Tools { id: doors; anchors.centerIn: parent; white: body.way === "tall" || body.film }
             }
             Edge { width: 6; height: parent.height; l: true } Edge { anchors.right: parent.right; width: 6; height: parent.height; r: true }
             Edge { width: parent.width; height: 6; t: true } Edge { anchors.bottom: parent.bottom; width: parent.width; height: 6; b: true }
@@ -162,14 +252,21 @@ Window {
             id: record
             anchors.fill: parent; visible: opacity > 0; opacity: mini.disc ? 1 : 0; scale: 0.86 + 0.14 * opacity; Behavior on opacity { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
             enabled: mini.disc
-            readonly property real across: width * 0.54
+            // A thing (a record, a wreath, the liquid) has to fit whole; light may run on, it goes out before the window's edge.
+            readonly property bool solid: ["vinyl", "xmas", "magnet"].includes(rays.name)
+            readonly property real across: width * (solid ? 0.434 : 0.5)
             property real wound: 0                       // turned by hand, in radians
             property real gone: 0                        // how far the hand has put the picture from its own turning
             readonly property bool winding: rim.held
             readonly property real aimed: Math.max(0, Math.min(Music.duration, rim.start + wound * 3.2))      // a turn is twenty seconds
-            Halo { anchors.centerIn: parent; width: record.across * 2.3; height: width; stage: mini.stage }
+            Halo {
+                id: rays
+                anchors.centerIn: parent; width: record.across * 2.3; height: width; stage: mini.stage
+                layer.enabled: !record.solid && record.visible
+                layer.effect: ShaderEffect { property real to: record.width / rays.width * 0.985; property real from: to * 0.62; fragmentShader: "/shaders/halo-out.frag.qsb" }
+            }
             Mover { anchors.centerIn: parent; width: record.width * 0.86; height: width }
-            Cover { id: face; anchors.centerIn: parent; width: record.across; height: width; radius: width / 2; disc: true; spin: mini.stage.spin + record.gone + record.wound; picture: mini.art ? Music.picture(mini.art, 480) : "" }
+            Cover { anchors.centerIn: parent; width: record.across; height: width; radius: width / 2; disc: true; spin: mini.stage.spin + record.gone + record.wound; picture: mini.art ? Music.picture(mini.art, 480) : "" }
             ShaderEffect {
                 anchors.centerIn: parent; width: record.across + 14; height: width; opacity: Math.max(mini.shown, record.winding ? 1 : 0.55)
                 property real part: Music.duration ? (record.winding ? record.aimed : Music.position) / Music.duration : 0
@@ -201,7 +298,7 @@ Window {
             }
             Column {
                 anchors.centerIn: parent; width: record.across * 0.7; spacing: 1; opacity: mini.say || record.winding ? 1 : mini.shown; visible: opacity > 0
-                readonly property real k: Math.max(0.62, Math.min(1.6, record.width / 250))
+                readonly property real k: Math.max(0.62, Math.min(1.6, record.across / 128))
                 id: middle
                 Text { anchors.horizontalCenter: parent.horizontalCenter; width: parent.width * 0.86; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; text: mini.say || (record.winding ? "" : Music.song?.title ?? ""); visible: !!text; color: "white"; font.pixelSize: Math.round(12 * middle.k); font.weight: Font.DemiBold; textFormat: Text.PlainText }
                 Text { visible: record.winding; anchors.horizontalCenter: parent.horizontalCenter; text: Music.clock(record.aimed); color: "white"; font.pixelSize: Math.round(26 * middle.k); font.weight: Font.Bold }
@@ -217,7 +314,11 @@ Window {
                     Press { name: "mini"; ink: "white"; side: 14 * middle.k; tip: qsTr("Карточка"); onClicked: mini.shape(false) }
                     Press { name: "grow"; ink: "white"; side: 14 * middle.k; tip: qsTr("Развернуть"); onClicked: mini.back() }
                 }
+                Slide { visible: !record.winding && record.width >= 200; anchors.horizontalCenter: parent.horizontalCenter; width: 62 * middle.k; height: 16; clear: true; value: Music.muted ? 0 : Music.volume; onDragChanged: if (held) { Music.muted = false; Music.volume = drag; loud.restart() } onMoved: part => { Music.muted = false; Music.volume = part } onWheel: by => { Music.louder(by * 0.05); loud.restart() } }
             }
+            Orb { visible: mini.shown > 0 && record.width >= 170; name: "words"; tip: qsTr("Слова песни"); sx: 1; sy: -1; onUsed: mini.page("words") }
+            Orb { visible: mini.shown > 0 && record.width >= 170; name: "film"; tip: qsTr("Клип"); sx: -1; sy: -1; onUsed: mini.page("clip") }
+            Orb { visible: mini.shown > 0 && record.width >= 170; name: "list"; tip: qsTr("Очередь"); sx: -1; sy: 1; onUsed: mini.page("queue") }
             // The handle for its size sits on the glow, where a clock has half past four.
             Rectangle {
                 visible: mini.shown > 0; opacity: mini.shown * 0.9; width: 22; height: 22; radius: 11; color: "#c0100a0d"; border.color: "#50ffffff"; x: record.width / 2 + record.width * 0.27 * 1.18 - 5; y: x
@@ -226,5 +327,5 @@ Window {
             }
         }
     }
-    function report() { return { x: x, y: y, w: width, h: height, disc: disc, way: body.way, flying: flying, volume: Music.volume, at: +Music.position.toFixed(1) } }
+    function report() { return { x: x, y: y, w: width, h: height, disc: disc, way: body.way, face: face, lined: lined, flying: flying, volume: Music.volume, at: +Music.position.toFixed(1) } }
 }

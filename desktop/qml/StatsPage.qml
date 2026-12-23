@@ -54,12 +54,26 @@ Flickable {
                 HoverHandler { id: h3 } Gem { anchors.fill: parent; radius: 26; body: 0.7; hand: h3 }
                 Text { x: 22; y: 18; text: qsTr("Ваш час"); color: Ui.soft; font.pixelSize: 13; font.weight: Font.DemiBold }
                 Item {
-                    // A clock of 24 rays, midnight at the top.
-                    anchors.centerIn: parent; anchors.verticalCenterOffset: 10; width: 190; height: 190
-                    Repeater { model: root.data_.hours
-                        Item { id: ray; required property var modelData; required property int index; anchors.centerIn: parent; width: 9; height: 190; rotation: index * 15
-                            Rectangle { width: 9; radius: 4.500; height: 8 + 44 * ray.modelData / root.peak; y: 52 - height; color: ray.modelData ? Ui.red : Ui.wash(0.18); antialiasing: true } } }
-                    Text { anchors.centerIn: parent; text: root.data_.plays ? root.data_.hours.indexOf(Math.max(...root.data_.hours)) + ":00" : "—"; color: Ui.ink; font.pixelSize: 21; font.weight: Font.Bold }
+                    id: day
+                    readonly property var hours: Array.from(root.data_.hours).map(one => one / root.peak)
+                    readonly property int best: root.data_.plays ? hours.indexOf(Math.max(...hours)) : -1
+                    anchors.horizontalCenter: parent.horizontalCenter; y: 26; width: 218; height: 218
+                    ShaderEffect {
+                        anchors.fill: parent
+                        property real side: width
+                        property real grow: 0; NumberAnimation on grow { from: 0; to: 1; duration: 900; easing.type: Easing.OutCubic }
+                        property matrix4x4 early: Qt.matrix4x4(...day.hours.slice(0, 16))
+                        property vector4d late_: Qt.vector4d(...day.hours.slice(16, 20))
+                        property vector4d last_: Qt.vector4d(...day.hours.slice(20, 24))
+                        property color a: Ui.high
+                        property color b: Ui.deep
+                        property color ink: Ui.soft
+                        fragmentShader: "/shaders/hours.frag.qsb"
+                    }
+                    Repeater { model: 4; Text { required property int index; readonly property real turn: index * Math.PI / 2; x: day.width / 2 * (1 + Math.sin(turn) * 0.47) - width / 2; y: day.height / 2 * (1 - Math.cos(turn) * 0.47) - height / 2; text: index * 6; color: Ui.soft; opacity: 0.8; font.pixelSize: 10 } }
+                    Column { anchors.centerIn: parent; spacing: 0
+                        Text { anchors.horizontalCenter: parent.horizontalCenter; text: day.best < 0 ? "—" : (day.best < 10 ? "0" : "") + day.best + ":00"; color: Ui.ink; font.pixelSize: 23 }
+                        Text { anchors.horizontalCenter: parent.horizontalCenter; visible: day.best >= 0; text: qsTr("чаще всего"); color: Ui.soft; font.pixelSize: 11 } }
                 }
             }
         }

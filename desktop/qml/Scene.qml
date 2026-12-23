@@ -9,6 +9,8 @@ Item {
     property real ring: 0
     property real speed: 0
     readonly property real d: Math.min(340, height - 122, width * 0.37)
+    // A record and a wreath are wide: the song in them is smaller, so its neighbours still look out from behind.
+    readonly property real core: d * (({ vinyl: 0.68, xmas: 0.80 })[crown.name] ?? 1)
     // In a narrow window the planet stands further to the right, so its ring stays off the buttons.
     readonly property real mx: width - d * (1.06 - 0.26 * Math.max(0, Math.min(1, (1000 - width) / 180)))
     readonly property real my: height / 2 + 10
@@ -19,10 +21,10 @@ Item {
     Connections { target: Music; function onIndexChanged() { scene.aim() } function onQueueChanged() { scene.aim() } }
     onStartersChanged: aim()
     Component.onCompleted: { aim(); tell() }
-    function tell() { const at = mapToItem(null, mx, my); stage.sun = Qt.point(at.x, at.y); stage.eye = d / 2 }
+    function tell() { const at = mapToItem(null, mx, my); stage.sun = Qt.point(at.x, at.y); stage.eye = core / 2 }
     onMxChanged: tell()
     onMyChanged: tell()
-    onDChanged: tell()
+    onCoreChanged: tell()
     onYChanged: tell()
     Connections { target: Ui; function onThemeIdChanged() { scene.tell() } }
     function aim() {
@@ -53,7 +55,7 @@ Item {
             readonly property real near: Math.min(far, 1)
             readonly property real small: scene.d * 0.59
             // From the middle to the first place it shrinks, loses its roundness and turns, all at once.
-            readonly property real edge: far < 1 ? scene.d + (small - scene.d) * near : small * (1 - (far - 1) * 0.10)
+            readonly property real edge: far < 1 ? scene.core + (small - scene.core) * near : small * (1 - (far - 1) * 0.10)
             readonly property real shift: far < 1 ? far * 0.79 : far < 2 ? 0.79 + (far - 1) * 0.25 : 1.04 + (far - 2) * 0.15
             readonly property real depth: Math.min(far, 2)
             width: edge; height: edge
@@ -87,8 +89,9 @@ Item {
         }
     }
     Halo {
+        id: crown
         z: Ui.theme.over ? 21 : 15
-        stage: scene.stage; square: true; width: scene.d * 2.3; height: width
+        stage: scene.stage; square: true; width: scene.core * 2.3; height: width
         x: scene.mx - width / 2 - scene.stage.lean.x * (Ui.theme.disc ? 22 : 17); y: scene.my - height / 2 - scene.stage.lean.y * (Ui.theme.disc ? 14 : 11)
     }
     Column {

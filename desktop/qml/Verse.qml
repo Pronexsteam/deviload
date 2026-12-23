@@ -1,6 +1,7 @@
 pragma Singleton
 import QtQuick
 import "latin.mjs" as Latin
+import "titles.mjs" as Titles
 // The words of the song that is playing.
 Item {
     id: root
@@ -45,7 +46,7 @@ Item {
         Ui.ask("translate", { lines: texts, source: tongue, target: Ui.language }, (data, error) => {
             translating = false
             if (mine !== songId) return
-            if (!data) { Music.said(error === "limit" ? qsTr("Переводчик на сегодня устал. Завтра снова сможет") : qsTr("Перевод не получился")); return }
+            if (!data) { Music.said(error === "limit" ? qsTr("Бесплатный лимит перевода на сегодня закончился. Завтра он обновится") : qsTr("Перевод не получился")); return }
             const map = { id: mine }; texts.forEach((text, n) => map[text] = data[n]); russian = map
         })
     }
@@ -70,9 +71,11 @@ Item {
         // Read before the length was known: now the right recording can be asked for.
         function onDurationChanged() { if (root.guessed && Music.duration > 0 && Music.song?.id === root.songId) { root.songId = ""; root.read() } } }
     property bool guessed: false
+    property string last_: ""
     function read() {
         const song = Music.song
         if (!readers || song?.id === songId) return
+        if (last_ !== (song?.id ?? "")) { calls = 0; last_ = song?.id ?? "" }
         songId = song?.id ?? ""; lines = []; plain = ""; source = ""; status = "loading"; others = null
         if (!song) return
         const mine = ++turn, length = song.duration || Math.round(Music.duration)
@@ -99,9 +102,41 @@ Item {
                 Ui.ask("lyricsOne", { id: best.id }, data => { if (mine === turn) show(data, null) })
             })
         }
-        Ui.ask("lyrics", { title: title, artist: artist, duration: length }, data => { base = data; if (mine === turn && data) show(data, null); done() })
-        Ui.ask("words", { title: title, artist: artist, album: "", duration: length }, data => { wide = data; done() })
+        // First under every singer's name, then under the first one, then by the title alone.
+        const names = Array.from(song.artists ?? []), all = names.join(", ") || artist, tries = [...new Set([all, artist])]
+        const album = song.album || (String(song.subtitle ?? "").split(" • ")[1] ?? "").replace(/^\d+:.*$/, "")
+        failed = false
+        const got = data => { base = data; if (mine === turn && data) show(data, null); done() }
+        const ask = (n, again) => Ui.ask("lyrics", { title: title, artist: tries[n], duration: length }, (data, error) => {
+            if (mine !== turn) return
+            if (data) return got(data)
+            // The service is often busy for a moment: silence is not the same as having no words.
+            if (error && again < 2) return later(1500 + again * 2500, mine, () => ask(n, again + 1))
+            if (n + 1 < tries.length) return ask(n + 1, error ? 1 : 0)
+            named(title, artist, length, mine, (found, trouble) => { failed = !found && !!(error || trouble); got(found) })
+        })
+        ask(0, 0)
+        Ui.ask("words", { title: title, artist: all, album: album, duration: length }, data => { wide = data; done() })
         }
+    }
+    property bool failed: false        // the service did not answer: nothing is known about the words
+    property int calls: 0
+    Component { id: wait; Timer { property int mine; property var what; running: true; onTriggered: { if (mine === root.turn) what(); destroy() } } }
+    function later(ms, mine, what) { wait.createObject(root, { interval: ms, mine: mine, what: what }) }
+    Timer { interval: 20000; running: root.failed && root.status === "failed" && root.readers > 0 && root.calls < 3; onTriggered: root.again() }
+    function again() { calls++; songId = ""; read() }
+    /// By the name alone, for a recording filed under another length. Its times hold only when the lengths agree.
+    function named(title, artist, length, mine, reply) {
+        const all = Titles.readings(title, artist)
+        const step = n => {
+            const [song, singer] = all[n], next = trouble => n + 1 < all.length ? step(n + 1) : reply(null, trouble)
+            Ui.ask("lyricsFind", { query: singer + " " + song }, (found, error) => {
+                if (mine !== turn) return
+                const one = Titles.best(found, song, singer, length); if (!one) return next(error)
+                Ui.ask("lyricsOne", { id: one.id }, (data, wrong) => { if (mine === turn) data && (one.timed || data.plain) ? reply(one.timed ? data : { plain: data.plain }, "") : next(wrong) })
+            })
+        }
+        step(0)
     }
     function show(data, words) {
         lines = words ?? (data?.lines?.length ? Words.ready(data.lines) : data?.synced ? Words.lrc(data.synced) : [])
@@ -119,7 +154,7 @@ Item {
             if (mine !== turn) return
             const more = data?.ttml ? Words.ttml(data.ttml, length, data.duration ?? 0) : []
             if (more.length && Words.fits(more, text)) { source = data.source ?? "Unison"; show(base, more) }
-            else if (status === "loading") status = "none"
+            else if (status === "loading") status = failed ? "failed" : "none"
         })
     }
     /// The line sung at this second of the song, or -1.

@@ -6,7 +6,7 @@ const LOOKS = { ambient: "live", aurora: "polar", "glass-light": "noon", light: 
 /// `state` is the raw entries by name; what is damaged or missing is simply left out.
 export function moved(state) {
     const saved = parse(state?.["deviload-music-v1"]), taste = parse(state?.["deviload-music-taste-v1"]), played = parse(state?.["deviload-music-session-v1"])
-    const out = { profile: null, history: [], last: null, shifts: {}, theme: "", language: "", volume: null, dj: null }
+    const out = { profile: null, history: [], last: null, shifts: {}, theme: "", language: "", volume: null, dj: null, discord: false }
     if (saved && typeof saved === "object") {
         out.profile = { saved: { favorites: songs(saved.favorites), playlists: (Array.isArray(saved.playlists) ? saved.playlists : []).filter(one => one && one.id && one.name), collections: (Array.isArray(saved.collections) ? saved.collections : []).filter(one => one && one.kind === "artist" && one.id && one.title) }, taste: { hiddenSongs: taste?.hiddenSongs ?? [], blockedArtists: taste?.blockedArtists ?? [] } }
         if (typeof saved.volume === "number" && saved.volume >= 0 && saved.volume <= 1) out.volume = saved.volume
@@ -23,5 +23,6 @@ export function moved(state) {
     out.theme = LOOKS[state?.["deviload-theme"]] ?? ""
     out.language = ["en", "ru", "es"].includes(state?.["deviload-lang"]) ? state["deviload-lang"] : ""
     const dj = parse(state?.["deviload-music-voice-dj"]); if (dj && typeof dj === "object") out.dj = { on: dj.enabled === true, often: ["rare", "sometimes", "often"].includes(dj.frequency) ? dj.frequency : "sometimes" }
+    out.discord = state?.["deviload-discord-presence"] === "true"
     return out
 }

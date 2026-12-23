@@ -21,7 +21,14 @@ Window {
     function grow(by) { const next = Math.max(256, Math.min(1280, width + by)); x -= (next - width) / 2; y -= (next - width) * 9 / 32; width = next; height = Math.round(next * 9 / 16) }
     VideoOutput { id: screen_; anchors.fill: parent; fillMode: VideoOutput.PreserveAspectFit }
     HoverHandler { id: over }
-    DragHandler { target: null; onActiveChanged: if (active) root.startSystemMove() }
+    // It goes with the hand frame by frame. Only Linux may forbid a window to place itself, there the system carries it.
+    DragHandler {
+        id: carry
+        property point from
+        target: null; dragThreshold: 4
+        onActiveChanged: { if (!active) return; if (Qt.platform.os === "linux") return void root.startSystemMove(); const at = System.cursor(); from = Qt.point(at.x - root.x, at.y - root.y) }
+    }
+    FrameAnimation { running: carry.active && Qt.platform.os !== "linux"; onTriggered: { const at = System.cursor(); System.place(root, Math.round(at.x - carry.from.x), Math.round(at.y - carry.from.y), root.width, root.height) } }
     TapHandler { onTapped: root.deck.toggle(); onDoubleTapped: { Kino.loose = false; Ui.go_("cinema"); Kino.big = true } }
     WheelHandler { onWheel: event => root.grow(event.angleDelta.y > 0 ? 48 : -48) }
     Shortcut { sequences: ["Space"]; onActivated: root.deck.toggle() }

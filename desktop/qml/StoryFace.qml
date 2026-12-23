@@ -169,9 +169,21 @@ Item {
             id: dial
             Layer { depth: 1.2; Item {
                 x: 70; y: 180; width: 400; height: 400
-                Repeater { model: 24; Item { id: ray; required property int index; readonly property bool chief: index === face.slide.peak; readonly property real part: face.leap(0.25 + index * 0.035, 0.8); anchors.centerIn: parent; width: 14; height: 400; rotation: index * 15
-                    Rectangle { width: ray.chief ? 14 : 10; x: ray.chief ? 0 : 2; radius: 7; height: Math.max(10, (12 + 74 * face.slide.hours[ray.index] / dial.most) * Math.max(0, ray.part) * (ray.chief ? 1 + face.beat * 0.15 : 1)); y: 92 - height; color: "#ffffff"; opacity: ray.chief ? 1 : face.slide.hours[ray.index] ? 0.62 : 0.25; antialiasing: true } } }
-                Text { anchors.centerIn: parent; text: face.slide.peak + ":00"; color: "#ffffff"; font.pixelSize: 62; font.weight: Font.Black; scale: Math.max(0, face.leap(0.9, 0.8)) } } }
+                ShaderEffect {
+                    anchors.fill: parent
+                    readonly property var hours: Array.from(face.slide.hours).map(one => one / Math.max(1, dial.most))
+                    property real side: width
+                    property real grow: Math.max(0, face.leap(0.35, 1.1)) * (1 + face.beat * 0.10)
+                    property matrix4x4 early: Qt.matrix4x4(...hours.slice(0, 16))
+                    property vector4d late_: Qt.vector4d(...hours.slice(16, 20))
+                    property vector4d last_: Qt.vector4d(...hours.slice(20, 24))
+                    property color a: "#ffffff"
+                    property color b: "#ffd9b8"
+                    property color ink: "#ffffff"
+                    fragmentShader: "/shaders/hours.frag.qsb"
+                }
+                Repeater { model: 4; Text { required property int index; readonly property real turn: index * Math.PI / 2; x: 200 * (1 + Math.sin(turn) * 0.49) - width / 2; y: 200 * (1 - Math.cos(turn) * 0.49) - height / 2; text: index * 6; color: "#b0ffffff"; font.pixelSize: 17; font.weight: Font.DemiBold; opacity: face.at(0.6, 0.6) } }
+                Text { anchors.centerIn: parent; text: (face.slide.peak < 10 ? "0" : "") + face.slide.peak + ":00"; color: "#ffffff"; font.pixelSize: 50; font.weight: Font.Bold; scale: Math.max(0, face.leap(0.9, 0.8)) } } }
             Layer { depth: 0.6; Column { x: 30; y: 640; spacing: 14
                 Rise { width: 480; from: 1.0; size: 54; weight: Font.Black; text: face.slide.who }
                 Rise { width: 480; from: 1.5; size: 26; weight: Font.DemiBold; color: "#e0ffffff"; text: qsTr("Больше всего музыки с ") + face.slide.peak + qsTr(" до ") + (face.slide.peak + 1) % 24 + qsTr(" часов") } } }

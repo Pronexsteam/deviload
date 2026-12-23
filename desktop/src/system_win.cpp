@@ -58,6 +58,9 @@ void System::attach(quintptr window) {
   media->window = reinterpret_cast<HWND>(window);
   media->frame.window = media->window;
   qApp->installNativeEventFilter(&media->frame);
+  // Only a window that has a title is folded, opened and snapped smoothly by Windows. Qt is not told: it would draw one over ours.
+  SetWindowLongPtrW(media->window, GWL_STYLE, GetWindowLongPtrW(media->window, GWL_STYLE) | WS_CAPTION);
+  SetWindowPos(media->window, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
   media->frame.clear();
   // Windows draws a thin frame of its own around the window, white where its theme is light: ours has none.
   const COLORREF none = 0xFFFFFFFE; const BOOL dark = TRUE;

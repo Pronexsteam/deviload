@@ -2,12 +2,13 @@ import QtQuick
 import QtQuick.Controls.Basic
 Item {
     id: root
-    required property Item behind
-    Glass { anchors.fill: parent; behind: root.behind; mover: root.parent; radius: 26; dark: 0.8 }
+    property Item behind: null
+    property bool slim: false         // in the small window: the list alone
+    Glass { visible: !root.slim; anchors.fill: parent; behind: root.behind; mover: root.parent; radius: 26; dark: 0.8 }
     MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons }
-    Text { x: 20; y: 18; text: qsTr("Очередь"); color: Ui.ink; font.pixelSize: 18; font.weight: Font.Bold }
+    Text { visible: !root.slim; x: 20; y: 18; text: qsTr("Очередь"); color: Ui.ink; font.pixelSize: 18; font.weight: Font.Bold }
     Row {
-        anchors.right: parent.right; anchors.rightMargin: 12; y: 12
+        visible: !root.slim; anchors.right: parent.right; anchors.rightMargin: 12; y: 12
         Press { name: "wave"; on: Music.endless; tip: Music.endless ? qsTr("Дальше сами пойдут похожие песни") : qsTr("Остановиться в конце очереди"); onClicked: Music.endless = !Music.endless }
         Press { visible: Music.queue.length > 1; name: "plus"; tip: qsTr("Сохранить как плейлист"); onClicked: { Music.newList(qsTr("Очередь ") + new Date().toLocaleDateString(Qt.locale(), "d MMMM"), Array.from(Music.queue).map(Music.plain)); Music.said(qsTr("Очередь сохранена в плейлисты")) } }
         Press { visible: Music.queue.length > Music.index + 1; name: "trash"; tip: qsTr("Убрать всё, что дальше"); onClicked: { const all = Music.queue; Music.queue = all.slice(0, Music.index + 1); Music.undo(qsTr("Очередь очищена"), () => Music.queue = all) } }
@@ -21,7 +22,7 @@ Item {
         property int held: -1
         property int aim: -1
         function change(what) { const at = contentY; what(); forceLayout(); contentY = Math.max(0, Math.min(at, contentHeight - height)) }
-        x: 8; y: 58; width: parent.width - 16; height: parent.height - 70; clip: true; model: Music.queue; boundsBehavior: Flickable.StopAtBounds
+        x: 8; y: root.slim ? 0 : 58; width: parent.width - 16; height: parent.height - (root.slim ? 0 : 70); clip: true; model: Music.queue; boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: Scroll {}
         // The mark of the song now playing slides to the next one.
         currentIndex: Music.index; highlightFollowsCurrentItem: false; highlightMoveDuration: 0
@@ -58,7 +59,7 @@ Item {
             }
             HoverHandler { id: over; cursorShape: carry.active ? Qt.ClosedHandCursor : Qt.PointingHandCursor }
             TapHandler { id: tap; onTapped: entry.now ? Music.toggle() : Music.jump(entry.index) }
-            TapHandler { acceptedButtons: Qt.RightButton; onTapped: point => Ui.menu(entry.modelData, {}, entry.mapToItem(null, point.position)) }
+            TapHandler { enabled: !root.slim; acceptedButtons: Qt.RightButton; onTapped: point => Ui.menu(entry.modelData, {}, entry.mapToItem(null, point.position)) }
             Press { anchors.right: parent.right; anchors.rightMargin: 6; anchors.verticalCenter: parent.verticalCenter; visible: over.hovered && !entry.now; name: "close"; side: 16; tip: qsTr("Убрать"); onClicked: { const n = entry.index; list.change(() => Music.drop(n)) } }
         }
     }

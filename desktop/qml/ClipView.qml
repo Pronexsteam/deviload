@@ -4,6 +4,7 @@ import QtMultimedia
 // Two films take turns, so a change of quality comes in over the old picture without a gap.
 Item {
     id: root
+    property string slot: "clip"      // the small window has a film of its own
     property string songId: ""
     property string videoId: ""
     property string status: "loading"  // loading, ready, none
@@ -38,15 +39,15 @@ Item {
         onReadyChanged: if (ready && root.switching && film === root.spare) swap.restart()
     }
     Rectangle { anchors.fill: parent; color: "black" }
-    Film { id: one; slot: "clip" }
-    Film { id: two; slot: "clip-b" }
+    Film { id: one; slot: root.slot }
+    Film { id: two; slot: root.slot + "-b" }
     // The new film gets a moment to catch the song's clock before it is shown.
     Timer { id: swap; interval: 350; onTriggered: { const old = root.front; root.front = root.spare; root.switching = false; root.quiet(old) } }
 
     Column {
-        anchors.centerIn: parent; spacing: 22; visible: !root.shown && !root.switching
-        Cover { anchors.horizontalCenter: parent.horizontalCenter; width: 220; height: 220; radius: 26; picture: Music.picture(Music.song?.image, 440) }
-        Text { anchors.horizontalCenter: parent.horizontalCenter; text: !Music.song ? qsTr("Включите песню") : root.status === "none" ? qsTr("У этой песни нет клипа") : qsTr("Ищу клип…"); color: "#c8bcc0"; font.pixelSize: 18 }
+        anchors.centerIn: parent; spacing: root.height < 420 ? 12 : 22; visible: !root.shown && !root.switching
+        Cover { anchors.horizontalCenter: parent.horizontalCenter; width: Math.min(220, root.height * 0.42); height: width; radius: width * 0.12; picture: Music.picture(Music.song?.image, 440) }
+        Text { anchors.horizontalCenter: parent.horizontalCenter; text: !Music.song ? qsTr("Включите песню") : root.status === "none" ? qsTr("У этой песни нет клипа") : qsTr("Ищу клип…"); color: "#c8bcc0"; font.pixelSize: root.height < 420 ? 14 : 18 }
     }
     function quiet(film) { film.player.stop(); film.player.source = ""; Core.call("clip", { slot: film.slot }) }
     function stop() { turn++; swap.stop(); switching = false; quiet(one); quiet(two); songId = videoId = "" }

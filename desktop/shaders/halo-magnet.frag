@@ -29,17 +29,21 @@ float shape(vec3 p, float high, float fine) {
   return d - THICK * (1. - 0.25 * high) - 0.010 * sin(turn * 3. + time * 0.8) - 0.006 * sin(turn * 7. - time * 1.1) - pull * 0.215 - fine * 0.004 * sin(turn * 60. - time * 9.) * (1. - high);
 }
 void main() {
-  vec2 p = qt_TexCoord0 * 2. - 1.; float r = length(p), w = fwidth(p.x), bass = max(bands.x, beat * 0.85), high = clamp(0.16 + 0.05 * sin(time * 0.6) + bass * 1.05, 0., 1.), fine = bands.z;
+  vec2 p = qt_TexCoord0 * 2. - 1.; float r = length(p), w = fwidth(p.x), bass = beat, high = clamp(0.20 + 0.05 * sin(time * 0.6) + bass * 0.85, 0., 1.), fine = bands.z;
   // Light the ring throws on the dark round it, and the shadow it lays on the picture.
   float mid = hole + 0.058, glow = exp(-max(r - mid, 0.) * 5.5) * smoothstep(mid - 0.02, mid + 0.05, r) * smoothstep(1., 0.7, r); vec4 o = vec4(b.rgb * glow * (0.05 + 0.20 * bass), glow * 0.45);
+  // The liquid shades the rim of the picture it lies on.
+  float rim = smoothstep(hole - 0.075, hole + 0.005, r) * smoothstep(mid + 0.03, mid - 0.01, r); o = vec4(o.rgb * (1. - rim), max(o.a, rim * 0.92));
   if (r > hole - 0.09 && r < 0.80 + 0.02) {
-    vec3 at = vec3(p, 0.29); float near = 1.; bool hit = false;
-    for (int n = 0; n < 64; n++) { float d = shape(at, high, fine); near = min(near, d); if (d < 0.0015) { hit = true; break; } at.z -= max(d * mix(0.80, 0.34, high), 0.0032); if (at.z < -0.08) break; }
+    vec3 at = vec3(p, 0.29); float near = 1., pace = 0.92 / (1. + 3.4 * high); vec3 by = at; bool hit = false;
+    for (int n = 0; n < 84; n++) { float d = shape(at, high, fine); if (d < near) { near = d; by = at; } if (d < 0.0015) { hit = true; break; } at.z -= max(d * pace, 0.0026); if (at.z < -0.08) break; }
     if (hit) for (int n = 0; n < 4; n++) at.z -= shape(at, high, fine) * 0.35;
-    float in_ = hit ? 1. : smoothstep(w * 1.3, 0., near) * 0.85;
-    if (in_ > 0.) {
-      vec2 e = vec2(0.0030, -0.0030); vec3 n = normalize(e.xyy * shape(at + e.xyy, high, fine) + e.yyx * shape(at + e.yyx, high, fine) + e.yxy * shape(at + e.yxy, high, fine) + e.xxx * shape(at + e.xxx, high, fine));
-      float edge = pow(1. - clamp(n.z, 0., 1.), 4.); vec3 d = reflect(vec3(0., 0., -1.), n), c = room(d, accent.rgb, b.rgb * (0.7 + bass * 0.9)) * (0.85 + 0.45 * edge) + vec3(0.006); c *= hit ? smoothstep(0.02, 0.30, n.z) * 0.85 + 0.15 : 0.12;
+    // A ray that just misses is a part of a pixel: how large a part, tells the true distance to the skin.
+    if (!hit) at = by;
+    if (hit || near < 0.05) {
+      vec2 e = vec2(0.0030, -0.0030); vec3 n = e.xyy * shape(at + e.xyy, high, fine) + e.yyx * shape(at + e.yyx, high, fine) + e.yxy * shape(at + e.yxy, high, fine) + e.xxx * shape(at + e.xxx, high, fine);
+      float steep = length(n) / (4. * e.x * e.x), in_ = hit ? 1. : smoothstep(w * 1.1, 0., near / max(steep, 0.6)); n = normalize(n);
+      float edge = pow(1. - clamp(n.z, 0., 1.), 4.); vec3 d = reflect(vec3(0., 0., -1.), n), c = room(d, accent.rgb, b.rgb * (0.7 + bass * 0.9)) * (0.85 + 0.45 * edge) + vec3(0.006); c *= smoothstep(-0.05, 0.30, n.z) * 0.80 + 0.20;
       c += b.rgb * edge * 0.10; c = 1. - exp(-c * 1.35); o = mix(o, vec4(c, 1.), in_);
     }
   }

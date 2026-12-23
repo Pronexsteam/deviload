@@ -155,7 +155,7 @@ Window {
         Veil { id: deep; anchors.fill: parent; far: 1.12; on: Ui.view === "dive"; sourceComponent: Dive { stage: home; onFull: home.fill() } }
         Veil { id: cinema; anchors.fill: parent; on: Ui.view === "film"; sourceComponent: FilmView { onFull: home.fill() } }
         Loader { id: seats; anchors.fill: parent; active: !!Kino.film; sourceComponent: KinoHall { stage: home; onFull: home.fill() } }
-        ClipView { id: screen; anchors.fill: parent; visible: opacity > 0; opacity: home.clip ? 1 : 0; Behavior on opacity { NumberAnimation { duration: 300 } } showing: home.clip }
+        ClipView { id: screen; anchors.fill: parent; visible: opacity > 0; opacity: home.clip ? 1 : 0; Behavior on opacity { NumberAnimation { duration: 300 } } showing: home.clip && !mini.visible }
     }
 
     // One small blurred copy of the stage for all the glass.
@@ -167,7 +167,10 @@ Window {
         visible: false; layer.enabled: true; layer.smooth: true
     }
 
-    MouseArea { width: parent.width; height: 40; acceptedButtons: Qt.LeftButton; onPressed: home.startSystemMove(); onDoubleClicked: home.visibility === Window.Maximized ? home.showNormal() : home.showMaximized() }
+    // The window follows only a real drag. Taken at the press, it would swallow the clicks on the buttons that lie above.
+    Item { width: parent.width; height: 40
+        DragHandler { target: null; dragThreshold: 4; acceptedButtons: Qt.LeftButton; onActiveChanged: if (active) home.startSystemMove() }
+        TapHandler { acceptedButtons: Qt.LeftButton; onDoubleTapped: home.visibility === Window.Maximized ? home.showNormal() : home.showMaximized() } }
 
     // A narrow window with a panel open keeps only the signs of the side bar.
     readonly property bool tight: width < 1300 && !!Ui.side
@@ -213,6 +216,24 @@ Window {
                 }
                 Press { anchors.right: parent.right; anchors.rightMargin: 5; anchors.verticalCenter: parent.verticalCenter; visible: !!field.text; name: "close"; side: 18; tip: qsTr("Очистить"); onClicked: { field.clear(); tips.list = []; field.forceActiveFocus() } }
             }
+            // Two things one looks for in a hurry: what is playing around, and a friend to listen with. In a narrow window the words go.
+            component Lead: Glass {
+                id: lead
+                property string name; property string label; property bool on: false
+                readonly property bool wide: home.width >= 1330
+                signal clicked()
+                width: wide ? word.x + word.implicitWidth + 17 : 42; height: 42; radius: 21; behind: blurred
+                Accessible.role: Accessible.Button; Accessible.name: label; Accessible.onPressAction: clicked()
+                Gem { anchors.fill: parent; body: 0; hand: above; press: push; chosen: lead.on }
+                Icon { x: lead.wide ? 14 : 11; anchors.verticalCenter: parent.verticalCenter; name: lead.name; side: 20; ink: lead.on ? "red" : above.hovered ? "ink" : "soft"; stir: above.hovered }
+                Text { id: word; visible: lead.wide; x: 42; anchors.verticalCenter: parent.verticalCenter; text: lead.label; color: Ui.ink; font.pixelSize: 14; textFormat: Text.PlainText }
+                HoverHandler { id: above; cursorShape: Qt.PointingHandCursor; onHoveredChanged: if (!lead.wide) Ui.hint(lead, hovered) }
+                readonly property string tip: label
+                TapHandler { id: push; onTapped: { Ui.hint(lead, false); lead.clicked() } }
+                Component.onDestruction: Ui.hint(lead, false)
+            }
+            Lead { name: "ear"; label: qsTr("Что играет?"); onClicked: Ui.ear() }
+            Lead { name: "room"; label: qsTr("Слушать вместе"); on: !!Room.mode; onClicked: Ui.aside("room") }
         }
         Item {
             id: tongues
@@ -429,7 +450,7 @@ Window {
         Text { id: word; anchors.centerIn: parent; text: hint.last; color: Ui.ink; font.pixelSize: 12; font.weight: Font.Medium; textFormat: Text.PlainText }
     }
     Connections { target: Music; function onSaid(text) { toast.taken = null; note.text = text; toast.shown = true; gone.interval = 2400; gone.restart() } function onOffer(text, word, act) { onUndo(text, act); toast.word = word } function onUndo(text, back) { toast.word = qsTr("Вернуть"); note.text = text; toast.taken = back; toast.shown = true; gone.interval = 6000; gone.restart() } }
-    Connections { target: Ui; function onMenu(item, about, where) { menu.show(item, about, where) } function onEar() { ears.active = true; ear.open() } function onCard() { if (!Music.song) return Music.said(qsTr("Сначала включите песню")); cards.active = true; cards.item.open() } function onCommands() { deeds.open() } function onSmall() { mini.show(); home.hide() } function onSearch() { Ui.view = ""; field.forceActiveFocus() } }
+    Connections { target: Ui; function onMenu(item, about, where) { menu.show(item, about, where) } function onEar() { ears.active = true; ear.open() } function onCard() { if (!Music.song) return Music.said(qsTr("Сначала включите песню")); cards.active = true; cards.item.open() } function onCommands() { deeds.open() } function onSmall() { const film = home.clip; mini.show(); if (film && (mini.disc || mini.face !== "clip")) mini.page("clip"); home.hide() } function onSearch() { Ui.view = ""; field.forceActiveFocus() } }
 
     // ---- Keys. A field being typed in keeps its own.
     readonly property bool typing: activeFocusItem instanceof TextField || activeFocusItem instanceof TextInput
@@ -548,6 +569,12 @@ Window {
     readonly property bool settling: Files.moving
     Component.onCompleted: { const n = startArgs.indexOf("--do"); if (n >= 0) { doing.steps = startArgs[n + 1].split(";"); doing.start() } }
     // A leader who is not there, to see how a guest keeps up.
+    // How evenly the small window goes where it is told, for checks.
+    Timer { id: pull; interval: 4; repeat: true; property int n; property int x0; property int y0; property real last; property real off; property var gaps: []; property var took: []
+        onTriggered: {
+            const t = Date.now(); gaps.push(t - last); last = t; const x = x0 - Math.round(300 * Math.sin(n / 40)), y = y0 - Math.round(100 * (1 - Math.cos(n / 40)))
+            System.place(mini, x, y, mini.width, mini.height); took.push(Date.now() - t); off = Math.max(off, Math.abs(mini.x - x) + Math.abs(mini.y - y))
+            if (++n === 251) { stop(); const by = list => { const s = list.slice().sort((a, b) => a - b); return "median " + s[125] + " p95 " + s[238] + " max " + s[250] }; console.warn("PULL gap", by(gaps), "| place", by(took), "| off", off) } } }
     Timer { id: host; property string id; property real from; interval: 600; repeat: true; triggeredOnStart: true; onTriggered: Room.mode === "guest" ? Room.follow({ state: { id: id, title: "Test", artists: ["Test"], image: "", position: (Date.now() - from) / 1000, duration: 200, playing: true }, age_ms: 0, transport_ms: 0 }, Date.now()) : stop() }
     Timer {
         id: doing
@@ -685,6 +712,8 @@ Window {
             else if (name === "mini") Ui.small()
             else if (name === "minisize") { const [w, h] = value.split(",").map(Number); mini.size(w, h, false, false) }
             else if (name === "minidisc") mini.shape(value === "1")
+            else if (name === "miniface") mini.page(value)
+            else if (name === "minidrag") { pull.gaps = []; pull.took = []; pull.off = 0; pull.n = 0; pull.x0 = mini.x; pull.y0 = mini.y; pull.last = Date.now(); pull.start() }
             else if (name === "minihot") mini.trying = value === "1"
             else if (name === "minifling") { const [x, y] = value.split(",").map(Number); mini.fling(x, y) }
             else if (name === "minipoint") { const [what, x, y] = value.split(","); System.point(mini, what, mini.width * Number(x), mini.height * Number(y)) }

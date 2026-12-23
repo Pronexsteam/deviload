@@ -4,11 +4,11 @@ import QtQuick.Window
 Item {
     id: root
     required property var stage
-    readonly property var worlds: ["ring", "tunnel", "city", "drop"]
-    property string pick: Store.get("world") ?? "auto"
+    readonly property var worlds: ["ring", "tunnel", "drop"]
+    property string pick: worlds.includes(Store.get("world")) ? Store.get("world") : "auto"
     property int at: Math.max(0, worlds.indexOf(pick))
-    // Rendered in Blender (scenes/star.py, tunnel.py, towers.py, hall.py) with every light apart; the shader gives each its colour and strength.
-    readonly property var parts: ({ ring: ["star-blades.png", "star-petals.png", "star-ring.png"], tunnel: ["tunnel.jpg", "", "star-ring.png"], city: ["towers.png"], drop: ["hall.jpg"] })
+    // Rendered in Blender (scenes/star.py, tunnel.py, hall.py) with every light apart; the shader gives each its colour and strength.
+    readonly property var parts: ({ ring: ["star-blades.png", "star-petals.png", "star-ring.png"], tunnel: ["tunnel.jpg", "", "star-ring.png"], drop: ["hall.jpg"] })
     property int shown: -1          // the world on the screen: the next one comes when its pictures are there
     property bool words: Store.get("diveWords") ?? true
     property bool awake: true
@@ -16,7 +16,7 @@ Item {
     property real far: 0
     property real changed: 0
     signal full()
-    onPickChanged: { Store.set("world", pick); if (pick !== "auto") at = worlds.indexOf(pick) }
+    onPickChanged: { Store.set("world", pick); if (pick !== "auto") at = worlds.indexOf(pick); else next() }   // "by itself" shows at once that it moves on
     Component.onCompleted: { Ui.hears++; changed = stage.time }
     Component.onDestruction: Ui.hears--
     property real before: 0
@@ -103,7 +103,7 @@ Item {
         Rectangle { width: parent.width; height: 150; gradient: Gradient { GradientStop { position: 0; color: "#a0000000" } GradientStop { position: 1; color: "transparent" } } }
         Rectangle { width: parent.width; height: 210; anchors.bottom: parent.bottom; gradient: Gradient { GradientStop { position: 0; color: "transparent" } GradientStop { position: 1; color: "#c0000000" } } }
         Press { x: 24; y: 42; name: "left"; ink: "white"; side: 24; tip: qsTr("Назад к музыке"); onClicked: Ui.view = "" }
-        Chips { readonly property var all: ["auto"].concat(root.worlds); y: 42; anchors.horizontalCenter: parent.horizontalCenter; side: 38; dark: true; labels: [qsTr("Само"), qsTr("Звезда"), qsTr("Тоннель"), qsTr("Город"), qsTr("Капля")]; at: all.indexOf(root.pick); onPicked: index => root.pick = all[index] }
+        Chips { readonly property var all: ["auto"].concat(root.worlds); y: 42; anchors.horizontalCenter: parent.horizontalCenter; side: 38; dark: true; labels: [qsTr("Само"), qsTr("Звезда"), qsTr("Тоннель"), qsTr("Капля")]; at: all.indexOf(root.pick); onPicked: index => root.pick = all[index] }
         Item {
             x: 30; width: parent.width - 60; height: 80; anchors.bottom: parent.bottom; anchors.bottomMargin: root.up ? 14 : -20; Behavior on anchors.bottomMargin { NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
             HoverHandler { id: over; onPointChanged: root.stir() }
@@ -116,6 +116,9 @@ Item {
                 Press { name: Music.wanted ? "pause" : "play"; ink: "white"; side: 34; tip: Music.wanted ? qsTr("Пауза") : qsTr("Слушать"); onClicked: Music.toggle() }
                 Press { name: "next"; ink: "white"; side: 26; anchors.verticalCenter: parent.verticalCenter; tip: qsTr("Дальше"); onClicked: Music.next() } }
             Row { y: 32; anchors.right: parent.right; spacing: 4
+                Press { name: Music.muted || !Music.volume ? "silent" : "sound"; ink: "white"; side: 24; tip: qsTr("Звук (M)"); onClicked: Music.muted = !Music.muted }
+                Slide { width: 96; clear: true; anchors.verticalCenter: parent.verticalCenter; value: Music.muted ? 0 : Music.volume; onDragChanged: if (held) { Music.muted = false; Music.volume = drag } onMoved: part => { Music.muted = false; Music.volume = part } onWheel: by => Music.louder(by * 0.05) }
+                Item { width: 10; height: 1 }
                 Press { name: Music.isLiked(Music.song) ? "loved" : "heart"; ink: "white"; on: Music.isLiked(Music.song); side: 24; tip: qsTr("В избранное"); onClicked: Music.like(Music.song) }
                 Press { name: "words"; ink: "white"; on: root.words; side: 24; tip: qsTr("Слова песни"); onClicked: { root.words = !root.words; Store.set("diveWords", root.words) } }
                 Press { name: root.Window.visibility === Window.FullScreen ? "shrink" : "grow"; ink: "white"; side: 24; tip: qsTr("Весь экран (F)"); onClicked: root.full() } }

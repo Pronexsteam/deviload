@@ -3,6 +3,7 @@ import QtQuick
 Item {
     id: root
     required property var stage
+    property bool slim: false         // in the small window: the words alone
     readonly property var lines: Verse.lines
     readonly property string plain: Verse.plain
     readonly property string source: Verse.source
@@ -39,7 +40,7 @@ Item {
         id: left
         // A record, a paper sun, a wreath and the magnet's ring are solid: the song's name stands clear of them.
         readonly property bool solid: !!Ui.theme.disc || Ui.light || !!Ui.theme.over
-        width: Math.min(400, root.width * 0.34); height: root.height
+        width: root.slim ? 0 : Math.min(400, root.width * 0.34); height: root.height; visible: !root.slim
         Halo { stage: root.stage; square: true; width: moon.width * 2.3; height: width; anchors.centerIn: moon; z: Ui.theme.over ? 1 : 0; opacity: 0.8 }
         Cover {
             id: moon
@@ -56,8 +57,8 @@ Item {
     ListView {
         id: list
         visible: root.lines.length > 0
-        x: left.width + 40; width: root.width - x - 40; height: root.height
-        topMargin: root.height * 0.42; bottomMargin: root.height * 0.5; spacing: 22; model: root.lines
+        x: root.slim ? 18 : left.width + 40; width: root.width - x - (root.slim ? 18 : 40); height: root.height
+        topMargin: root.height * 0.42; bottomMargin: root.height * 0.5; spacing: root.slim ? 12 : 22; model: root.lines
         cacheBuffer: 4000; boundsBehavior: Flickable.StopAtBounds
         onMovementStarted: { glide.stop(); root.handled = Date.now() + 4000 }
         layer.enabled: true
@@ -74,27 +75,27 @@ Item {
             Behavior on opacity { NumberAnimation { duration: 260 } }
             scale: on ? 1 : 0.95; transformOrigin: Item.Left
             Behavior on scale { NumberAnimation { duration: 380; easing.type: Easing.OutCubic } }
-            Text { id: whole; visible: !words.visible; width: parent.width; text: line.modelData.text || "♪"; color: Ui.ink; font.pixelSize: Math.round(34 * Verse.size); font.weight: Font.Bold; wrapMode: Text.Wrap; textFormat: Text.PlainText }
+            Text { id: whole; visible: !words.visible; width: parent.width; text: line.modelData.text || "♪"; color: Ui.ink; font.pixelSize: Math.round((root.slim ? Math.max(18, Math.min(30, root.width / 17)) : 34) * Verse.size); font.weight: Font.Bold; wrapMode: Text.Wrap; textFormat: Text.PlainText }
             SungLine { id: words; visible: line.on && line.modelData.words.length > 0; width: parent.width; words: visible ? line.modelData.words : []; now: root.now - Verse.shift; font: whole.font }
-            Text { id: roman; visible: Verse.letters && !!text && Verse.latin.id === Verse.songId; y: line.tall + 4; width: parent.width; text: Verse.latin[line.modelData.text.trim()] ?? ""; color: Ui.ink; opacity: 0.72; font.pixelSize: 19; font.weight: Font.Medium; wrapMode: Text.Wrap; textFormat: Text.PlainText }
-            Text { id: under; visible: Verse.wish && !!text && Verse.russian.id === Verse.songId; y: line.tall + 4 + (roman.visible ? roman.height + 4 : 0); width: parent.width; text: Verse.russian[line.modelData.text.trim()] ?? ""; color: Ui.high; font.pixelSize: 19; font.weight: Font.DemiBold; wrapMode: Text.Wrap; textFormat: Text.PlainText }
+            Text { id: roman; visible: Verse.letters && !!text && Verse.latin.id === Verse.songId; y: line.tall + 4; width: parent.width; text: Verse.latin[line.modelData.text.trim()] ?? ""; color: Ui.ink; opacity: 0.72; font.pixelSize: root.slim ? 14 : 19; font.weight: Font.Medium; wrapMode: Text.Wrap; textFormat: Text.PlainText }
+            Text { id: under; visible: Verse.wish && !!text && Verse.russian.id === Verse.songId; y: line.tall + 4 + (roman.visible ? roman.height + 4 : 0); width: parent.width; text: Verse.russian[line.modelData.text.trim()] ?? ""; color: Ui.high; font.pixelSize: root.slim ? 14 : 19; font.weight: Font.DemiBold; wrapMode: Text.Wrap; textFormat: Text.PlainText }
             HoverHandler { cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: { root.handled = 0; Music.seek(Math.max(0, line.modelData.at + Verse.shift)) } }
         }
     }
     Flickable {
         visible: root.state_ === "ready" && !root.lines.length
-        x: left.width + 40; width: root.width - x - 40; height: root.height; contentHeight: text.height + 260; boundsBehavior: Flickable.StopAtBounds
-        Text { id: text; y: 110; width: parent.width; text: root.plain; color: Ui.ink; font.pixelSize: Math.round(22 * Verse.size); lineHeight: 1.45; wrapMode: Text.Wrap; textFormat: Text.PlainText }
+        x: root.slim ? 18 : left.width + 40; width: root.width - x - (root.slim ? 18 : 40); clip: root.slim; height: root.height; contentHeight: text.height + (root.slim ? 40 : 260); boundsBehavior: Flickable.StopAtBounds
+        Text { id: text; y: root.slim ? 10 : 110; width: parent.width; text: root.plain; color: Ui.ink; font.pixelSize: Math.round((root.slim ? 16 : 22) * Verse.size); lineHeight: 1.45; wrapMode: Text.Wrap; textFormat: Text.PlainText }
     }
-    Row { anchors.right: parent.right; anchors.rightMargin: 24; y: 42; spacing: 10
+    Row { visible: !root.slim; anchors.right: parent.right; anchors.rightMargin: 24; y: 42; spacing: 10
         Pill { visible: root.lines.length > 0; name: "card"; label: qsTr("Карточка"); onClicked: Ui.card() }
         Pill { visible: !!Verse.tongue && root.lines.length > 0; name: "globe"; label: Verse.translating ? qsTr("Перевожу…") : qsTr("Перевод"); main: Verse.wish; onClicked: Verse.wish = !Verse.wish }
         Pill { visible: !!Music.song; name: "tone"; label: qsTr("Настроить"); main: tune.opened; onClicked: tune.opened ? tune.close() : tune.open() }
     }
     WordsTune { id: tune; x: root.width - width - 24; y: 94 }
     Text {
-        visible: root.state_ !== "ready"; x: left.width + 40; anchors.verticalCenter: parent.verticalCenter; color: Ui.soft; font.pixelSize: 26; font.weight: Font.Light
-        text: !Music.song ? qsTr("Включите песню") : root.state_ === "loading" ? qsTr("Ищу текст…") : root.state_ === "instrumental" ? qsTr("Здесь только музыка") : qsTr("Для этой песни текста не нашлось")
+        visible: root.state_ !== "ready"; x: root.slim ? 18 : left.width + 40; width: root.slim ? root.width - 36 : implicitWidth; horizontalAlignment: root.slim ? Text.AlignHCenter : Text.AlignLeft; wrapMode: root.slim ? Text.Wrap : Text.NoWrap; anchors.verticalCenter: parent.verticalCenter; color: Ui.soft; font.pixelSize: root.slim ? 17 : 26; font.weight: Font.Light
+        text: !Music.song ? qsTr("Включите песню") : root.state_ === "loading" ? qsTr("Ищу текст…") : root.state_ === "instrumental" ? qsTr("Здесь только музыка") : root.state_ === "failed" ? qsTr("Сервис с текстами не отвечает, пробую ещё") : qsTr("Для этой песни текста не нашлось")
     }
 }

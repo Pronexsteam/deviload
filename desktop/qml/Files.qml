@@ -63,6 +63,8 @@ Item {
     Component.onCompleted: Qt.callLater(() => {
         if (moving) return move()
         look(); shared()
+        // The first players in Deviload's place did not ask whether friends in Discord may see the song: asked once now.
+        if ((System.installed || startArgs.indexOf("--move") >= 0) && Store.get("moved") && (Store.get("discord") ?? null) === null) Core.call("deviloadState", {}, (state, error) => { if (!error) Perks.discord = Moving.moved(state).discord; if (!error && !Perks.discord) Store.set("discord", false) })
         // A player with music of its own still takes the tasks and the followed channels, once.
         if (!Store.get("moved") && System.installed) Core.call("deviloadTake", {}, (done, error) => { if (!error) Store.set("moved", Date.now()) })
     })
@@ -81,6 +83,7 @@ Item {
             if (found.last && !Music.queue.length) { found.last.queue = found.last.queue.map(Music.plain); Music.wake(found.last); Store.set("last", found.last) }
             if (found.volume !== null) Music.volume = found.volume
             if (Object.keys(found.shifts).length) { Verse.shifts = found.shifts; Store.set("shifts", found.shifts) }
+            if (found.discord) Perks.discord = true
             if (found.dj) { Dj.often = found.dj.often; Dj.on = found.dj.on }
             if (found.theme && !Store.get("theme")) Ui.wear(found.theme)
             if (found.language && !Store.get("language") && found.language !== Ui.language) { end(); return Ui.speak(found.language) }
