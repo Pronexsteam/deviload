@@ -151,9 +151,11 @@ Window {
             Behavior on opacity { NumberAnimation { duration: home.musical ? 240 : 130 } }
             transform: Translate { y: home.musical ? 0 : Ui.toward * -28; Behavior on y { enabled: home.settled; NumberAnimation { duration: home.musical ? 280 : 120; easing.type: home.musical ? Easing.OutQuint : Easing.OutQuad } } }
             scale: Ui.view ? 0.95 : 1; Behavior on scale { NumberAnimation { duration: 280; easing.type: Easing.OutCubic } }
-            HomePage { id: front; height: parent.height; over: home.shelf - 24; layer.enabled: contentY > 1; layer.effect: Under { from: Ui.head - 8; to: Ui.head + 14 }
-                Component.onCompleted: System.calm(front)
-                // Out of sight it keeps the width it had: laying out its shelves at every step of a panel cost more than all the rest.
+            HomePage { id: front; height: parent.height; layer.enabled: contentY > 1; layer.effect: Under { from: Ui.head - 8; to: Ui.head + 14 }
+                // A start in another section never shows it, and shelves of no width at all are the slowest to lay out.
+                Component.onCompleted: { System.calm(front); width = Math.max(600, pages.width) }
+                // Out of sight it keeps the width it had, and what a panel covers of it: laying out its shelves at every step of a panel cost more than all the rest.
+                Binding { target: front; property: "over"; value: home.shelf - 24; when: front.visible; restoreMode: Binding.RestoreNone }
                 Binding { target: front; property: "width"; value: pages.width + front.over; when: front.visible; restoreMode: Binding.RestoreNone }
                 stage: home; visible: !page.now; onVisibleChanged: if (visible && home.settled) back.restart()
                 transform: Translate { id: slid } }
