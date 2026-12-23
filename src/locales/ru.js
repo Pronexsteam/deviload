@@ -2003,7 +2003,7 @@ export default {
 "Room connection lost. Playback paused; reconnecting…": "Связь с комнатой потеряна. Музыка на паузе, переподключаемся…",
 "The room host controls the track. Leave the room to play your own music.": "Треками управляет ведущий. Выйдите из комнаты, чтобы включить свою музыку.",
 "Could not connect the listening room. Try again or create a new room.": "Не удалось подключить комнату. Попробуйте ещё раз или создайте новую.",
-"Internet room hosting is available in this Windows test build.": "Создание интернет-комнат доступно в этой тестовой сборке для Windows.",
+"Internet room hosting is not available on this system.": "В этой системе нельзя создавать интернет-комнаты.",
 "The room helper checksum did not match. Nothing was started.": "Контрольная сумма компонента комнаты не совпала. Запуск отменён.",
 "Could not download the room helper. Try again.": "Не удалось скачать компонент комнаты. Попробуйте ещё раз.",
 "Paste the full listening room link, including its invitation code.": "Вставьте ссылку целиком, включая код приглашения после #.",

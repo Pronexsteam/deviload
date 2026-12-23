@@ -83,7 +83,7 @@ jobs:
           else build; fi
       # Cutting and converting run with the very FFmpeg that goes into the packages.
       - name: Checks of the helper
-        run: PATH="$PWD/bin:$PATH" cargo test --manifest-path src-tauri/Cargo.toml --locked --release --features music-core --lib -- --include-ignored old_storage app_update section_cut section_convert
+        run: PATH="$PWD/bin:$PATH" cargo test --manifest-path src-tauri/Cargo.toml --locked --release --features music-core --lib -- --include-ignored old_storage app_update section_cut section_convert room_module
       - name: The player
         run: |
           kinds=(); [ "${{ matrix.name }}" = macos ] && kinds=("-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0)

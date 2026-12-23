@@ -5,9 +5,15 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest,Sha256};
 use std::{fs,io::{Read,Write,BufRead,BufReader},net::{TcpListener,TcpStream},path::{Path,PathBuf},process::{Child,Stdio},sync::{Arc,Mutex,OnceLock,atomic::{AtomicBool,AtomicU64,Ordering}},thread,time::{Duration,Instant}};
 
-const DOWNLOAD:&str="https://github.com/cloudflare/cloudflared/releases/download/2026.10.3/cloudflared-windows-amd64.exe";
-pub(crate) const HELPER:&str="cloudflared-2026.10.3.exe";
-const CHECKSUM:&str="76b2805253d0d6ffacb092a7acfbee99e7af6917835c0c5410e23f3ef5052da2";
+const RELEASE:&str="https://github.com/cloudflare/cloudflared/releases/download/2026.10.3/";
+/// The tunnel's program for this system and its SHA-256 from the release page. For a Mac it is an archive with one file.
+const MODULE:Option<(&str,&str)>=if cfg!(all(target_os="windows",target_arch="x86_64")){Some(("cloudflared-windows-amd64.exe","76b2805253d0d6ffacb092a7acfbee99e7af6917835c0c5410e23f3ef5052da2"))}
+ else if cfg!(all(target_os="macos",target_arch="aarch64")){Some(("cloudflared-darwin-arm64.tgz","1165d14b6f6360a3b8c283d7d1100024d6ec7cd9bc9e32519e96150645f3ec55"))}
+ else if cfg!(all(target_os="macos",target_arch="x86_64")){Some(("cloudflared-darwin-amd64.tgz","81b7b85f2376815c4f59b1aa323887b62e16ce8b67555c2e1577dc23f2a82000"))}
+ else if cfg!(all(target_os="linux",target_arch="x86_64")){Some(("cloudflared-linux-amd64","053b80b0a23031a038fdbf3c073f59f82b8f1f152aa67971d7383ffafc0dbab0"))}
+ else{None};
+pub(crate) const HELPER:&str=if cfg!(windows){"cloudflared-2026.10.3.exe"}else if cfg!(target_os="macos"){"cloudflared-2026.10.3.tgz"}else{"cloudflared-2026.10.3"};
+const LIMIT:u64=96*1024*1024;
 const FAILURE: &str = "Could not connect the listening room. Try again or create a new room.";
 // The host closed the room or quit the app: Cloudflare answers for a tunnel that is gone, or the host says so.
 const ENDED: &str = "The host closed the listening room.";
@@ -91,16 +97,34 @@ fn room_request(url:&str,token:&str,wave:Option<u8>)->Result<reqwest::blocking::
 
 fn helper(dir:&Path)->Result<PathBuf,String>{
  let _=rustls::crypto::ring::default_provider().install_default();
- if !cfg!(all(target_os="windows",target_arch="x86_64")){return Err("Internet room hosting is available in this Windows test build.".into());}
+ let (name,checksum)=MODULE.ok_or("Internet room hosting is not available on this system.")?;
  let folder=dir.join("engines");fs::create_dir_all(&folder).map_err(|_|FAILURE)?;let path=folder.join(HELPER);
- let verify=|path:&Path|->bool{fs::File::open(path).ok().and_then(|f|{let mut bytes=Vec::new();f.take(64*1024*1024+1).read_to_end(&mut bytes).ok()?;Some(bytes.len()<=64*1024*1024&&format!("{:x}",Sha256::digest(&bytes))==CHECKSUM)}).unwrap_or(false)};
- if path.is_file(){return if verify(&path){Ok(path)}else{Err("The room helper checksum did not match. Nothing was started.".into())};}
- let client=reqwest::blocking::Client::builder().timeout(Duration::from_secs(180)).build().map_err(|_|FAILURE)?;
- let response=client.get(DOWNLOAD).send().and_then(|r|r.error_for_status()).map_err(|_|"Could not download the room helper. Try again.")?;
- let mut bytes=Vec::new();response.take(64*1024*1024+1).read_to_end(&mut bytes).map_err(|_|FAILURE)?;
- if bytes.len()>64*1024*1024||format!("{:x}",Sha256::digest(&bytes))!=CHECKSUM{return Err("The room helper checksum did not match. Nothing was started.".into());}
- let mut file=tempfile::NamedTempFile::new_in(&folder).map_err(|_|FAILURE)?;file.write_all(&bytes).map_err(|_|FAILURE)?;file.as_file().sync_all().map_err(|_|FAILURE)?;
- file.persist_noclobber(&path).map_err(|_|FAILURE)?;Ok(path)
+ let read=|from:&mut dyn Read|->Result<Vec<u8>,String>{let mut bytes=Vec::new();from.take(LIMIT+1).read_to_end(&mut bytes).map_err(|_|FAILURE)?;
+  if bytes.len() as u64>LIMIT||format!("{:x}",Sha256::digest(&bytes))!=checksum{return Err("The room helper checksum did not match. Nothing was started.".into());}Ok(bytes)};
+ let bytes=if path.is_file(){read(&mut fs::File::open(&path).map_err(|_|FAILURE)?)?}else{
+  let client=reqwest::blocking::Client::builder().timeout(Duration::from_secs(180)).build().map_err(|_|FAILURE)?;
+  let mut response=client.get(format!("{RELEASE}{name}")).send().and_then(|r|r.error_for_status()).map_err(|_|"Could not download the room helper. Try again.")?;
+  let bytes=read(&mut response)?;keep(&folder,&path,&bytes)?;bytes};
+ if !name.ends_with(".tgz"){return Ok(path);}
+ // Only the archive has a published checksum, so the program is taken out of it anew every time.
+ let program=folder.join("cloudflared-2026.10.3");keep(&folder,&program,&unpacked(&bytes).ok_or(FAILURE)?)?;Ok(program)
+}
+/// Writes a program whole or not at all.
+fn keep(folder:&Path,path:&Path,bytes:&[u8])->Result<(),String>{
+ let mut file=tempfile::NamedTempFile::new_in(folder).map_err(|_|FAILURE)?;file.write_all(bytes).map_err(|_|FAILURE)?;file.as_file().sync_all().map_err(|_|FAILURE)?;
+ #[cfg(unix)]{use std::os::unix::fs::PermissionsExt;file.as_file().set_permissions(fs::Permissions::from_mode(0o755)).map_err(|_|FAILURE)?;}
+ file.persist(path).map_err(|_|FAILURE)?;Ok(())
+}
+/// The file "cloudflared" out of a .tgz.
+fn unpacked(archive:&[u8])->Option<Vec<u8>>{
+ let mut tar=Vec::new();flate2::read::GzDecoder::new(archive).take(2*LIMIT).read_to_end(&mut tar).ok()?;let mut at=0;
+ while let Some(head)=tar.get(at..at+512){
+  let text=|from:usize,to:usize|std::str::from_utf8(&head[from..to]).ok().map(|part|part.trim_matches(|c:char|c=='\0'||c==' '));
+  let name=text(0,100)?;if name.is_empty(){return None;}let size=usize::from_str_radix(text(124,136)?,8).ok()?;let body=at+512;
+  if name.rsplit('/').next()==Some("cloudflared")&&matches!(head[156],0|b'0'){return tar.get(body..body.checked_add(size)?).map(<[u8]>::to_vec);}
+  at=body.checked_add(size)?.checked_next_multiple_of(512)?;
+ }
+ None
 }
 #[derive(Serialize,Deserialize)]
 pub struct Packet{pub state:RoomState,pub age_ms:u64,#[serde(default)]pub transport_ms:u64,#[serde(default)]pub waves:Vec<Wave>}
@@ -207,6 +231,16 @@ pub(crate) fn host(dir:&Path,state:RoomState)->Result<String,String>{start_host(
   let ask=name_question("one.trycloudflare.com",[7,9]).unwrap();assert_eq!(&ask[..13],&[7,9,0,0,0,1,0,0,0,0,0,0,3]);assert_eq!(&ask[ask.len()-9..],b"\x03com\0\0\x01\0\x01");assert!(name_question("a..b",[0,0]).is_none());
   assert_eq!(name_answer(&[7,9,0x84,0,0,1,0,2,0,0,0,0],[7,9]),Some(true));assert_eq!(name_answer(&[7,9,0x84,3,0,1,0,0,0,1,0,0],[7,9]),Some(false));
   assert_eq!(name_answer(&[7,8,0x84,0,0,1,0,2,0,0,0,0],[7,9]),None);assert_eq!(name_answer(&[7,9],[7,9]),None);
+ }
+ #[test]fn the_module_is_taken_out_of_its_archive(){
+  let entry=|name:&str,kind:u8,body:&[u8]|{let mut head=vec![0u8;512];head[..name.len()].copy_from_slice(name.as_bytes());head[124..135].copy_from_slice(format!("{:011o}",body.len()).as_bytes());head[156]=kind;head.extend_from_slice(body);head.resize(head.len().next_multiple_of(512),0);head};
+  let pack=|tar:Vec<u8>|{let mut zip=flate2::write::GzEncoder::new(Vec::new(),flate2::Compression::fast());zip.write_all(&tar).unwrap();zip.finish().unwrap()};
+  let body=vec![7u8;700];let tar=[entry("./",b'5',b""),entry("README",b'0',b"text"),entry("./cloudflared",b'0',&body),vec![0;1024]].concat();
+  assert_eq!(unpacked(&pack(tar)),Some(body));assert_eq!(unpacked(&pack([entry("other",b'0',b"x"),vec![0;1024]].concat())),None);assert_eq!(unpacked(b"not an archive"),None);
+ }
+ #[test]#[ignore="downloads Cloudflare's tunnel program and asks for its version"]fn room_module_arrives_and_starts(){
+  if MODULE.is_none(){return;}let dir=tempfile::tempdir().unwrap();
+  for turn in 0..2{let exe=helper(dir.path()).unwrap();let said=crate::command(&exe).arg("--version").output().unwrap();let text=String::from_utf8_lossy(&said.stdout).into_owned();println!("{turn}: {text}");assert!(text.contains("2026.10.3"));}
  }
  #[test]fn room_metadata_is_bounded_and_does_not_accept_arbitrary_artwork(){let s=checked(RoomState{title:"x".repeat(999),image:"file:///secret".into(),artists:vec!["a".repeat(100);20],position:-10.,duration:1e9,..Default::default()}).unwrap();assert_eq!(s.title.len(),240);assert_eq!(s.artists.len(),4);assert_eq!(s.image,"");assert!(!s.playing);assert_eq!(s.position,0.);assert_eq!(s.duration,86400.);assert!(checked(RoomState{position:f64::NAN,..Default::default()}).is_err());}
  #[test]fn listener_only_serves_authenticated_metadata(){

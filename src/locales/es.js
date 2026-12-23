@@ -1953,7 +1953,7 @@ export default {
 "Room connection lost. Playback paused; reconnecting…": "Conexión perdida. Música en pausa; reconectando…",
 "The room host controls the track. Leave the room to play your own music.": "El anfitrión controla las canciones. Sal de la sala para reproducir tu música.",
 "Could not connect the listening room. Try again or create a new room.": "No se pudo conectar la sala. Inténtalo de nuevo o crea otra.",
-"Internet room hosting is available in this Windows test build.": "Crear salas por Internet está disponible en esta versión de prueba para Windows.",
+"Internet room hosting is not available on this system.": "En este sistema no se pueden crear salas por Internet.",
 "The room helper checksum did not match. Nothing was started.": "La suma de verificación del componente no coincide. No se ha iniciado nada.",
 "Could not download the room helper. Try again.": "No se pudo descargar el componente de la sala. Inténtalo de nuevo.",
 "Paste the full listening room link, including its invitation code.": "Pega el enlace completo, incluido el código de invitación después de #.",
