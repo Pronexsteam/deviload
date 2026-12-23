@@ -159,16 +159,21 @@ struct SongRow: View {
                     .foregroundStyle(.secondary)
             }
             Spacer(minLength: 8)
+            // Each sign keeps a column of its own: a downloaded song does not push the time aside.
             DownloadBadge(id: item.id, size: 13)
-            if isCurrent {
-                Image(systemName: player.isPlaying ? "speaker.wave.2.fill" : "speaker.fill")
-                    .font(.footnote)
-                    .foregroundStyle(Color.devil)
-            } else if let seconds = item.durationSeconds {
-                Text(timeText(Double(seconds)))
-                    .font(.subheadline.monospacedDigit())
-                    .foregroundStyle(.secondary)
+                .frame(width: 18)
+            Group {
+                if isCurrent {
+                    Image(systemName: player.isPlaying ? "speaker.wave.2.fill" : "speaker.fill")
+                        .font(.footnote)
+                        .foregroundStyle(Color.devil)
+                } else if let seconds = item.durationSeconds {
+                    Text(timeText(Double(seconds)))
+                        .font(.subheadline.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
             }
+            .frame(minWidth: 40, alignment: .trailing)
         }
         .padding(.vertical, 6)
         .opacity(item.isPlayable ? 1 : 0.45)
@@ -208,25 +213,69 @@ struct PageRow: View {
     }
 }
 
-/// A loading spinner or a failure with a retry button, centred in the page.
+/// What is coming in its own shape while it loads, or a failure with a way to try again.
 struct LoadState: View {
     let failure: String?
+    /// The page is made of shelves of cards (home); otherwise of rows.
+    var shelves = false
     let retry: () -> Void
 
     var body: some View {
-        VStack(spacing: 14) {
-            if let failure {
+        if let failure {
+            VStack(spacing: 14) {
                 SignPlate(symbol: "wifi.exclamationmark", side: 64)
                 Text(failure)
                     .multilineTextAlignment(.center)
                     .foregroundStyle(.secondary)
                 Button("Try Again", action: retry)
                     .buttonStyle(DevilKey(main: true))
+            }
+            .padding(32)
+            .frame(maxWidth: .infinity, minHeight: 320)
+        } else {
+            Placeholder(shelves: shelves)
+        }
+    }
+}
+
+/// The shape of what is coming, still and quiet: plates where the covers and the lines will stand.
+struct Placeholder: View {
+    var shelves = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: shelves ? 30 : 14) {
+            if shelves {
+                ForEach(0..<2, id: \.self) { _ in
+                    VStack(alignment: .leading, spacing: 12) {
+                        bar(width: 180, height: 18)
+                        HStack(spacing: 14) {
+                            ForEach(0..<3, id: \.self) { _ in
+                                RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.plate).frame(width: 150, height: 150)
+                            }
+                        }
+                    }
+                }
             } else {
-                ProgressView()
+                ForEach(0..<6, id: \.self) { index in
+                    HStack(spacing: 12) {
+                        RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.plate).frame(width: 48, height: 48)
+                        VStack(alignment: .leading, spacing: 8) {
+                            bar(width: index % 2 == 0 ? 190 : 150, height: 12)
+                            bar(width: 110, height: 10)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                }
             }
         }
-        .padding(32)
-        .frame(maxWidth: .infinity, minHeight: 320)
+        .padding(.horizontal, Look.margin)
+        .padding(.top, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .clipped()
+        .accessibilityHidden(true)
+    }
+
+    private func bar(width: CGFloat, height: CGFloat) -> some View {
+        Capsule().fill(Color.plate).frame(width: width, height: height)
     }
 }
