@@ -9,6 +9,7 @@ struct HomeView: View {
     @EnvironmentObject private var router: Router
     @EnvironmentObject private var library: LibraryStore
     @EnvironmentObject private var downloads: DownloadCenter
+    @EnvironmentObject private var player: PlayerModel
     @State private var page: HomePage?
     @State private var failure: String?
     @State private var loading = false
@@ -27,9 +28,12 @@ struct HomeView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 30) {
-                        tiles
+                        VStack(spacing: 12) {
+                            hero
+                            tiles
+                        }
                         if shelves.isEmpty {
-                            LoadState(failure: failure) { Task { await load(force: true) } }
+                            LoadState(failure: failure, shelves: true) { Task { await load(force: true) } }
                         } else {
                             LazyVStack(alignment: .leading, spacing: 30) {
                                 ForEach(Array(shelves.enumerated()), id: \.offset) { index, shelf in
@@ -86,6 +90,20 @@ struct HomeView: View {
         case .live: return String(localized: "Live performances")
         case .covers: return String(localized: "Covers and remixes")
         case .served, .chart, .genre: return shelf.title
+        }
+    }
+
+    /// The first thing on the page: the song to go on with, the one that plays or the last one heard.
+    @ViewBuilder
+    private var hero: some View {
+        if let song = player.current ?? library.snapshot.recent.first {
+            let isCurrent = player.current == song
+            HomeHero(song: song, isCurrent: isCurrent, isPlaying: isCurrent && (player.isPlaying || player.isStarting)) {
+                if isCurrent { player.togglePlay() } else { player.play(library.snapshot.recent, startAt: song) }
+            } open: {
+                if isCurrent { player.showFullPlayer = true } else { player.play(library.snapshot.recent, startAt: song) }
+            }
+            .padding(.horizontal, Look.margin)
         }
     }
 
@@ -160,5 +178,48 @@ struct HomeView: View {
             failure = Core.message(for: error)
         }
         ScreenshotMode.ready("home")
+    }
+}
+
+/// One large place for the song to go on with: its cover, what it is, and the play key.
+private struct HomeHero: View {
+    let song: MediaItem
+    let isCurrent: Bool
+    let isPlaying: Bool
+    let toggle: () -> Void
+    let open: () -> Void
+
+    var body: some View {
+        HStack(spacing: 14) {
+            ArtworkView(url: song.artworkUrl, size: 96, cornerRadius: 12)
+            VStack(alignment: .leading, spacing: 3) {
+                (isCurrent ? Text("Now Playing") : Text("Recently Played"))
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Text(song.title)
+                    .font(.title3.weight(.semibold))
+                    .lineLimit(2)
+                    .foregroundStyle(.primary)
+                Text(song.artistLine)
+                    .font(.subheadline)
+                    .lineLimit(1)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 4)
+            Button(action: toggle) {
+                Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                    .font(.system(size: 20, weight: .bold))
+                    .foregroundStyle(Color.page)
+                    .frame(width: 52, height: 52)
+                    .background(Color.ink, in: Circle())
+            }
+            .buttonStyle(PressScale())
+            .accessibilityLabel(isPlaying ? Text("Pause") : Text("Play"))
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.plate, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .contentShape(Rectangle())
+        .onTapGesture(perform: open)
     }
 }
