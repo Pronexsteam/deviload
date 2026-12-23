@@ -13,12 +13,13 @@ Built with Qt and Rust · Windows, macOS and Linux · English, Russian and Spani
 <p>
 <a href="https://github.com/Pronexsteam/deviload/releases/download/v2.20.1/Deviload-2.20.1-setup.exe"><img src="docs/downloads/windows.svg" width="264" alt="Windows download"></a>
 <a href="https://github.com/Pronexsteam/deviload/releases/download/v2.20.1/Deviload-2.20.1-macos.zip"><img src="docs/downloads/macos.svg" width="264" alt="macOS download"></a>
-<br>
 <a href="#install-on-linux"><img src="docs/downloads/linux.svg" width="264" alt="Linux download"></a>
+<br>
+<a href="https://github.com/Pronexsteam/deviload/releases/download/devil-music-ios-v1.0.0/Devil-Music-native-unsigned.ipa"><img src="docs/downloads/iphone.svg" width="264" alt="Devil Music for iPhone"></a>
 <a href="https://github.com/Pronexsteam/DevilMusic/releases/download/v0.0.18/Devil-Music-0.0.18-android.apk"><img src="docs/downloads/android.svg" width="264" alt="Devil Music for Android"></a>
 </p>
 
-Desktop: **2.20.1** · [iPhone](#install-on-iphone): **1.0.0** · Android: **0.0.18 preview**
+Desktop: **2.20.1** · iPhone: **1.0.0**, [how to install](#install-on-iphone) · Android: **0.0.18 preview**
 
 <p>
 <a href="https://github.com/Pronexsteam/deviload/releases/latest"><img src="https://img.shields.io/github/v/release/Pronexsteam/deviload?style=for-the-badge&amp;label=Release&amp;logo=github&amp;logoColor=white&amp;color=e8284c&amp;labelColor=161b22" height="48" alt="Latest release"></a>
@@ -233,7 +234,7 @@ cmake --build build --parallel
 | `src-tauri/src` | the helper in Rust: catalog, streams, downloads, editing, converting |
 | `src` | the interface of Deviload 2.19 and older |
 
-The iPhone app is in the branch [`ios/release-1.0`](https://github.com/Pronexsteam/deviload/tree/ios/release-1.0), folder `mobile`.
+The iPhone app has its own line of work under the tag [`devil-music-ios-v1.0.0`](https://github.com/Pronexsteam/deviload/tree/devil-music-ios-v1.0.0/mobile), folder `mobile`.
 
 ### Tests
 
