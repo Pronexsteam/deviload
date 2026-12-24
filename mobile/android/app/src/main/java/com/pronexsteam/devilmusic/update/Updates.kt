@@ -68,7 +68,7 @@ data class Release(val version: Version, val name: String, val notes: String, va
 }
 
 /**
- * Updates inside the app: once a day while it is open it asks GitHub for the newest release. The listener taps Update,
+ * Updates inside the app: when it is opened, but not more often than every half hour, it asks GitHub for the newest release. The listener taps Update,
  * the new version is downloaded here, its checksum, package and signature are compared, and the system's installer
  * takes over. Nothing is installed without the listener.
  */
