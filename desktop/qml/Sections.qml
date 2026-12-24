@@ -67,7 +67,7 @@ Item {
     readonly property real low: Math.max(24, foot + 12)
     width: 84; z: open || Ui.tucked ? 5 : 0
     // It is a part of the window, not a thing on it: the signs lie on the same light, a little calmer towards the edge.
-    Loader { active: Ui.tucked; x: 0; y: 4; width: 84; height: root.height - 8 - root.foot; sourceComponent: Item { Glass { anchors.fill: parent; radius: 22; behind: root.behind; mover: root; dark: 1 } MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onWheel: event => event.accepted = true; onClicked: event => { if (event.button === Qt.RightButton) root.about("", mapToItem(null, event.x, event.y)) } } } }
+    Loader { active: Ui.tucked; x: 0; y: Ui.browY - 6; width: 84; height: root.height - y - 4 - root.foot; sourceComponent: Item { Glass { anchors.fill: parent; radius: 22; behind: root.behind; mover: root; dark: 1 } MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onWheel: event => event.accepted = true; onClicked: event => { if (event.button === Qt.RightButton) root.about("", mapToItem(null, event.x, event.y)) } } } }
     MouseArea { enabled: !Ui.tucked; width: 84; height: root.height; acceptedButtons: Qt.RightButton; onClicked: event => root.about("", mapToItem(null, event.x, event.y)) }
     Rectangle { visible: !Ui.tucked; width: 104; y: -root.y; height: root.height + root.y; gradient: Gradient { orientation: Gradient.Horizontal
         GradientStop { position: 0; color: root.overFilm ? "#a0000000" : Qt.alpha(Ui.floor, 0.62) } GradientStop { position: 0.5; color: root.overFilm ? "#60000000" : Qt.alpha(Ui.floor, 0.36) } GradientStop { position: 1; color: root.overFilm ? "#00000000" : Qt.alpha(Ui.floor, 0) } } }
@@ -123,25 +123,25 @@ Item {
         function hush_() { if (low) { enough.stop(); Ui.hush(); low = false } }
         Connections { target: Ui; function onPageChanged() { badge.hush_() } function onSectionChanged() { badge.hush_() } function onViewChanged() { badge.hush_() } function onSideChanged() { badge.hush_() } }
         readonly property bool beside: true
-        x: 6; y: Ui.ladder; width: 72; height: Ui.brow
+        x: 6; y: Ui.browY; width: 72; height: Ui.rung
         Accessible.role: Accessible.Button; Accessible.name: root.now[2] + root.now[3] + ". " + tip; Accessible.onPressAction: root.open = !root.open
         Gem { anchors.fill: parent; radius: 16; body: 1; hand: above; press: hit; chosen: root.open }
         Spot { name: "badge" }
-        Icon { anchors.horizontalCenter: parent.horizontalCenter; y: 7; side: 28; stir: above.hovered; name: "s-" + root.now[1] + "-1"; ink: root.overFilm ? "white" : "ink" }
-        Row { anchors.horizontalCenter: parent.horizontalCenter; y: 38; spacing: 3
+        Icon { anchors.horizontalCenter: parent.horizontalCenter; y: 6; side: 24; stir: above.hovered; name: "s-" + root.now[1] + "-1"; ink: root.overFilm ? "white" : "ink" }
+        Row { anchors.horizontalCenter: parent.horizontalCenter; y: 32; spacing: 3
             Text { text: root.now[0] === "loads" ? "Load" : root.now[3]; color: root.overFilm ? "white" : Ui.ink; font.pixelSize: 12; font.weight: Font.DemiBold }
             Icon { anchors.verticalCenter: parent.verticalCenter; anchors.verticalCenterOffset: 1; name: "s-down-0"; side: 9; ink: root.overFilm ? "white" : "soft"; rotation: root.open ? -90 : 0; Behavior on rotation { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } } } }
         // How far the work of any of them is, seen from everywhere.
-        Rectangle { visible: root.work >= 0; anchors.horizontalCenter: parent.horizontalCenter; y: Ui.brow - 3; width: 34; height: 2; radius: 1; color: Ui.wash(0.18); Rectangle { width: parent.width * Math.max(0, root.work); height: 2; radius: 1; color: Ui.red; Behavior on width { NumberAnimation { duration: 400 } } } }
+        Rectangle { visible: root.work >= 0; anchors.horizontalCenter: parent.horizontalCenter; y: 49; width: 34; height: 2; radius: 1; color: Ui.wash(0.18); Rectangle { width: parent.width * Math.max(0, root.work); height: 2; radius: 1; color: Ui.red; Behavior on width { NumberAnimation { duration: 400 } } } }
         HoverHandler { id: above; cursorShape: Qt.PointingHandCursor; onHoveredChanged: { if (hovered) badge.low = false; Ui.hint(badge, hovered && !root.open) } }
         TapHandler { id: hit; gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: { Ui.hint(badge, false); root.open = !root.open } }
     }
-    Line { y: Ui.ladder + Ui.brow + 8 }
+    Line { y: Ui.browY + Ui.step + 4 }
 
     // ---- Its own menu
     Item {
         id: own_
-        x: 6; y: Ui.ladder + Ui.brow + 18; width: 72; height: Ui.step * (root.seen_.length + (root.away.length ? 1 : 0)) - Ui.step + Ui.rung
+        x: 6; y: Ui.browY + Ui.step + 14; width: 72; height: Ui.step * (root.seen_.length + (root.away.length ? 1 : 0)) - Ui.step + Ui.rung
         // Another program brings another menu: it comes in from the edge.
         readonly property string app: root.app
         property real late: 0
@@ -236,7 +236,7 @@ Item {
         id: sheet
         property int at: 0
         x: root.open ? 86 : 72; Behavior on x { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
-        y: Ui.ladder; width: 296; height: root.all.length * 56 + 16 + 53
+        y: Ui.browY; width: 296; height: root.all.length * 56 + 16 + 53
         opacity: root.open ? 1 : 0; visible: opacity > 0; enabled: root.open; Behavior on opacity { NumberAnimation { duration: 150 } }
         Keys.onShortcutOverride: event => { event.accepted = [Qt.Key_Escape, Qt.Key_Up, Qt.Key_Down, Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space].includes(event.key) }
         Keys.onPressed: event => {

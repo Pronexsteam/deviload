@@ -222,12 +222,12 @@ Window {
     }
 
     // The window follows only a real drag. Taken at the press, it would swallow the clicks on the buttons that lie above.
-    Item { width: parent.width; height: Ui.brow; enabled: !Ui.under?.pointed
+    Item { width: parent.width; height: Ui.browY + Ui.brow; enabled: !Ui.under?.pointed
         DragHandler { target: null; dragThreshold: 4; acceptedButtons: Qt.LeftButton; onActiveChanged: if (active) home.startSystemMove() }
         TapHandler { acceptedButtons: Qt.LeftButton; onDoubleTapped: home.visibility === Window.Maximized ? home.showNormal() : home.showMaximized() } }
 
     // The column at the left: the programs and the playlists. Everything else begins after it.
-    readonly property real baseGoal: !Ui.tucked ? Ui.rail : Ui.edgeLeft ? 52 : 0
+    readonly property real baseGoal: Ui.tucked ? 0 : Ui.rail
     property real base: baseGoal
     Behavior on base { enabled: home.settled; NumberAnimation { duration: 280; easing.type: Easing.OutCubic } }
     property real inset: (tabs.on && !Ui.tucked ? Ui.rail : 0) + Ui.frame
@@ -256,18 +256,18 @@ Window {
             id: seek; x: home.base + Ui.margin; y: Ui.browY; spacing: 8; readonly property bool on: !Ui.view && home.musical && !(Ui.common && Ui.host !== "music"); enabled: on; opacity: on ? 1 : 0; visible: opacity > 0; Behavior on opacity { NumberAnimation { duration: 240 } }
             Glass {
                 width: Ui.brow; height: Ui.brow; radius: Ui.brow / 2; behind: blurred; opacity: Ui.trail.length ? 1 : 0.55
-                Press { anchors.centerIn: parent; name: "left"; side: 28; pad: 20; tip: qsTr("Назад"); onClicked: Ui.back() }
+                Press { anchors.centerIn: parent; name: "left"; tip: qsTr("Назад"); onClicked: Ui.back() }
             }
             Glass {
                 id: bar
-                width: Math.max(220, Math.min(700, doors.x - seek.x - 2 * Ui.brow - 42)); height: Ui.brow; radius: Ui.brow / 2; behind: blurred
+                width: Math.max(220, Math.min(560, doors.x - seek.x - 2 * Ui.brow - 42)); height: Ui.brow; radius: Ui.brow / 2; behind: blurred
                 HoverHandler { id: near; cursorShape: Qt.IBeamCursor }
                 Gem { anchors.fill: parent; radius: height / 2; body: 0; hand: near; lit: near.hovered || field.activeFocus; chosen: field.activeFocus }
-                Icon { x: 22; anchors.verticalCenter: parent.verticalCenter; name: "search"; side: 26; ink: field.activeFocus ? "ink" : "soft" }
+                Icon { x: 16; anchors.verticalCenter: parent.verticalCenter; name: "search"; ink: field.activeFocus ? "ink" : "soft" }
                 Spot { name: "search"; round: Ui.brow / 2 }
                 TextField {
                     id: field
-                    x: 55; width: parent.width - (text ? 146 : 112); height: parent.height; background: null; color: Ui.ink; font.pixelSize: 18; maximumLength: 120; selectByMouse: true
+                    x: 40; width: parent.width - (text ? 116 : 84); height: parent.height; background: null; color: Ui.ink; font.pixelSize: 14; maximumLength: 120; selectByMouse: true
                     placeholderText: qsTr("Треки, исполнители, альбомы"); placeholderTextColor: Ui.soft; selectionColor: Ui.glow(0.6)
                     onTextEdited: { tips.chosen = -1; tips.mine = Files.near(text, 3); if (text.trim().length > 1) think.restart(); else { think.stop(); tips.list = [] } }
                     onAccepted: { const own = tips.mine.length; if (tips.chosen >= 0 && tips.chosen < own) tips.play(tips.chosen); else home.find(tips.chosen >= own ? tips.list[tips.chosen - own] : text) }
@@ -278,23 +278,23 @@ Window {
                     Timer { id: think; interval: 160; onTriggered: { const asked = field.text.trim(); Core.call("suggest", { value: asked, language: Ui.language }, data => { if (asked === field.text.trim() && field.activeFocus) tips.list = (data ?? []).slice(0, 8) }) } }
                 }
                 // The song that plays around is looked for from the same place as any other.
-                Press { id: heard; anchors.right: parent.right; anchors.rightMargin: 7; anchors.verticalCenter: parent.verticalCenter; name: "s-ear-0"; side: 30; pad: 16; ink: "ink"; tip: qsTr("Что играет? Узнать песню на слух"); onClicked: Ui.ear() }
-                Press { anchors.right: heard.left; anchors.verticalCenter: parent.verticalCenter; visible: !!field.text; name: "close"; side: 20; tip: qsTr("Очистить"); onClicked: { field.clear(); tips.list = []; tips.mine = []; field.forceActiveFocus() } }
+                Press { id: heard; anchors.right: parent.right; anchors.rightMargin: 3; anchors.verticalCenter: parent.verticalCenter; name: "s-ear-0"; side: 22; ink: "ink"; tip: qsTr("Что играет? Узнать песню на слух"); onClicked: Ui.ear() }
+                Press { anchors.right: heard.left; anchors.verticalCenter: parent.verticalCenter; visible: !!field.text; name: "close"; side: 18; tip: qsTr("Очистить"); onClicked: { field.clear(); tips.list = []; tips.mine = []; field.forceActiveFocus() } }
             }
             // A friend to listen with is one press away.
             Glass { width: Ui.brow; height: Ui.brow; radius: Ui.brow / 2; behind: blurred
-                Press { anchors.centerIn: parent; name: Room.mode ? "s-room-1" : "s-room-0"; side: 30; pad: 18; ink: "ink"; on: !!Room.mode; tip: Room.mode === "host" ? qsTr("Комната открыта. Слушателей: ") + Room.listeners : qsTr("Слушать вместе"); onClicked: Ui.aside("room") } }
+                Press { anchors.centerIn: parent; name: Room.mode ? "s-room-1" : "s-room-0"; side: 22; ink: "ink"; on: !!Room.mode; tip: Room.mode === "host" ? qsTr("Комната открыта. Слушателей: ") + Room.listeners : qsTr("Слушать вместе"); onClicked: Ui.aside("room") } }
         }
         Item {
             id: tongues
-            anchors.right: parent.right; anchors.rightMargin: Math.max(Ui.margin, Ui.edgeRight + 14); y: Ui.browY + 4; width: codes.width + 8; height: Ui.brow - 8; visible: opacity > 0; enabled: tabs.on; opacity: tabs.on && !home.watching && !home.cutting ? 1 : 0; Behavior on opacity { NumberAnimation { duration: 200 } }
+            anchors.right: parent.right; anchors.rightMargin: Ui.margin; y: Ui.browY + 4; width: codes.width + 8; height: Ui.brow - 8; visible: opacity > 0; enabled: tabs.on; opacity: tabs.on && !home.watching && !home.cutting ? 1 : 0; Behavior on opacity { NumberAnimation { duration: 200 } }
             Gem { anchors.fill: parent; radius: height / 2; body: 0.8 }
             Row { id: codes; x: 4; anchors.verticalCenter: parent.verticalCenter
                 Repeater { model: [["ru", "Русский"], ["en", "English"], ["es", "Español"]]
                     Item { id: code; required property var modelData; readonly property bool on: Ui.language === modelData[0]; readonly property string tip: modelData[1]
-                        width: 44; height: 44; Accessible.role: Accessible.Button; Accessible.name: tip; Accessible.onPressAction: Ui.speak(modelData[0])
-                        Rectangle { anchors.fill: parent; radius: 22; color: Ui.ink; opacity: code.on ? 0.16 : pointed.hovered ? 0.08 : 0; Behavior on opacity { NumberAnimation { duration: 140 } } }
-                        Text { anchors.centerIn: parent; text: code.modelData[0].toUpperCase(); color: code.on || pointed.hovered ? Ui.ink : Ui.soft; font.pixelSize: 15; font.weight: Font.Medium }
+                        width: 32; height: 24; Accessible.role: Accessible.Button; Accessible.name: tip; Accessible.onPressAction: Ui.speak(modelData[0])
+                        Rectangle { anchors.fill: parent; radius: 12; color: Ui.ink; opacity: code.on ? 0.16 : pointed.hovered ? 0.08 : 0; Behavior on opacity { NumberAnimation { duration: 140 } } }
+                        Text { anchors.centerIn: parent; text: code.modelData[0].toUpperCase(); color: code.on || pointed.hovered ? Ui.ink : Ui.soft; font.pixelSize: 12; font.weight: Font.Medium }
                         HoverHandler { id: pointed; cursorShape: Qt.PointingHandCursor; onHoveredChanged: Ui.hint(code, hovered) }
                         TapHandler { onTapped: { Ui.hint(code, false); Ui.speak(code.modelData[0]) } }
                         Component.onDestruction: Ui.hint(code, false) } } }
@@ -304,19 +304,19 @@ Window {
             id: doors
             // In a narrow window the two signs stay and the word goes.
             readonly property real room: tongues.x - seek.x - 2 * Ui.brow - 298
-            anchors.right: tongues.left; anchors.rightMargin: 8; y: Ui.browY + 4; width: pair.width + 18; height: Ui.brow - 8; visible: opacity > 0; opacity: seek.visible && Ui.page.name !== "bring" && room > width ? seek.opacity : 0; Behavior on opacity { NumberAnimation { duration: 200 } }
+            anchors.right: tongues.left; anchors.rightMargin: 8; y: Ui.browY + 4; width: pair.width + 14; height: Ui.brow - 8; visible: opacity > 0; opacity: seek.visible && Ui.page.name !== "bring" && room > width ? seek.opacity : 0; Behavior on opacity { NumberAnimation { duration: 200 } }
             Gem { anchors.fill: parent; radius: height / 2; body: 0.8 }
             Spot { name: "doors" }
             Row {
                 id: pair
-                x: 9; anchors.verticalCenter: parent.verticalCenter; spacing: 2
+                x: 7; anchors.verticalCenter: parent.verticalCenter; spacing: 2
                 // Only while a new version waits and the menu with its sign is put away.
-                Text { visible: Fresh.version !== "" && Ui.tucked; anchors.verticalCenter: parent.verticalCenter; leftPadding: 6; rightPadding: 8; text: Fresh.bringing ? Math.round(Fresh.part * 100) + " %" : Fresh.file ? qsTr("Перезапустить") : qsTr("Обновить"); color: Ui.red; font.pixelSize: 16; font.weight: Font.Medium; HoverHandler { cursorShape: Qt.PointingHandCursor } TapHandler { onTapped: Fresh.go() } }
-                Text { visible: !Bring.both && doors.room > implicitWidth + 200 + (Fresh.version !== "" && Ui.tucked ? 120 : 0); anchors.verticalCenter: parent.verticalCenter; leftPadding: 6; rightPadding: 4; text: qsTr("Войти"); color: Ui.ink; font.pixelSize: 16; font.weight: Font.Medium; HoverHandler { cursorShape: Qt.PointingHandCursor } TapHandler { onTapped: Ui.open("bring") } }
+                Text { visible: Fresh.version !== "" && Ui.tucked; anchors.verticalCenter: parent.verticalCenter; leftPadding: 6; rightPadding: 8; text: Fresh.bringing ? Math.round(Fresh.part * 100) + " %" : Fresh.file ? qsTr("Перезапустить") : qsTr("Обновить"); color: Ui.red; font.pixelSize: 13; font.weight: Font.Medium; HoverHandler { cursorShape: Qt.PointingHandCursor } TapHandler { onTapped: Fresh.go() } }
+                Text { visible: !Bring.both && doors.room > implicitWidth + 80 + (Fresh.version !== "" && Ui.tucked ? 120 : 0); anchors.verticalCenter: parent.verticalCenter; leftPadding: 6; rightPadding: 4; text: qsTr("Войти"); color: Ui.ink; font.pixelSize: 13; font.weight: Font.Medium; HoverHandler { cursorShape: Qt.PointingHandCursor } TapHandler { onTapped: Ui.open("bring") } }
                 Repeater { model: ["youtube", "spotify"]; EnterButton { required property string modelData; service: modelData } }
             }
         }
-        Sections { id: tabs; behind: blurred; foot: player.on ? Ui.bar + Ui.frame : 0; calmly: home.settled; y: Ui.edgeLeft ? 32 : 0; taken: home.taken; overFilm: home.watching; readonly property bool on: !Ui.view && !(home.cutting && Cut.full) && !(home.watching && (Kino.wide || home.visibility === Window.FullScreen)); readonly property bool seen: on && (!Ui.tucked || peek); x: seen ? Ui.tucked ? 6 : 0 : -96; height: home.height - y; enabled: seen; opacity: seen ? 1 : 0; visible: opacity > 0; Behavior on opacity { NumberAnimation { duration: 240 } } Behavior on x { NumberAnimation { duration: 280; easing.type: Easing.OutCubic } } }
+        Sections { id: tabs; behind: blurred; foot: player.on ? Ui.bar + Ui.frame : 0; calmly: home.settled; taken: home.taken; overFilm: home.watching; readonly property bool on: !Ui.view && !(home.cutting && Cut.full) && !(home.watching && (Kino.wide || home.visibility === Window.FullScreen)); readonly property bool seen: on && (!Ui.tucked || peek); x: seen ? Ui.tucked ? 6 : 0 : -96; height: home.height - y; enabled: seen; opacity: seen ? 1 : 0; visible: opacity > 0; Behavior on opacity { NumberAnimation { duration: 240 } } Behavior on x { NumberAnimation { duration: 280; easing.type: Easing.OutCubic } } }
         Timer { id: parting; interval: 460; readonly property bool here: home.cutting; onHereChanged: if (!here) restart() }
         Loader { id: bench; anchors.fill: parent; anchors.leftMargin: Cut.full ? 0 : home.base; active: home.cutting || parting.running; sourceComponent: CutDesk { behind: blurred; stage: home; on: home.cutting } }
         Glass {

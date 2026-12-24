@@ -5,8 +5,7 @@ Item {
     required property string label
     property bool main: false
     signal clicked()
-    implicitWidth: row.width + (name ? 30 : 32) + (tall ? 16 : 0); implicitHeight: 40
-    readonly property bool tall: height > 44         // one of the upper row
+    implicitWidth: row.width + (name ? 30 : 32); implicitHeight: 40
     // A new word on the button moves its edge, not jumps it.
     property bool ready: false
     Component.onCompleted: Qt.callLater(() => { root.ready = true })
@@ -21,8 +20,8 @@ Item {
     Row {
         id: row
         anchors.centerIn: parent; spacing: 8
-        Icon { visible: root.name; stir: hover.hovered; name: root.name || "play"; ink: root.main ? "on" : "ink"; side: root.tall ? 22 : 18; anchors.verticalCenter: parent.verticalCenter; }
-        Text { text: root.label; color: root.main ? Ui.overKey : Ui.ink; font.pixelSize: root.tall ? 16 : 14; font.weight: Font.Medium; textFormat: Text.PlainText; Behavior on color { ColorAnimation { duration: 200 } } }
+        Icon { visible: root.name; stir: hover.hovered; name: root.name || "play"; ink: root.main ? "on" : "ink"; side: 18; anchors.verticalCenter: parent.verticalCenter; }
+        Text { text: root.label; color: root.main ? Ui.overKey : Ui.ink; font.pixelSize: 14; font.weight: Font.Medium; textFormat: Text.PlainText; Behavior on color { ColorAnimation { duration: 200 } } }
     }
     HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
     TapHandler { id: tap; onTapped: root.clicked() }

@@ -87,7 +87,7 @@ GridView {
         height: Ui.brow; z: 6
         function go(text) { advice.none(); Kino.search(text) }
         Spot { name: "kino-line"; round: Ui.brow / 2 }
-        Entry { id: line; anchors.fill: parent; size: 18; hint: qsTr("Фильм, канал, тема или ссылка с YouTube"); limit: 300; onAccepted: seeker.go(advice.answer(text)); onTyped: value => advice.typed(value)
+        Entry { id: line; anchors.fill: parent; hint: qsTr("Фильм, канал, тема или ссылка с YouTube"); limit: 300; onAccepted: seeker.go(advice.answer(text)); onTyped: value => advice.typed(value)
             Keys.onDownPressed: advice.move(1)
             Keys.onUpPressed: advice.move(-1)
             Keys.onEscapePressed: event => { if (advice.on) advice.none(); else event.accepted = false }
@@ -96,7 +96,7 @@ GridView {
             Component.onCompleted: told() }
         Advice { id: advice; line: line; y: Ui.brow + 8; width: parent.width; onTook: text => { line.text = text; seeker.go(text) } }
         Connections { target: Kino; function onSeeking() { line.focus_() } function onPageChanged() { line.told() } }
-        Icon { anchors.right: parent.right; anchors.rightMargin: 16; anchors.verticalCenter: parent.verticalCenter; name: "search"; ink: "soft"; side: 26 }
+        Icon { anchors.right: parent.right; anchors.rightMargin: 16; anchors.verticalCenter: parent.verticalCenter; name: "search"; ink: "soft"; side: 18 }
     }
 
     // ---- Home
@@ -107,8 +107,8 @@ GridView {
             height: wall_.y + wall_.height
             Seek { id: seek; y: Ui.browY; width: Math.max(220, Math.min(520, parent.width - 100 - Ui.corner)) }
             Row { id: tools; anchors.left: seek.right; anchors.leftMargin: 8; anchors.verticalCenter: seek.verticalCenter; spacing: 0
-                Press { name: Room.mode ? "s-room-1" : "s-room-0"; on: !!Room.mode; side: 28; tip: qsTr("Смотреть вместе"); onClicked: Ui.aside("room") }
-                Press { id: other_; name: "dots"; side: 28; tip: qsTr("Ещё"); onClicked: Ui.menu(null, { choices: () => [["turn", qsTr("Обновить витрину"), () => Kino.refresh()], [Kino.peeks ? "check" : "", qsTr("Оживлять под мышкой"), () => Kino.choose("peeks", !Kino.peeks)], [Kino.keeps ? "check" : "", qsTr("Помнить, что я смотрю"), () => Kino.choose("keeps", !Kino.keeps)]].concat(Kino.nope.ids.length + Kino.nope.channels.length ? [["loved", qsTr("Вернуть всё, что я скрыл"), () => { Kino.nope = { ids: [], channels: [], words: [] }; Store.set("kinoNope", Kino.nope); Kino.refresh() }]] : []) }, other_.mapToItem(null, 0, 40)) } }
+                Press { name: Room.mode ? "s-room-1" : "s-room-0"; on: !!Room.mode; side: 22; tip: qsTr("Смотреть вместе"); onClicked: Ui.aside("room") }
+                Press { id: other_; name: "dots"; side: 22; tip: qsTr("Ещё"); onClicked: Ui.menu(null, { choices: () => [["turn", qsTr("Обновить витрину"), () => Kino.refresh()], [Kino.peeks ? "check" : "", qsTr("Оживлять под мышкой"), () => Kino.choose("peeks", !Kino.peeks)], [Kino.keeps ? "check" : "", qsTr("Помнить, что я смотрю"), () => Kino.choose("keeps", !Kino.keeps)]].concat(Kino.nope.ids.length + Kino.nope.channels.length ? [["loved", qsTr("Вернуть всё, что я скрыл"), () => { Kino.nope = { ids: [], channels: [], words: [] }; Store.set("kinoNope", Kino.nope); Kino.refresh() }]] : []) }, other_.mapToItem(null, 0, 40)) } }
 
             // The first screen: one film large, the next four beside it. Nothing is written over a picture, because the
             // pictures of films have words of their own; the whole is as tall as leaves the wall below in sight.
@@ -199,7 +199,7 @@ GridView {
             readonly property var head_: Kino.head
             readonly property bool station: root.name === "channel"
             readonly property bool own: ["subs", "later", "past"].includes(root.name)      // a page of the menu, not one that was come to
-            Item { visible: !page.own; y: Ui.browY; width: Ui.brow; height: Ui.brow; Gem { anchors.fill: parent; radius: Ui.brow / 2; hand: near_ } HoverHandler { id: near_ } Press { anchors.fill: parent; name: "left"; side: 28; tip: qsTr("Назад"); onClicked: Kino.back() } }
+            Item { visible: !page.own; y: Ui.browY; width: Ui.brow; height: Ui.brow; Gem { anchors.fill: parent; radius: Ui.brow / 2; hand: near_ } HoverHandler { id: near_ } Press { anchors.fill: parent; name: "left"; side: 22; tip: qsTr("Назад"); onClicked: Kino.back() } }
             Seek { id: find; x: page.own ? 0 : Ui.brow + 10; y: Ui.browY; width: Math.max(220, Math.min(520, parent.width - 100 - Ui.corner)) }
             Item {
                 id: banner
