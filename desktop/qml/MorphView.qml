@@ -11,9 +11,9 @@ Item {
     Component.onCompleted: if (Ui.section === "convert") Morph.open()
 
     Row {
-        x: Ui.margin; y: 10; spacing: 10; z: 1
-        Pill { main: !root.full; name: "plus"; label: root.full ? qsTr("Добавить файлы") : qsTr("Выбрать файлы"); onClicked: Ui.pick("morphFiles") }
-        Pill { name: "folder"; label: qsTr("Целую папку"); onClicked: Ui.pick("morphFolder") }
+        x: Ui.margin; y: Ui.browY; spacing: 10; z: 1
+        Pill { height: Ui.brow; main: !root.full; name: "plus"; label: root.full ? qsTr("Добавить файлы") : qsTr("Выбрать файлы"); onClicked: Ui.pick("morphFiles") }
+        Pill { height: Ui.brow; name: "folder"; label: qsTr("Целую папку"); onClicked: Ui.pick("morphFolder") }
     }
     // Nothing yet: what can be made here, of what, and what was made last
     Loader { id: empty; anchors.fill: parent; active: !root.full || opacity > 0; opacity: root.full ? 0 : 1; visible: opacity > 0; enabled: !root.full; Behavior on opacity { NumberAnimation { duration: 167 } } sourceComponent: MorphHome {} }

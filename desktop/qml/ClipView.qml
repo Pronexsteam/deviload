@@ -58,14 +58,14 @@ Item {
         if (song.id === songId && status !== "none") return
         stop()
         songId = song.id; status = "loading"; heights = []; height_ = 0
-        const mine = turn
-        const start = id => { if (mine !== turn) return; if (!id) { status = "none"; return } videoId = id; open(front) }
+        const mine = turn, me = root       // an answer that comes when the view is gone finds no turn
+        const start = id => { if (me?.turn !== mine) return; if (!id) { status = "none"; return } videoId = id; open(front) }
         Perks.film(song, start)
     }
     function open(film) {
-        const mine = turn
+        const mine = turn, me = root
         Core.call("clip", { id: videoId, height: wanted || auto(), at: Music.position, slot: film.slot }, data => {
-            if (mine !== turn) return
+            if (me?.turn !== mine) return
             if (!data?.url) { if (film === front) status = "none"; switching = false; return }
             heights = Array.from(data.heights ?? []); height_ = data.height
             status = "ready"; film.player.source = data.url

@@ -24,11 +24,11 @@ Popup {
     function choose(index) { stop(); past = false; found = null; from = index; if (index === 2) return Ui.pick("hearing"); Store.set("earFrom", index); listen() }
     function listen() {
         stop()
-        const mine = ++turn
+        const mine = ++turn, me = root      // an answer that comes when the window is gone finds no turn
         found = null; state_ = "listening"
         if (Music.playing) { Music.toggle(); paused = true }
         Core.call("listen", { from: from === 1 ? "microphone" : "computer", device: Music.mic }, (sound, error) => {
-            if (mine !== turn) return
+            if (me?.turn !== mine) return
             loud = 0
             if (!sound) { state_ = /Nothing is playing/.test(error) ? "none" : "error"; return }
             hear(sound)
@@ -37,8 +37,8 @@ Popup {
     function file(path) {
         if (!opened) { given = true; open() }
         past = false; stop(); from = 2; found = null; state_ = "thinking"
-        const mine = turn
-        Core.call("listenFile", { path: path }, sound => { if (mine !== turn) return; if (sound) hear(sound); else state_ = "error" })
+        const mine = turn, me = root
+        Core.call("listenFile", { path: path }, sound => { if (me?.turn !== mine) return; if (sound) hear(sound); else state_ = "error" })
     }
     function hear(sound) { state_ = "thinking"; mind.mine = turn; mind.sendMessage({ sound: sound }) }
     function remember(song) {
@@ -60,8 +60,9 @@ Popup {
         onMessage: mark => {
             if (mine !== root.turn) return
             if (!mark.peaks || mark.loud < 200) { root.state_ = "none"; return }
+            const me = root, asked = mind.mine
             Core.call("recognize", { uri: mark.uri, samplems: mark.samplems }, (song, error) => {
-                if (mind.mine !== root.turn) return
+                if (me?.turn !== asked) return
                 root.found = song; root.state_ = song ? "found" : error ? "error" : "none"
                 if (song) root.remember(song)
             })

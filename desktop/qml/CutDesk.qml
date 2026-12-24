@@ -12,21 +12,21 @@ Item {
     visible: gone < 1; enabled: up; opacity: 1 - gone * 0.6
     readonly property alias line: line
     Row {
-        x: 16; y: 10 - root.gone * 60; spacing: 8
-        Glass { width: 40; height: 40; radius: 20; behind: root.behind; Press { anchors.centerIn: parent; name: "left"; tip: qsTr("К проектам"); onClicked: Cut.leave() } }
-        Glass { width: 250; height: 40; radius: 20; behind: root.behind
-            Entry { id: name; anchors.fill: parent; hint: qsTr("Название проекта"); limit: 60; readonly property string now: Cut.project.name; onNowChanged: if (text !== now) text = now; Component.onCompleted: text = now; onTyped: value => { Cut.begin(); Cut.set_({ name: value }); Cut.typed() } onAccepted: { Cut.end(); root.forceActiveFocus() } } }
-        Glass { width: 84; height: 40; radius: 20; behind: root.behind
+        x: 16; y: Ui.browY - root.gone * 70; spacing: 8
+        Glass { width: Ui.brow; height: Ui.brow; radius: Ui.brow / 2; behind: root.behind; Press { anchors.centerIn: parent; name: "left"; side: 28; pad: 20; tip: qsTr("К проектам"); onClicked: Cut.leave() } }
+        Glass { width: 250; height: Ui.brow; radius: Ui.brow / 2; behind: root.behind
+            Entry { id: name; anchors.fill: parent; size: 17; hint: qsTr("Название проекта"); limit: 60; readonly property string now: Cut.project.name; onNowChanged: if (text !== now) text = now; Component.onCompleted: text = now; onTyped: value => { Cut.begin(); Cut.set_({ name: value }); Cut.typed() } onAccepted: { Cut.end(); root.forceActiveFocus() } } }
+        Glass { width: 112; height: Ui.brow; radius: Ui.brow / 2; behind: root.behind
             Row { anchors.centerIn: parent; spacing: 4
-                Press { name: "undo"; tip: qsTr("Отменить (Ctrl+Z)"); enabled: Cut.past.length > 0; opacity: enabled || Ui.covered ? 1 : 0.35; onClicked: Cut.undo() }
-                Press { name: "redo"; tip: qsTr("Вернуть (Ctrl+Y)"); enabled: Cut.ahead.length > 0; opacity: enabled || Ui.covered ? 1 : 0.35; onClicked: Cut.redo() } } }
-        Glass { visible: Cut.lost > 0; width: lost.width + 32; height: 40; radius: 20; behind: root.behind
+                Press { side: 24; name: "undo"; tip: qsTr("Отменить (Ctrl+Z)"); enabled: Cut.past.length > 0; opacity: enabled || Ui.covered ? 1 : 0.35; onClicked: Cut.undo() }
+                Press { side: 24; name: "redo"; tip: qsTr("Вернуть (Ctrl+Y)"); enabled: Cut.ahead.length > 0; opacity: enabled || Ui.covered ? 1 : 0.35; onClicked: Cut.redo() } } }
+        Glass { visible: Cut.lost > 0; width: lost.width + 32; height: Ui.brow; radius: Ui.brow / 2; behind: root.behind
             Text { id: lost; anchors.centerIn: parent; text: qsTr("Файлов нет на месте: ") + Cut.lost; color: Ui.high; font.pixelSize: 13; font.weight: Font.Medium } }
     }
-    Pill { anchors.right: parent.right; anchors.rightMargin: Math.max(16, Ui.edgeRight + 14); y: 10 - root.gone * 60; main: true; name: "load"; enabled: Cut.project.clips.length > 0; label: Cut.saving ? qsTr("Сохраняю ") + Math.round(Cut.part * 100) + "%" : qsTr("Сохранить видео"); onClicked: Cut.saver() }
-    Glass { x: 16 - root.gone * 320; y: 62; width: 250; height: root.height - Cut.desk - 20 - 14 - 62; radius: 20; behind: root.behind; dark: 0.5
+    Pill { anchors.right: parent.right; anchors.rightMargin: Math.max(16, Ui.edgeRight + 14); y: Ui.browY - root.gone * 70; height: Ui.brow; main: true; name: "load"; enabled: Cut.project.clips.length > 0; label: Cut.saving ? qsTr("Сохраняю ") + Math.round(Cut.part * 100) + "%" : qsTr("Сохранить видео"); onClicked: Cut.saver() }
+    Glass { x: 16 - root.gone * 320; y: Ui.head - 12; width: 250; height: root.height - Cut.desk - 20 - 14 - y; radius: 20; behind: root.behind; dark: 0.5
         CutShelf { anchors.fill: parent; onDropped: { const got = Cut.carry, at = line.place; Cut.carry = null; if (got && at >= 0) Vault.map.get(got.key)?.kind === "audio" ? Cut.setMusic(got.key) : Cut.put([got.key], at) } } }
-    Glass { x: root.width - 16 - 310 + root.gone * 380; y: 62; width: 310; height: root.height - Cut.desk - 20 - 14 - 62; radius: 20; behind: root.behind; dark: 0.5; CutPanel { anchors.fill: parent } }
+    Glass { x: root.width - 16 - 310 + root.gone * 380; y: Ui.head - 12; width: 310; height: root.height - Cut.desk - 20 - 14 - y; radius: 20; behind: root.behind; dark: 0.5; CutPanel { anchors.fill: parent } }
     Glass { x: 16; y: root.height - Cut.desk - 20 + root.gone * (Cut.desk + 60); width: root.width - 32; height: Cut.desk; radius: 20; behind: root.behind; dark: 0.7
         CutLine { id: line; anchors.fill: parent }
         MouseArea { width: parent.width; height: 8; y: -4; cursorShape: Qt.SizeVerCursor; preventStealing: true; property real from; property real tall

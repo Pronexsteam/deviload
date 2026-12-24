@@ -161,7 +161,9 @@ QtObject {
     // The settings and one's own theme belong to every program: they remember from which one they were asked for.
     readonly property bool common: ["settings", "themes"].includes(page.name)
     property string host: "music"
-    readonly property int head: 74        // where a page begins
+    readonly property int brow: 60        // the upper row: the way back, the search, what can be done with the page; the key of the sections beside it is as tall
+    readonly property int browY: ladder    // and how far it stands from the edge of the window
+    readonly property int head: browY + brow + 24        // where a page begins
     function aside(name) { side = side === name ? "" : name }
     property string view: ""       // "", "words", "clip": what covers the pages
     property int way: 0            // where the page came from: 1 further, -1 back
@@ -172,7 +174,7 @@ QtObject {
     property string os: Qt.platform.os
     property bool whole: false        // the window fills the screen: no buttons then
     readonly property int edgeRight: os === "windows" && !whole ? 138 : 0
-    readonly property real corner: Math.max(margin, edgeRight + 14) + 120   // what the window's keys and the languages take of the upper row
+    readonly property real corner: Math.max(margin, edgeRight + 14) + 160   // what the window's keys and the languages take of the upper row
     // The two columns at the left stand on one ladder: the same first line, the same step, the same height of a rung.
     // The first rung lies on the line of the search, or under the keys of the window on a Mac.
     readonly property int rung: 52

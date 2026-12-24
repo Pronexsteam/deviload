@@ -14,7 +14,7 @@ ListView {
     ScrollBar.vertical: Scroll {}
     header: Item {
         width: root.width; height: Ui.head + (Loads.got.length ? 64 : 58)
-        LoadsTop { x: Ui.margin; y: 10 }
+        LoadsTop { x: Ui.margin; y: Ui.browY }
         Title { x: Ui.margin; y: Ui.head; width: root.wide; text: qsTr("Готово"); note: Loads.got.length ? Ui.plural(Loads.got.length, qsTr("загрузка"), qsTr("загрузки"), qsTr("загрузок")) + (weight ? " · " + Sums.bytes(weight) : "") : ""; readonly property real weight: Loads.got.reduce((sum, one) => sum + (one.bytes || 0), 0) }
         Blank { visible: !Loads.got.length; x: (root.width - width) / 2; y: Math.max(200, root.height * 0.4 - 80); name: "s-done-0"; note: qsTr("Здесь будет всё, что скачалось"); Pill { main: true; name: "link"; label: qsTr("Скачать по ссылке"); onClicked: root.next() } }
     }

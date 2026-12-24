@@ -49,7 +49,7 @@ Flickable {
 
     Column {
         id: column
-        y: 62; width: root.width - over_ - 24; readonly property real over_: root.over; spacing: 24
+        y: Ui.head - 12; width: root.width - over_ - 24; readonly property real over_: root.over; spacing: 24
         // Reckoned so that the first shelf is seen whole: the player, the tiles, the shelf and the gaps take 520.
         Scene { id: scene; stage: root.stage; opacity: root.contentY < y + height + 90 ? 1 : 0; width: parent.width; height: Math.max(300, Math.min(460, root.height - 520)) }
         // Where to begin.

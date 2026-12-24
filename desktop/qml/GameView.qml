@@ -42,8 +42,8 @@ Item {
     function prepare() {
         const song = pool.shift()
         if (!song) { spare = { song: null }; return }
-        const mine = spare = { song: song, url: "" }, home = Files.address(song), put = url => {
-            if (spare !== mine) return
+        const mine = spare = { song: song, url: "" }, home = Files.address(song), me = root, put = url => {
+            if (me?.spare !== mine) return
             if (!url) return prepare()
             mine.url = url; if (state_ === "load") deal()
         }
@@ -58,7 +58,7 @@ Item {
         round++; rest = 1; gain = 0; aimed = again = false
         player.source = spare.url; player.play(); state_ = "wait"
         // The helper keeps the song that is heard; only a promised one may be pushed out by the next.
-        spare = null; if (/^file:/.test(String(player.source))) prepare(); else Core.call("stream", { id: song.id }, () => { if (now?.song === song && !spare) prepare() })
+        spare = null; if (/^file:/.test(String(player.source))) prepare(); else { const me = root; Core.call("stream", { id: song.id }, () => { if (me?.now?.song === song && !me.spare) prepare() }) }
     }
     property bool aimed: false
     function answer(n) {
@@ -86,8 +86,8 @@ Item {
         if (state_ !== "wait") return
         if (again || Files.own(now.song)) return pass()
         again = true
-        const mine = now
-        Core.call("stream", { id: mine.song.id, refresh: true }, data => { if (now !== mine || state_ !== "wait") return; if (data?.url) { aimed = false; player.source = data.url; player.play() } else pass() })
+        const mine = now, me = root
+        Core.call("stream", { id: mine.song.id, refresh: true }, data => { if (me?.now !== mine || state_ !== "wait") return; if (data?.url) { aimed = false; player.source = data.url; player.play() } else pass() })
     }
     // Never only stopped: "stop" makes the window wait for a stream that hangs in the network, up to nine seconds. An empty source lets go of it.
     function pass() { player.source = ""; round--; state_ = "load"; deal() }

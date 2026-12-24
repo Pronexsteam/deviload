@@ -113,12 +113,12 @@ GridView {
         readonly property bool any: Vault.items.length > 0 || Vault.away.length > 0
         // ---- The upper row
         Row {
-            visible: head.any; y: 10; height: 40; spacing: 8
-            Entry { id: search; Spot { name: "files-line"; round: 20 } height: 40; width: Math.max(180, Math.min(420, head.width - Ui.corner - order.width - 140)); hint: qsTr("Название, канал или метка"); limit: 120; Component.onCompleted: { text = Vault.text; typed.connect(value => Vault.text = value) } }
-            Pill { id: order; name: "tone"; label: Sums.SORTS.find(one => one[0] === Vault.sort)?.[1] ?? ""; onClicked: Ui.menu(null, { choices: () => Sums.SORTS.map(one => [one[0] === Vault.sort ? "check" : "", one[1], () => Vault.sort = one[0]]) }, order.mapToItem(null, 0, 48)) }
-            Row { height: 40; spacing: 2
-                Press { anchors.verticalCenter: parent.verticalCenter; name: Vault.look === "large" ? "tiles" : Vault.look === "small" ? "list" : "photo"; side: 22; tip: Vault.look === "large" ? qsTr("Показать мельче") : Vault.look === "small" ? qsTr("Показать списком") : qsTr("Показать крупно"); onClicked: Vault.look = Vault.look === "large" ? "small" : Vault.look === "small" ? "list" : "large" }
-                Press { id: other; Spot { name: "files-more" } anchors.verticalCenter: parent.verticalCenter; name: "dots"; side: 22; tip: qsTr("Ещё"); onClicked: Ui.menu(null, { choices: () => [["plus", qsTr("Добавить файлы"), () => Ui.pick("vaultFiles")], ["folder", qsTr("Добавить папку"), () => Ui.pick("vaultFolder")], ["twins", qsTr("Найти одинаковые файлы"), () => Vault.compare()]].concat(Vault.away.length ? [["loop", qsTr("Вернуть убранные: ") + Vault.away.length, () => Vault.unhide()]] : []) }, other.mapToItem(null, 0, 40)) }
+            visible: head.any; y: Ui.browY; height: Ui.brow; spacing: 8
+            Entry { id: search; Spot { name: "files-line"; round: Ui.brow / 2 } height: Ui.brow; size: 18; width: Math.max(180, Math.min(420, head.width - Ui.corner - order.width - 140)); hint: qsTr("Название, канал или метка"); limit: 120; Component.onCompleted: { text = Vault.text; typed.connect(value => Vault.text = value) } }
+            Pill { id: order; height: Ui.brow; name: "tone"; label: Sums.SORTS.find(one => one[0] === Vault.sort)?.[1] ?? ""; onClicked: Ui.menu(null, { choices: () => Sums.SORTS.map(one => [one[0] === Vault.sort ? "check" : "", one[1], () => Vault.sort = one[0]]) }, order.mapToItem(null, 0, Ui.brow + 8)) }
+            Row { height: Ui.brow; spacing: 2
+                Press { anchors.verticalCenter: parent.verticalCenter; name: Vault.look === "large" ? "tiles" : Vault.look === "small" ? "list" : "photo"; side: 26; tip: Vault.look === "large" ? qsTr("Показать мельче") : Vault.look === "small" ? qsTr("Показать списком") : qsTr("Показать крупно"); onClicked: Vault.look = Vault.look === "large" ? "small" : Vault.look === "small" ? "list" : "large" }
+                Press { id: other; Spot { name: "files-more" } anchors.verticalCenter: parent.verticalCenter; name: "dots"; side: 26; tip: qsTr("Ещё"); onClicked: Ui.menu(null, { choices: () => [["plus", qsTr("Добавить файлы"), () => Ui.pick("vaultFiles")], ["folder", qsTr("Добавить папку"), () => Ui.pick("vaultFolder")], ["twins", qsTr("Найти одинаковые файлы"), () => Vault.compare()]].concat(Vault.away.length ? [["loop", qsTr("Вернуть убранные: ") + Vault.away.length, () => Vault.unhide()]] : []) }, other.mapToItem(null, 0, 40)) }
             }
         }
         // ---- What is shown, how much of it, and what takes the place
