@@ -56,7 +56,7 @@ Item {
     Timer { interval: 2200; running: startArgs.indexOf("--do") < 0 && startArgs.indexOf("--watch") < 0
         onTriggered: { const met = Store.get("newsMet"); if (met === root.own) return; Store.set("newsMet", root.own); if (met) Ui.news() } }
     Timer { interval: 12000; running: !root.quiet; onTriggered: root.ask(false) }
-    // Every hour, a quarter after a failure, and when somebody comes back to the window. Also right after the computer slept.
-    Timer { interval: 300000; repeat: true; running: !root.quiet; onTriggered: root.maybe(60) }
-    Connections { target: Qt.application; function onStateChanged() { if (Qt.application.state === Qt.ApplicationActive) root.maybe(30) } }
+    // Every ten minutes, and when somebody comes back to the window: a release is seen soon after it is out. Also right after the computer slept.
+    Timer { interval: 300000; repeat: true; running: !root.quiet; onTriggered: root.maybe(9) }
+    Connections { target: Qt.application; function onStateChanged() { if (Qt.application.state === Qt.ApplicationActive) root.maybe(5) } }
 }
