@@ -28,7 +28,9 @@ if (-not $first.WaitForExit(180000)) { Titles; Photo 'old'; throw "$From did not
 
 # It runs once, so there is something of the person's to keep.
 $exe = Join-Path (Place) 'deviload.exe'; $run = Start-Process $exe -PassThru; Start-Sleep 12
-if ($run.HasExited) { throw "$From does not start" }
+# The started process may hand over to another one and end, so what counts is that a Deviload is running.
+if (-not (Get-Process deviload -ErrorAction SilentlyContinue)) { Titles; Photo 'old-run'; throw "$From does not start" }
+"$From runs, the started process $(if ($run.HasExited) { "ended with $($run.ExitCode)" } else { 'stays' })"
 $mark = "$env:APPDATA\com.deviload.desktop\kept.txt"; New-Item (Split-Path $mark) -ItemType Directory -Force | Out-Null; Set-Content $mark 'mine'
 Get-Process deviload -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2
 
