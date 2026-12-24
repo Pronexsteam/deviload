@@ -83,7 +83,7 @@ fun Root() {
         Box(Modifier.fillMaxSize().graphicsLayer { val s = 1f - rise.value * 0.04f; scaleX = s; scaleY = s; alpha = 1f - rise.value * 0.5f }) {
             PageLight()
             Pages()
-            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(0f to Color.Transparent, 0.4f to Ink.night.copy(alpha = 0.86f), 1f to Ink.night)).padding(top = 34.dp)) {
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(0f to Color.Transparent, 0.3f to Ink.night.copy(alpha = 0.88f), 0.55f to Ink.night, 1f to Ink.night)).padding(top = 34.dp)) {
                 Column(Modifier.align(Alignment.BottomCenter).widthIn(max = 640.dp).navigationBarsPadding()) {
                     Note(Modifier.align(Alignment.CenterHorizontally))
                     AnimatedVisibility(Playback.current != null, enter = fadeIn(tween(240)) + slideInVertically(tween(320)) { it }, exit = fadeOut()) {
