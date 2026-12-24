@@ -1,0 +1,27 @@
+name: Update over 2.20.1
+on:
+  push:
+    branches: ["try/over-2.20.1"]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  over:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-packages
+          path: out
+          run-id: 51650908482
+          github-token: ${{ github.token }}
+      - shell: pwsh
+        run: ./desktop/installer/over-older.ps1 -Setup (Get-Item out/*-setup.exe).FullName -From 2.20.1 -Before window -Pictures shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: update-2.20.1-window
+          path: shots
+          if-no-files-found: ignore
