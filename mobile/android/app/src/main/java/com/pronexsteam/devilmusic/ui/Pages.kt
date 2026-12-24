@@ -49,6 +49,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -63,6 +64,7 @@ import com.pronexsteam.devilmusic.DevilApp
 import com.pronexsteam.devilmusic.core.*
 import com.pronexsteam.devilmusic.data.Downloads
 import com.pronexsteam.devilmusic.data.Library
+import com.pronexsteam.devilmusic.data.LocalFiles
 import com.pronexsteam.devilmusic.player.Playback
 import com.pronexsteam.devilmusic.t
 import com.pronexsteam.devilmusic.update.Updates
@@ -99,22 +101,25 @@ private val opened = android.util.LruCache<Any, Loaded<CatalogPage>>(24)
 
 // region Home
 
-private object HomeKept { val page = Loaded<HomePage>(null); var asked = false }
+private object HomeKept { val page = Loaded<HomePage>(null); /** The account the shelves were asked for with. */ var asked: Boolean? = null }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomePageView() {
     val kept = HomeKept.page
     val scope = rememberCoroutineScope()
-    LaunchedEffect(Unit) {
-        if (!HomeKept.asked) {
-            HomeKept.asked = true
+    val account = Library.accounts.youtube
+    LaunchedEffect(account) {
+        if (HomeKept.asked != account) {
+            val before = HomeKept.asked
+            HomeKept.asked = account
             // What is kept shows at once; the fresh shelves replace it when they arrive.
-            if (kept.value == null) kept.value = Core.homeNow()?.takeIf { it.shelves.isNotEmpty() }
-            DevilApp.scope.launch { kept.load { Core.homeFresh(false) } }
+            if (kept.value == null || before != null) Core.homeNow(account)?.takeIf { it.shelves.isNotEmpty() }?.let { kept.value = it }
+            kept.busy = false
+            DevilApp.scope.launch { kept.load { Core.homeFresh(account, false) } }
         }
     }
-    PullToRefreshBox(kept.busy && kept.value != null && kept.value!!.shelves.isNotEmpty() && HomeKept.asked && pulled, { pulled = true; DevilApp.scope.launch { kept.load { Core.homeFresh(true) }; pulled = false } }, Modifier.fillMaxSize()) {
+    PullToRefreshBox(kept.busy && kept.value != null && kept.value!!.shelves.isNotEmpty() && pulled, { pulled = true; DevilApp.scope.launch { kept.load { Core.homeFresh(account, true) }; pulled = false } }, Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = pagePadding(), verticalArrangement = Arrangement.spacedBy(30.dp)) {
             item("head") {
                 Column {
@@ -124,7 +129,7 @@ fun HomePageView() {
                 }
             }
             val shelves = kept.value?.shelves.orEmpty()
-            if (shelves.isEmpty()) item("wait") { Waiting(kept.failure) { scope.launch { kept.load { Core.homeFresh(true) } } } }
+            if (shelves.isEmpty()) item("wait") { Waiting(kept.failure) { scope.launch { kept.load { Core.homeFresh(account, true) } } } }
             else itemsIndexed(shelves, key = { place, shelf -> "$place:${shelf.kind}:${shelf.title}:${shelf.subject}" }, contentType = { _, shelf -> if (shelf.items.all { it.kind == ItemKind.SONG }) 0 else 1 }) { _, shelf ->
                 Box(Modifier.animateItem(fadeInSpec = null)) { ShelfRow(titleOf(shelf), shelf.items, shelf.more) }
             }
@@ -167,7 +172,8 @@ private fun Shortcuts() {
         item { Shortcut(Signs.heart1, t("Liked Songs")) { Nav.open(Place.Liked) } }
         item { Shortcut(Signs.load1, t("Downloaded")) { Nav.open(Place.Downloaded) } }
         item { Shortcut(Signs.list, t("Playlists")) { Nav.open(Place.Playlists) } }
-        items(pinned, key = { it.id }) { list -> Shortcut(null, list.name, list.items.firstOrNull()?.artworkUrl) { Nav.open(Place.Playlist(list.id)) } }
+        if (HomeKept.page.value?.shelves.orEmpty().any { it.kind == HomeShelfKind.MIXES_FOR_YOU && it.items.isNotEmpty() }) item { Shortcut(Signs.smart, t("Your Mixes")) { Nav.open(Place.Mixes) } }
+        items(pinned, key = { it.id }) { list -> Shortcut(null, list.name, list.items.firstOrNull()?.picture) { Nav.open(Place.Playlist(list.id)) } }
     }
 }
 
@@ -235,6 +241,7 @@ fun SearchPageView() {
     val keyboard = LocalFocusManager.current
     var ideas by remember { mutableStateOf<List<String>>(emptyList()) }
     fun ask(text: String) { kept.text = text; kept.asked = text.trim(); ideas = emptyList(); keyboard.clearFocus() }
+    LaunchedEffect(Nav.query) { Nav.query?.let { Nav.query = null; ask(it) } }
     LaunchedEffect(Nav.askSearch) { if (Nav.askSearch > 0) focus.requestFocus() }
     LaunchedEffect(kept.text) {
         val query = kept.text.trim()
@@ -262,6 +269,7 @@ fun SearchPageView() {
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { ask(kept.text) }))
                 }
                 if (kept.text.isNotEmpty()) SignKey(Signs.close, t("Clear"), size = 17.dp, place = 40.dp, color = Ink.soft) { kept.text = ""; kept.asked = "" }
+                else SignKey(Signs.mic, t("What's Playing?"), size = 21.dp, place = 42.dp, color = Ink.soft) { keyboard.clearFocus(); Nav.over = Over.Listen }
             }
         }
         if (ideas.isNotEmpty()) {
@@ -327,6 +335,7 @@ fun LibraryPageView() {
         item { Line(Signs.disc, t("Albums"), own.collections.count { it.kind == ItemKind.ALBUM }) { Nav.open(Place.Saved(ItemKind.ALBUM)) } }
         item { Line(Signs.person, t("Artists"), own.collections.count { it.kind == ItemKind.ARTIST }) { Nav.open(Place.Saved(ItemKind.ARTIST)) } }
         item { Line(Signs.load1, t("Downloaded"), Downloads.saved.size, Downloads.active.isNotEmpty()) { Nav.open(Place.Downloaded) } }
+        item { Line(Signs.files, t("On This Phone"), LocalFiles.songs.size, LocalFiles.adding > 0) { Nav.open(Place.Local) } }
         item { Line(Signs.clock, t("Recently Played"), own.recent.size) { Nav.open(Place.Recent) } }
         item { Line(Signs.stats, t("Your Stats"), 0) { Nav.open(Place.Stats) } }
         if (own.recent.isNotEmpty()) item { Column { Spacer(Modifier.height(26.dp)); ShelfRow(t("Recently Played"), own.recent.take(20), null) } }
@@ -349,7 +358,7 @@ fun Line(sign: ImageVector, text: String, count: Int = 0, busy: Boolean = false,
 
 @Composable
 fun PlaceView(place: Place) = when (place) {
-    is Place.Page -> CatalogView(place, place.item.title, place.item) { Core.page(place.item) }
+    is Place.Page -> CatalogView(place, if (place.item in Core.genres) t(place.item.title) else place.item.title, place.item) { Core.page(place.item) }
     is Place.Link -> CatalogView(place, place.title, null) { Core.page(place.link) }
     is Place.Lookup -> LookupView(place)
     is Place.Playlist -> Library.playlist(place.id)?.let { SongsPage(it.name, it.items, Signs.list, t("This list is empty."), playlist = it) } ?: SongsPage("", emptyList(), Signs.list, t("This list no longer exists."))
@@ -359,6 +368,9 @@ fun PlaceView(place: Place) = when (place) {
     Place.Recent -> SongsPage(t("Recently Played"), Library.snapshot.recent, Signs.clock, t("Songs you play appear here."))
     Place.Downloaded -> SongsPage(t("Downloaded"), Downloads.saved.map { it.item }, Signs.load1, t("Songs you save appear here and play without the internet."))
     Place.Playlists -> PlaylistsPage()
+    Place.Local -> LocalPage()
+    Place.Mixes -> GridPage(t("Your Mixes"), HomeKept.page.value?.shelves.orEmpty().filter { it.kind == HomeShelfKind.MIXES_FOR_YOU }.flatMap { it.items }.distinctBy { it.id })
+    is Place.Order -> OrderPage(place.playlist)
     Place.Stats -> StatsPage()
     Place.Options -> OptionsPage()
 }
@@ -389,9 +401,10 @@ private fun FacePage(bar: @Composable () -> Unit, face: (@Composable () -> Unit)
 val WIDE = 900.dp
 
 @Composable
-private fun Hero(title: String, under: String, cover: String?, round: Boolean, sign: ImageVector, songs: List<Track>) =
+private fun Hero(title: String, under: String, cover: String?, round: Boolean, sign: ImageVector, songs: List<Track>, collage: Boolean = false) =
     Column(Modifier.fillMaxWidth().padding(horizontal = SIDE, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        if (cover != null) Cover(cover, 216.dp, shape = if (round) CircleShape else RoundedCornerShape(20.dp), sign = sign)
+        if (collage && cover != null) Collage(songs, 216.dp, round = 20.dp)
+        else if (cover != null) Cover(cover, 216.dp, shape = if (round) CircleShape else RoundedCornerShape(20.dp), sign = sign)
         else Box(Modifier.size(132.dp).clip(RoundedCornerShape(30.dp)).background(Ink.plate), Alignment.Center) { Sign(sign, size = 52.dp) }
         Spacer(Modifier.height(20.dp))
         Words(title, Type.title, lines = 2, align = TextAlign.Center)
@@ -457,22 +470,19 @@ private fun LookupView(place: Place.Lookup) {
 
 @Composable
 private fun SongsPage(title: String, songs: List<Track>, sign: ImageVector, empty: String, playlist: Playlist? = null) {
-    var naming by remember { mutableStateOf(false) }
     FacePage(
         bar = {
             BackRow("") {
                 if (playlist != null) {
-                    SignKey(if (playlist.pinned) Signs.heart1 else Signs.heart0, if (playlist.pinned) t("Unpin") else t("Pin")) { Library.pin(playlist.id, !playlist.pinned) }
-                    SignKey(Signs.pen, t("Rename")) { naming = true }
-                    SignKey(Signs.trash, t("Delete")) { Ask.open(t("Delete this playlist?"), playlist.name, t("Delete")) { Library.delete(playlist.id); Nav.back() } }
+                    if (songs.size > 1) SignKey(Signs.sort, t("Reorder")) { Nav.open(Place.Order(playlist.id)) }
+                    SignKey(Signs.more, t("More")) { Nav.list = playlist.id }
                 }
             }
         },
-        face = { Hero(title, if (songs.isEmpty()) "" else t("Songs: %lld", songs.size), playlist?.items?.firstOrNull()?.artworkUrl, false, sign, songs) },
+        face = { Hero(title, if (songs.isEmpty()) "" else t("Songs: %lld", songs.size), if (songs.isEmpty()) null else "", false, sign, songs, collage = true) },
     ) {
         if (songs.isEmpty()) item("empty") { Empty(sign, empty) } else rows("songs", "", songs, playlist = playlist?.id)
     }
-    if (naming && playlist != null) NameSheet(t("Rename"), playlist.name, { naming = false }) { Library.rename(playlist.id, it) }
 }
 
 @Composable
@@ -481,26 +491,6 @@ private fun GridPage(title: String, items: List<Track>) =
         item("bar") { BackRow(title) }
         if (items.isEmpty()) item("empty") { Empty(Signs.disc, t("Nothing here yet.")) }
         items(items, key = { it.id }) { item -> Box(Modifier.padding(horizontal = SIDE)) { PageRow(item) { Nav.open(Place.Page(item)) } } }
-    }
-
-@Composable
-private fun PlaylistsPage() {
-    var naming by remember { mutableStateOf(false) }
-    val own = Library.snapshot
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = pagePadding()) {
-        item("bar") { BackRow(t("Playlists")) { SignKey(Signs.plus, t("New Playlist")) { naming = true } } }
-        if (own.playlists.isEmpty() && own.synced.isEmpty()) item("empty") { Empty(Signs.list, t("Your playlists appear here.")) }
-        items(own.playlists.sortedByDescending { it.pinned }, key = { it.id }) { list -> ListRow(list.name, list.items) { Nav.open(Place.Playlist(list.id)) } }
-        items(own.synced, key = { "synced:${it.id}" }) { list -> ListRow(list.name, list.items) { Nav.open(Place.Synced(list.id)) } }
-    }
-    if (naming) NameSheet(t("New Playlist"), "", { naming = false }) { Library.make(it, emptyList()) }
-}
-
-@Composable
-fun ListRow(name: String, songs: List<Track>, onClick: () -> Unit) =
-    Row(Modifier.fillMaxWidth().press(sink = 0.985f, onClick = onClick).padding(horizontal = SIDE, vertical = 6.dp), Arrangement.spacedBy(13.dp), Alignment.CenterVertically) {
-        Cover(songs.firstOrNull()?.artworkUrl.orEmpty(), 54.dp, shape = RoundedCornerShape(10.dp), sign = Signs.list)
-        Column(Modifier.weight(1f), Arrangement.spacedBy(1.dp)) { Words(name, Type.row); Words(t("Songs: %lld", songs.size), Type.small, color = Ink.faint) }
     }
 
 @Composable
@@ -524,12 +514,17 @@ private fun StatsPage() {
         if (now.plays == 0u) { item("empty") { Empty(Signs.stats, t("Listen to some music, and your statistics appear here.")) }; return@LazyColumn }
         item("minutes") {
             Column(Modifier.padding(horizontal = SIDE, vertical = 14.dp)) {
-                Words("${now.minutes}", Type.page.copy(fontSize = Type.page.fontSize * 2, lineHeight = Type.page.lineHeight * 1.9))
+                Words(Dates.period(now), Type.small, color = Ink.faint)
+                Words(Dates.number(now.minutes.toLong()), Type.page.copy(fontSize = Type.page.fontSize * 2, lineHeight = Type.page.lineHeight * 1.9))
                 Words(t("minutes, %lld plays", now.plays.toLong()), Type.body, color = Ink.soft)
                 val most = now.days.maxOfOrNull { it.seconds } ?: 0.0
-                if (most > 0) Row(Modifier.fillMaxWidth().height(96.dp).padding(top = 20.dp), Arrangement.spacedBy(if (now.days.size > 12) 3.dp else 8.dp), Alignment.Bottom) {
-                    for (day in now.days) Box(Modifier.weight(1f).height((76 * (day.seconds / most)).dp.coerceAtLeast(3.dp)).clip(RoundedCornerShape(5.dp)).background(if (day.seconds == most) Ink.alive else Ink.chosen))
-                }
+                if (most > 0) DayBars(now.days.map { it.label to it.seconds }, now.days.first { it.seconds == most }.label, now.period, Modifier.padding(top = 20.dp).height(116.dp), Ink.alive, Ink.chosen)
+            }
+        }
+        item("wrapped") {
+            Row(Modifier.fillMaxWidth().padding(horizontal = SIDE, vertical = 8.dp).press { Nav.over = Over.Wrapped(now) }.clip(RoundedCornerShape(22.dp)).background(Brush.horizontalGradient(BANNER)).padding(18.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) { Words(t("Devil Wrapped"), Type.title); Words(t("Watch Wrapped"), Type.body, color = Ink.soft) }
+                Sign(Signs.play, size = 26.dp)
             }
         }
         rows("songs", t("Songs"), now.songs.map { it.item })

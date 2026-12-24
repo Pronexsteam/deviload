@@ -36,6 +36,7 @@ import com.pronexsteam.devilmusic.core.*
 import com.pronexsteam.devilmusic.data.Covers
 import com.pronexsteam.devilmusic.data.Downloads
 import com.pronexsteam.devilmusic.data.Library
+import com.pronexsteam.devilmusic.data.LocalFiles
 import com.pronexsteam.devilmusic.data.Settings
 import com.pronexsteam.devilmusic.t
 import kotlinx.coroutines.CancellationException
@@ -86,11 +87,13 @@ object Playback {
     var shuffle by mutableStateOf(Shuffle.OFF); private set
     var speed by mutableDoubleStateOf(1.0); private set
     var sleep by mutableStateOf<Sleep>(Sleep.Off); private set
-    var words by mutableStateOf<Words>(Words.Idle); private set
+    var words by mutableStateOf<Words>(Words.Idle); internal set
     var offline by mutableStateOf(false); private set
     /** A short line under the title while the player moves on from a song that could not play. */
     var notice by mutableStateOf<String?>(null); private set
     var cover by mutableStateOf<Bitmap?>(null); private set
+    /** The cover out of focus, for the look that is lit by it. */
+    var softCover by mutableStateOf<Bitmap?>(null); private set
     var colours by mutableStateOf<List<Int>>(emptyList()); private set
 
     val current: Track? get() = queue.getOrNull(index)
@@ -437,6 +440,12 @@ object Playback {
     }
 
     private suspend fun resolve(song: Track, mine: UUID, refresh: Boolean) {
+        if (song.isLocal) {
+            val file = LocalFiles.file(song.id) ?: return fail(t("This file is no longer on this phone"))
+            useLength(LocalFiles.song(song.id)?.seconds)
+            // A file that broke while playing will not play better the second time.
+            return if (refresh) fail(t("Could not play this song")) else start(song, Uri.fromFile(file).toString(), saved = true)
+        }
         if (!refresh) Downloads.file(song.id)?.let { file ->
             useLength(Downloads.seconds(song.id))
             return start(song, Uri.fromFile(file).toString(), saved = true)
@@ -562,7 +571,7 @@ object Playback {
     private fun target(): Pair<Int, Track>? {
         if (repeat == Repeat.ONE || sleep == Sleep.EndOfSong) return null
         val at = if (index + 1 < queue.size) index + 1 else if (repeat == Repeat.ALL && queue.size > 1) 0 else return null
-        return queue[at].takeIf { it.isStreamable }?.let { at to it }
+        return queue[at].takeIf { it.canFile }?.let { at to it }
     }
 
     private fun consider(now: Double) {
@@ -582,6 +591,7 @@ object Playback {
         if (preparedFor == token) return
         preparedFor = token
         val mine = token
+        if (song.isLocal) { prepared = LocalFiles.file(song.id)?.let { Prepared(song, Uri.fromFile(it).toString(), true, LocalFiles.song(song.id)?.seconds) }; return }
         Downloads.file(song.id)?.let { prepared = Prepared(song, Uri.fromFile(it).toString(), true, Downloads.seconds(song.id)); return }
         DevilApp.scope.launch {
             try {
@@ -717,10 +727,13 @@ object Playback {
     private fun paint(song: Track) {
         painting?.cancel()
         painting = DevilApp.scope.launch {
-            val picture = Downloads.cover(song.id)?.let { Covers.get(it, 1000) } ?: Covers.get(song.artworkUrl, 1000)
+            val picture = Downloads.cover(song.id)?.let { Covers.get(it, 1000) } ?: Covers.get(song.picture, 1000)
             if (current?.id != song.id && current?.title != song.title) return@launch
             cover = picture
-            if (picture != null) colours = withContext(Dispatchers.Default) { Covers.colours(picture) }
+            if (picture != null) {
+                val (light, soft) = withContext(Dispatchers.Default) { Covers.colours(picture) to Covers.soft(picture) }
+                colours = light; softCover = soft
+            }
             onChange()
         }
     }

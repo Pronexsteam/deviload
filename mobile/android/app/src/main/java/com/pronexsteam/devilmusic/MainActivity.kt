@@ -13,8 +13,11 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.lifecycleScope
 import com.pronexsteam.devilmusic.data.LinkDownloads
+import com.pronexsteam.devilmusic.player.Clip
+import com.pronexsteam.devilmusic.player.Motion
 import com.pronexsteam.devilmusic.player.Playback
 import com.pronexsteam.devilmusic.ui.Nav
+import com.pronexsteam.devilmusic.ui.Over
 import com.pronexsteam.devilmusic.ui.Root
 import com.pronexsteam.devilmusic.ui.Tab
 import com.pronexsteam.devilmusic.update.Updates
@@ -38,13 +41,15 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onStart() { super.onStart(); onScreen = true; if (DevilApp.startFailure == null) LinkDownloads.resume() }
-    override fun onStop() { onScreen = false; super.onStop() }
+    override fun onStart() { super.onStart(); onScreen = true; Clip.see(); Motion.see(); if (DevilApp.startFailure == null) LinkDownloads.resume() }
+    override fun onStop() { onScreen = false; Clip.see(); Motion.see(); super.onStop() }
     override fun onResume() { super.onResume(); Updates.check(manual = false) }
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); opened(intent) }
     private fun opened(intent: Intent) {
         if (intent.getBooleanExtra(OPEN_PLAYER, false) && Playback.current != null) Nav.player = true
         if (intent.getBooleanExtra(OPEN_LINKS, false)) links()
+        // The computer's code, read by the phone's own camera app.
+        intent.data?.takeIf { it.scheme == "devilmusic" && it.host == "sync" && DevilApp.startFailure == null }?.let { Nav.player = false; Nav.over = Over.Scan(it.toString().take(2000)) }
         // "Share, Deviload" in another app: the link becomes a card, and nothing loads before the listener chooses.
         if (intent.action == Intent.ACTION_SEND && DevilApp.startFailure == null) intent.getStringExtra(Intent.EXTRA_TEXT)?.let { links(); LinkDownloads.read(it.take(4000)) }
     }

@@ -12,9 +12,9 @@ import org.rustls.platformverifier.CertificateVerifier
 object Core {
     private val language get() = Words.language
 
-    /** The home follows the listener and the whole world, never a country. */
-    fun homeNow(): HomePage? = runCatching { homeWorldCached(language) }.getOrNull()
-    suspend fun homeFresh(force: Boolean): HomePage = homeWorld(language, force)
+    /** The home follows the listener and the whole world, never a country. With an account it is the account's own. */
+    fun homeNow(account: Boolean): HomePage? = runCatching { if (account) homePageCached(language, true) else homeWorldCached(language) }.getOrNull()
+    suspend fun homeFresh(account: Boolean, force: Boolean): HomePage = if (account) homePage(language, true, force) else homeWorld(language, force)
     val genres: List<Track> by lazy { runCatching { worldGenres() }.getOrDefault(emptyList()) }
     suspend fun match(item: Track): Track? = matchSong(item.id, item.title, item.artists, item.durationSeconds, language)
     suspend fun find(query: String, filter: SearchFilter): CatalogPage = search(query, filter, language, null)
@@ -24,6 +24,9 @@ object Core {
 
     /** The song through the core's local relay. `refresh` asks for a new link after the old one failed. */
     suspend fun audio(id: String, refresh: Boolean = false): StreamInfo = stream(id, refresh)
+
+    /** The song's music video, or null when it has none. */
+    suspend fun clip(item: Track): String? = clipForSong(item, language)
 
     /** The addresses to try for a cover, best first (a large still may not exist; then the next one). */
     fun covers(url: String, pixels: Int): List<String> = if (url.isEmpty()) emptyList() else artworkCandidates(url, pixels.coerceIn(64, 2048).toUInt())

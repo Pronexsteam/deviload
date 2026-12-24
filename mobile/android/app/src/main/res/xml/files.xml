@@ -2,4 +2,6 @@
 <!-- Android 8 and 9: files downloaded by link, handed to the app the listener opens or shares them with. -->
 <paths>
     <external-files-path name="downloads" path="Download/Deviload/" />
+    <!-- Cards with a line of the words, and looks, on their way to another app. -->
+    <cache-path name="shared" path="shared/" />
 </paths>

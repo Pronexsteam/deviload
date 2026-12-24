@@ -1,7 +1,10 @@
 package com.pronexsteam.devilmusic.ui
 
+import android.content.Context
 import android.content.Intent
+import android.media.MediaRouter2
 import android.net.Uri
+import android.os.Build
 import android.text.format.DateUtils
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -43,6 +46,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -78,6 +82,7 @@ import com.pronexsteam.devilmusic.DevilApp
 import com.pronexsteam.devilmusic.core.*
 import com.pronexsteam.devilmusic.data.Downloads
 import com.pronexsteam.devilmusic.data.Library
+import com.pronexsteam.devilmusic.data.LocalFiles
 import com.pronexsteam.devilmusic.data.PythonEngine
 import com.pronexsteam.devilmusic.data.Settings
 import com.pronexsteam.devilmusic.player.EqualizerState
@@ -110,7 +115,10 @@ fun Sheets() {
     Nav.menu?.let { menu -> Sheet({ Nav.menu = null }) { MenuOf(menu) } }
     Nav.picking?.let { songs -> Sheet({ Nav.picking = null }) { Picking(songs) } }
     Nav.job?.let { id -> Sheet({ Nav.job = null }) { JobMenu(id) } }
+    Nav.list?.let { id -> Sheet({ Nav.list = null }) { ListMenu(id) } }
     if (Nav.sound) Sheet({ Nav.sound = false }) { SoundPage() }
+    if (Nav.looks) Sheet({ Nav.looks = false }) { LooksPage() }
+    Nav.card?.let { line -> Sheet({ Nav.card = null }) { CardPage(line) } }
     Ask.now?.let { question ->
         Sheet({ Ask.now = null }) {
             Column(Modifier.padding(horizontal = 24.dp, vertical = 10.dp), Arrangement.spacedBy(6.dp)) {
@@ -133,7 +141,7 @@ private fun MenuOf(menu: Menu) {
     val context = LocalContext.current
     fun close() { Nav.menu = null }
     Row(Modifier.padding(horizontal = 24.dp, vertical = 10.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
-        Cover(item.artworkUrl, 54.dp, shape = if (item.kind == ItemKind.ARTIST) CircleShape else RoundedCornerShape(10.dp))
+        Cover(item.picture, 54.dp, shape = if (item.kind == ItemKind.ARTIST) CircleShape else RoundedCornerShape(10.dp))
         Column(Modifier.weight(1f)) { Words(item.title, Type.shelf); Words(if (item.kind == ItemKind.SONG) item.artistLine else item.kindName, Type.small, color = Ink.soft) }
     }
     Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -153,11 +161,16 @@ private fun MenuOf(menu: Menu) {
             }
             Deed(Signs.wave, t("Start a Mix")) { close(); Nav.open(Place.Page(item)) }
         }
+        if (item.isLocal) {
+            Deed(Signs.plus, t("Add to Playlist\u2026")) { close(); Nav.picking = listOf(item) }
+            menu.playlist?.let { list -> Deed(Signs.close, t("Remove from Playlist")) { close(); Library.remove(item.id, list) } }
+            if (LocalFiles.song(item.id) != null) Deed(Signs.trash, t("Delete from This Phone")) { close(); Ask.open(t("Delete from This Phone"), item.title, t("Delete")) { LocalFiles.delete(item.id) } }
+        }
         if (item.kind == ItemKind.ALBUM || item.kind == ItemKind.ARTIST || item.kind == ItemKind.PLAYLIST) {
             val saved = Library.isSaved(item)
             Deed(if (saved) Signs.done1 else Signs.plus, if (saved) t("Remove from Library") else t("Add to Library")) { close(); Library.toggleSaved(item) }
         }
-        if (item.kind == ItemKind.SONG) {
+        if (item.kind == ItemKind.SONG && !item.isLocal) {
             item.artists.firstOrNull()?.let { artist -> Deed(Signs.person, t("Go to Artist")) { close(); Nav.open(Place.Lookup(ItemKind.ARTIST, artist, artist)) } }
             item.albumName?.let { album -> Deed(Signs.disc, t("Go to Album")) { close(); Nav.open(Place.Lookup(ItemKind.ALBUM, "${item.artists.firstOrNull().orEmpty()} $album".trim(), album)) } }
         }
@@ -197,14 +210,14 @@ fun NameSheet(title: String, first: String, onClose: () -> Unit, onDone: (String
 }
 
 @Composable
-private fun NameField(first: String, yes: String, onDone: (String) -> Unit) {
+fun NameField(first: String, yes: String, about: String = t("Name"), onDone: (String) -> Unit) {
     var text by remember { mutableStateOf(TextFieldValue(first, TextRange(0, first.length))) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { delay(120); focus.requestFocus() }
     fun done() { text.text.trim().takeIf { it.isNotEmpty() }?.let(onDone) }
     Column(Modifier.padding(horizontal = 24.dp, vertical = 8.dp), Arrangement.spacedBy(16.dp)) {
         Box(Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(16.dp)).background(Ink.plate).padding(horizontal = 16.dp), Alignment.CenterStart) {
-            if (text.text.isEmpty()) Words(t("Name"), Type.body, color = Ink.faint)
+            if (text.text.isEmpty()) Words(about, Type.body, color = Ink.faint)
             BasicTextField(text, { if (it.text.length <= 120) text = it }, Modifier.fillMaxWidth().focusRequester(focus), textStyle = Type.body, singleLine = true, cursorBrush = SolidColor(Ink.alive),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { done() }))
         }
@@ -262,7 +275,7 @@ private fun SwitchRow(text: String, under: String?, on: Boolean, onChange: (Bool
     }
 
 @Composable
-private fun Head(text: String, value: String? = null) =
+fun Head(text: String, value: String? = null) =
     Row(Modifier.fillMaxWidth().padding(top = 22.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Words(text, Type.shelf, Modifier.weight(1f)); if (value != null) Words(value, Type.digits, color = Ink.soft)
     }
@@ -291,6 +304,7 @@ private fun SoundPage() {
                 Words("%+.1f".format(java.util.Locale.ROOT, bands[band]), Type.digits, Modifier.width(46.dp), Ink.faint, align = androidx.compose.ui.text.style.TextAlign.End)
             }
         }
+        Output()
         Head(t("Speed"), speedText(Playback.speed))
         Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) { for (rate in remember { speedChoices() }) Chip(speedText(rate), abs(Playback.speed - rate) < 0.001) { Playback.changeSpeed(rate) } }
         Rail(((Playback.speed - 0.5) / 1.5).toFloat(), t("Speed"), Modifier.fillMaxWidth()) { Playback.changeSpeed(0.5 + it * 1.5) }
@@ -317,6 +331,22 @@ private fun SoundPage() {
     }
 }
 
+/** Where the sound goes: the system's own list of speakers and headphones. */
+@Composable
+private fun Output() {
+    val context = LocalContext.current
+    Row(Modifier.fillMaxWidth().padding(top = 18.dp).press(sink = 0.985f) { chooseOutput(context) }.height(48.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
+        Sign(Signs.phone, size = 21.dp); Words(t("Speakers and Headphones"), Type.row, Modifier.weight(1f)); Sign(Signs.right, size = 18.dp, color = Ink.faint)
+    }
+}
+
+private fun chooseOutput(context: Context) {
+    if (Build.VERSION.SDK_INT >= 34 && runCatching { MediaRouter2.getInstance(context).showSystemOutputSwitcher() }.getOrDefault(false)) return
+    // Before Android 14 the same list opens through the system's shade.
+    if (Build.VERSION.SDK_INT >= 30) runCatching { context.sendBroadcast(Intent("com.android.systemui.action.LAUNCH_MEDIA_OUTPUT_DIALOG").setPackage("com.android.systemui").putExtra("package_name", context.packageName)) }.onSuccess { return }
+    runCatching { context.startActivity(Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)) }
+}
+
 /** What is left on the sleep timer, counted once a second while the sheet is open. */
 @Composable
 private fun sleepLeft(): String? {
@@ -333,9 +363,24 @@ private fun sleepLeft(): String? {
 fun OptionsPage() {
     val context = LocalContext.current
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { place -> if (place != null) move(place, out = true) }
-    val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { place -> if (place != null) move(place, out = false) }
+    val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { place -> waiting = place }
+    waiting?.let { place ->
+        Sheet({ waiting = null }) {
+            Column(Modifier.padding(horizontal = 24.dp, vertical = 10.dp), Arrangement.spacedBy(8.dp)) {
+                Words(t("Import this library?"), Type.title, lines = 2)
+                Words(t("Adding keeps what is here and brings the liked songs, playlists and albums of the file."), Type.body, Modifier.padding(bottom = 12.dp), Ink.soft, 4)
+                Capsule(t("Add to My Library"), Modifier.fillMaxWidth(), main = true) { waiting = null; move(place, out = false) }
+                Capsule(t("Replace My Library"), Modifier.fillMaxWidth()) { waiting = null; Ask.open(t("Replace My Library"), t("The likes and playlists that are here now will be gone."), t("Replace")) { move(place, out = false, replace = true) } }
+            }
+        }
+    }
+    val saved = Downloads.saved
+    val room by produceState<Long?>(null, saved) { value = withContext(Dispatchers.IO) { saved.sumOf { Downloads.file(it.item.id)?.length() ?: 0L } } }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = pagePadding()) {
         item { BackRow(t("Settings")) }
+        item { Column(Modifier.padding(horizontal = SIDE)) { Head(t("Accounts")) } }
+        for (service in listOf(AccountService.YOU_TUBE, AccountService.SPOTIFY)) item("account:$service") { Account(service) }
+        item { Words(t("Sign in to see your own YouTube Music home and to bring your likes and playlists into the library. The sign-in stays on this phone."), Type.small, Modifier.padding(horizontal = SIDE, vertical = 6.dp), Ink.faint, 4) }
         item {
             Column(Modifier.padding(horizontal = SIDE)) {
                 UpdatePlate(closing = false)
@@ -351,9 +396,19 @@ fun OptionsPage() {
                 Head(t("Library"))
             }
         }
+        item { Line(Signs.phone, t("Sync with Computer")) { Nav.over = Over.Scan() } }
         item { Line(Signs.after, t("Save the library to a file")) { save.launch("Devil Music.json") } }
         item { Line(Signs.folder, t("Add a library from a file")) { open.launch(arrayOf("application/json", "text/*", "application/octet-stream")) } }
         item { Line(Signs.clock, t("Clear Recently Played")) { Ask.open(t("Clear Recently Played"), t("Your likes and playlists stay."), t("Clear")) { Library.clearRecent() } } }
+        item { Line(Signs.stats, t("Clear Listening Stats")) { Ask.open(t("Clear Listening Stats"), t("Your likes and playlists stay."), t("Clear")) { Library.clearStats() } } }
+        item { Column(Modifier.padding(horizontal = SIDE)) { Head(t("Storage")) } }
+        item { Line(Signs.load1, t("Downloaded songs"), value = room?.let { "%.0f MB".format(it / 1e6) }) { Nav.open(Place.Downloaded) } }
+        item {
+            var clearing by remember { mutableStateOf(false) }
+            Line(Signs.trash, t("Clear Playback Cache"), busy = clearing) {
+                if (!clearing) { clearing = true; DevilApp.scope.launch { try { clearAudioCache(); Library.message = t("The playback cache is empty") } catch (error: Exception) { Library.message = Core.words(error) } finally { clearing = false } } }
+            }
+        }
         item { Column(Modifier.padding(horizontal = SIDE)) { Head(t("Downloads by link")) } }
         item {
             LaunchedEffect(Unit) { PythonEngine.warm() }
@@ -369,11 +424,30 @@ fun OptionsPage() {
                 else -> null
             }) { Updates.check(manual = true) }
         }
+        item { Line(Signs.note, t("Music core"), value = remember { runCatching { coreVersion() }.getOrDefault("") }) {} }
         item { Line(Signs.globe, t("Source code on GitHub")) { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Pronexsteam/deviload"))) } } }
     }
 }
 
-private fun move(place: Uri, out: Boolean) {
+/** The file chosen as a library, until the listener says what to do with it. */
+private var waiting by mutableStateOf<Uri?>(null)
+
+/** One service: signed in or not, with what can be done. */
+@Composable
+private fun Account(service: AccountService) {
+    val own = Library.isIn(service)
+    Row(Modifier.fillMaxWidth().padding(start = SIDE, end = SIDE).heightIn(min = 62.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
+        Sign(if (service == AccountService.SPOTIFY) Signs.wave else Signs.note, size = 23.dp)
+        Column(Modifier.weight(1f)) { Words(service.title, Type.row); Words(if (own) t("Signed in") else t("Not signed in"), Type.small, color = Ink.faint) }
+        if (Library.syncing == service) Ring(null, size = 20.dp)
+        else if (own) {
+            Chip(t("Sync"), false) { Library.sync(service) }
+            Chip(t("Sign Out"), false) { Ask.open(t("Sign Out"), service.title, t("Sign Out")) { Library.leave(service) } }
+        } else Chip(t("Sign In"), true) { Nav.over = Over.SignIn(service) }
+    }
+}
+
+private fun move(place: Uri, out: Boolean, replace: Boolean = false) {
     DevilApp.scope.launch {
         try {
             val files = DevilApp.app.contentResolver
@@ -383,7 +457,7 @@ private fun move(place: Uri, out: Boolean) {
                 Library.message = t("The library is saved")
             } else {
                 val text = withContext(Dispatchers.IO) { files.openInputStream(place)!!.use { it.readBytes() }.toString(Charsets.UTF_8) }
-                val got = Library.import(text)
+                val got = Library.import(text, replace)
                 Library.message = t("Added: %1\$lld liked, %2\$lld playlists", got.liked.toLong(), got.playlists.toLong())
             }
         } catch (error: Exception) { Library.message = Core.words(error) }

@@ -66,7 +66,7 @@ import com.pronexsteam.devilmusic.t
 
 @Composable
 fun Words(text: String, style: TextStyle, modifier: Modifier = Modifier, color: Color = Ink.white, lines: Int = 1, align: TextAlign = TextAlign.Start) =
-    BasicText(text, modifier, style.copy(color = color, textAlign = align), maxLines = lines, overflow = TextOverflow.Ellipsis)
+    BasicText(text, modifier, style.copy(color = color, textAlign = align, fontFamily = LocalFace.current ?: style.fontFamily), maxLines = lines, overflow = TextOverflow.Ellipsis)
 
 @Composable
 fun Sign(sign: ImageVector, modifier: Modifier = Modifier, size: Dp = 24.dp, color: Color = Ink.white) =
@@ -132,13 +132,13 @@ fun SavedMark(id: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun SongRow(song: Track, modifier: Modifier = Modifier, number: Int? = null, side: Dp = 48.dp, onMenu: (() -> Unit)? = { Nav.menu = Menu(song) }, onClick: () -> Unit) {
+fun SongRow(song: Track, modifier: Modifier = Modifier, number: Int? = null, side: Dp = 48.dp, mark: String? = null, onMenu: (() -> Unit)? = { Nav.menu = Menu(song) }, onClick: () -> Unit) {
     val here = Playback.current?.id == song.id
     Row(modifier.fillMaxWidth().press(song.isPlayable, 0.985f, onLong = onMenu, onClick = onClick).heightIn(min = 60.dp).padding(vertical = 5.dp).graphicsLayer { alpha = if (song.isPlayable) 1f else 0.45f },
         horizontalArrangement = Arrangement.spacedBy(13.dp), verticalAlignment = Alignment.CenterVertically) {
         if (number != null) Box(Modifier.width(28.dp), Alignment.Center) { if (here) Bars(Playback.isPlaying) else Words("$number", Type.digits, color = Ink.faint) }
         else Box(contentAlignment = Alignment.Center) {
-            Cover(song.artworkUrl, side, shape = RoundedCornerShape(8.dp))
+            Cover(song.picture, side, shape = RoundedCornerShape(8.dp))
             if (here) Box(Modifier.size(side).clip(RoundedCornerShape(8.dp)).background(Color(0x99000000)), Alignment.Center) { Bars(Playback.isPlaying) }
         }
         Column(Modifier.weight(1f), Arrangement.spacedBy(1.dp)) {
@@ -146,6 +146,7 @@ fun SongRow(song: Track, modifier: Modifier = Modifier, number: Int? = null, sid
             Words(song.artistLine, Type.small, color = Ink.faint)
         }
         SavedMark(song.id)
+        if (mark != null) Words(mark, Type.tiny, color = Ink.faint)
         song.durationSeconds?.let { Words(timeText(it.toDouble()), Type.digits, color = Ink.faint) }
         if (onMenu != null) SignKey(Signs.more, t("More"), size = 20.dp, place = 36.dp, color = Ink.faint, onClick = onMenu)
     }
@@ -169,7 +170,7 @@ fun CardOf(item: Track, side: Dp = 148.dp, around: List<Track> = listOf(item)) {
     val round = item.kind == ItemKind.ARTIST
     Column(Modifier.width(side).press(onLong = { Nav.menu = Menu(item) }) { if (item.isPlayable) Playback.play(around, item) else Nav.open(Place.Page(item)) },
         horizontalAlignment = if (round) Alignment.CenterHorizontally else Alignment.Start) {
-        Cover(item.artworkUrl, side, shape = if (round) CircleShape else RoundedCornerShape(14.dp), sign = if (round) Signs.person else if (item.kind == ItemKind.SONG) Signs.note else Signs.disc)
+        Cover(item.picture, side, shape = if (round) CircleShape else RoundedCornerShape(14.dp), sign = if (round) Signs.person else if (item.kind == ItemKind.SONG) Signs.note else Signs.disc)
         Spacer(Modifier.height(9.dp))
         Words(item.title, Type.row, color = if (Playback.current?.id == item.id) Ink.alive else Ink.white, align = if (round) TextAlign.Center else TextAlign.Start)
         val under = if (item.kind == ItemKind.SONG) item.artistLine else item.subtitle

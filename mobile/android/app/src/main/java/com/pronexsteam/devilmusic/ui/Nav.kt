@@ -5,8 +5,10 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
+import com.pronexsteam.devilmusic.core.AccountService
 import com.pronexsteam.devilmusic.core.BrowseLink
 import com.pronexsteam.devilmusic.core.ItemKind
+import com.pronexsteam.devilmusic.core.ListeningStats
 import com.pronexsteam.devilmusic.core.Track
 
 /** Where a card or a row leads. */
@@ -22,6 +24,10 @@ sealed interface Place {
     data object Downloaded : Place
     data object Recent : Place
     data object Playlists : Place
+    data object Local : Place
+    data object Mixes : Place
+    /** The songs of a playlist, or the playlists themselves, to be put in order. */
+    data class Order(val playlist: String?) : Place
     data object Stats : Place
     data object Options : Place
 }
@@ -33,6 +39,16 @@ enum class Tab { HOME, SEARCH, LINKS, LIBRARY }
 
 /** A song's or a page's own menu; `playlist` is set inside one of the listener's playlists. */
 data class Menu(val item: Track, val playlist: String? = null)
+
+/** What lies over everything: the whole screen is its own. */
+sealed interface Over {
+    data class SignIn(val service: AccountService) : Over
+    /** The computer's code: read by the camera here, or already read by the phone's own camera app. */
+    data class Scan(val link: String? = null) : Over
+    data object Listen : Over
+    data object Clip : Over
+    data class Wrapped(val stats: ListeningStats) : Over
+}
 
 /** The tabs with their pages, and the sheets over everything. */
 object Nav {
@@ -47,6 +63,14 @@ object Nav {
     /** Songs waiting for a playlist to be chosen. */
     var picking by mutableStateOf<List<Track>?>(null)
     var sound by mutableStateOf(false)
+    var looks by mutableStateOf(false)
+    /** The line of the words that becomes a card. */
+    var card by mutableStateOf<String?>(null)
+    /** The playlist whose menu is open. */
+    var list by mutableStateOf<String?>(null)
+    var over by mutableStateOf<Over?>(null)
+    /** Words to be searched for, from another page. */
+    var query by mutableStateOf<String?>(null)
     /** The download by link whose menu is open. */
     var job by mutableStateOf<String?>(null)
     /** Pressing the search tab again puts the cursor in the field. */
@@ -57,6 +81,8 @@ object Nav {
         player = false
         if (stack.lastOrNull()?.place != place) stack.add(Step(place))
     }
+
+    fun search(text: String) { player = false; over = null; tab = Tab.SEARCH; stack.clear(); query = text }
 
     fun back(): Boolean {
         forward = false

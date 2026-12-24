@@ -20,6 +20,8 @@ import kotlin.math.min
 /** Covers: memory, then a folder in the cache, then the network. A cover asked for twice at once is loaded once. */
 object Covers {
     private const val DISK_BYTES = 160L * 1024 * 1024
+    /** How far the soft cover looks around each point. */
+    private const val REACH = 4
     private const val MAX_FILE = 12 * 1024 * 1024
     private val memory = object : LruCache<String, Bitmap>((Runtime.getRuntime().maxMemory() / 6).toInt()) {
         override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
@@ -48,7 +50,8 @@ object Covers {
         var found: Bitmap? = null
         try {
             found = withContext(lane) {
-                Core.covers(url, pixels).firstNotNullOfOrNull { address -> bytes(address)?.let { decode(it, pixels) } }
+                if (url.startsWith("local:")) LocalFiles.cover(url)?.let { decode(it.readBytes(), pixels) }
+                else Core.covers(url, pixels).firstNotNullOfOrNull { address -> bytes(address)?.let { decode(it, pixels) } }
             }?.also { memory.put(key, it) }
         } finally {
             synchronized(flights) { flights.remove(key) }
@@ -103,6 +106,29 @@ object Covers {
         val inner = if (abs(width.toDouble() / height - 4.0 / 3) < 0.08) width * 9 / 16 else height
         val side = min(width, inner)
         return Bitmap.createBitmap(picture, (width - side) / 2, (height - side) / 2, side, side)
+    }
+
+    /** The cover out of focus: a few points of it, smoothed. Drawn over the whole screen it is a soft light. */
+    fun soft(picture: Bitmap): Bitmap {
+        val side = 48
+        val small = Bitmap.createScaledBitmap(picture, side, side, true)
+        var from = IntArray(side * side).also { small.getPixels(it, 0, side, 0, 0, side, side) }
+        var to = IntArray(side * side)
+        // Three passes of a plain mean, along and across, are as smooth as a real lens.
+        repeat(3) {
+            for (across in listOf(false, true)) {
+                for (y in 0 until side) for (x in 0 until side) {
+                    var r = 0; var g = 0; var b = 0
+                    for (step in -REACH..REACH) {
+                        val pixel = if (across) from[(y + step).coerceIn(0, side - 1) * side + x] else from[y * side + (x + step).coerceIn(0, side - 1)]
+                        r += Color.red(pixel); g += Color.green(pixel); b += Color.blue(pixel)
+                    }
+                    to[y * side + x] = Color.rgb(r / (REACH * 2 + 1), g / (REACH * 2 + 1), b / (REACH * 2 + 1))
+                }
+                from = to.also { to = from }
+            }
+        }
+        return Bitmap.createBitmap(from, side, side, Bitmap.Config.ARGB_8888)
     }
 
     private fun trim() {

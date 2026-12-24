@@ -14,10 +14,12 @@ A native app: Kotlin and Jetpack Compose on the same Rust core as the iPhone app
 ## Layout
 
 - `player/Playback.kt`: the queue and two players that take turns for crossfades and DJ mixes. `PlaybackService.kt` shows it in the shade and on headphones.
-- `ui/`: `Root` (tabs, mini player, the rising full player), `Pages`, `Player`, `LyricsPage`, `Sheets`.
+- `player/Clip.kt`: the music video and the Canvas loop, silent and led by the song's clock.
+- `ui/`: `Root` (tabs, mini player, the rising full player, pages over everything), `Pages`, `Lists`, `Player`, `LyricsPage`, `LooksPage`, `WrappedPage`, `Sheets`.
+- `data/LocalFiles.kt`: the listener's own files. `data/Looks.kt`: looks of the player, the same file as on the iPhone. `data/Ear.kt`: ten seconds of the microphone for recognition.
 - `update/Updates.kt`: updates inside the app, from the releases of Pronexsteam/DevilMusic.
 - `ui/Signs.kt` is made by `tools/signs.py` from the player's icons.
 
 ## Tests
 
-`gradle :app:testDebugUnitTest`. With `CORE_FOLDER` (a folder with the core built for the computer) and `SHOTS` (a folder for pictures) `ScreensTest` also draws the real screens.
+`gradle :app:testDebugUnitTest`. With `CORE_FOLDER` (a folder with the core built for the computer) and `SHOTS` (a folder for pictures) `ScreensTest` also draws the real screens. `HomeTest` with `SOUND=1` asks for the home of somebody new and fails if a shelf follows a country. `ScreensTestEnglish` with `DEMO` takes the pictures of the README.

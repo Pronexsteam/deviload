@@ -14,6 +14,7 @@ NAMES = {
     'check': 'check', 'close': 'close', 'left': 'left', 'right': 'right', 'trash': 'trash', 'pen': 'pen', 'person': 'person',
     'note': 'note', 'disc': 'disc', 'after': 'after', 'link': 'link', 'done1': 's-done-1', 'speed': 'speed', 'stats': 'stats',
     'folder': 'folder', 'globe': 'globe', 'phone': 'phone', 'tone': 'tone', 'wave': 'wave', 'turn': 'turn', 'film': 'film',
+    'mic': 'mic', 'look': 's-look-0', 'card': 'card', 'grow': 'grow', 'share': 'share', 'ear': 'ear', 'files': 's-files-0', 'photo': 'photo', 'pin': 'pin', 'sort': 'sort',
 }
 
 def vector(name, file):
@@ -46,7 +47,8 @@ def vector(name, file):
     return f'    val {name} by sign({box[2]:g}f,\n' + '\n'.join(lines) + '\n    )'
 
 icons, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-body = '\n'.join(vector(k, icons / f'{v}.svg') for k, v in NAMES.items())
+own = pathlib.Path(__file__).resolve().parent / 'icons'
+body = '\n'.join(vector(k, next(p for p in (own / f'{v}.svg', icons / f'{v}.svg') if p.exists())) for k, v in NAMES.items())
 out.write_text('''// Made by tools/signs.py from Devil Music's own set of signs. Do not edit by hand.
 package com.pronexsteam.devilmusic.ui
 

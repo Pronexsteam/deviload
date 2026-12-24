@@ -108,6 +108,17 @@ fun Root() {
             if (!over) Nav.back() else if (face != Face.COVER) { face = Face.COVER; scope.launch { settle(true) } } else scope.launch { settle(false) }
         } catch (stopped: CancellationException) { if (over) scope.launch { settle(true) }; throw stopped }
     }
+    AnimatedContent(Nav.over, Modifier.fillMaxSize(), transitionSpec = { (fadeIn(tween(240)) + slideInVertically(tween(340, easing = FastOutSlowInEasing)) { it / 12 }) togetherWith (fadeOut(tween(200)) + slideOutVertically(tween(260, easing = FastOutSlowInEasing)) { it / 14 }) }, label = "over") { over ->
+        fun close() { if (Nav.over == over) Nav.over = null }
+        when (over) {
+            null -> {}
+            is Over.SignIn -> SignInPage(over.service, ::close)
+            is Over.Scan -> ScanPage(over.link, ::close)
+            Over.Listen -> ListenPage(::close)
+            Over.Clip -> ClipPage(::close)
+            is Over.Wrapped -> WrappedPage(over.stats, ::close)
+        }
+    }
     Sheets()
 }
 

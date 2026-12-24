@@ -8,7 +8,7 @@ import java.util.Locale
 object Words {
     /** "en", "ru" or "es": the languages of the app and of the catalog. */
     var language = "en"
-        private set
+        internal set
     private var words: Map<String, String> = emptyMap()
 
     fun load(context: Context) {

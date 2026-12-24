@@ -13,7 +13,16 @@ val Track.needsMatch get() = id.startsWith("spotify:")
 
 /** A YouTube song the core can stream or save. */
 val Track.isStreamable get() = kind == ItemKind.SONG && id.length == 11
-val Track.isPlayable get() = kind == ItemKind.SONG && (id.length == 11 || needsMatch)
+
+/** One of the listener's own files on this phone. */
+val Track.isLocal get() = kind == ItemKind.SONG && id.startsWith("local:")
+val Track.isPlayable get() = kind == ItemKind.SONG && (id.length == 11 || needsMatch || isLocal)
+
+/** What can stand in a playlist. */
+val Track.canFile get() = isStreamable || isLocal
+
+/** Where its cover is: an address, or the id of a file on this phone. */
+val Track.picture get() = if (isLocal) id else artworkUrl
 
 /** The artist line for rows and the player: the linked artists, else the subtitle's first part. */
 val Track.artistLine: String

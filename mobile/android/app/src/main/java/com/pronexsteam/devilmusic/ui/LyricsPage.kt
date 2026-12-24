@@ -36,15 +36,17 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.pronexsteam.devilmusic.core.LyricLine
+import com.pronexsteam.devilmusic.data.Look
+import com.pronexsteam.devilmusic.data.Looks
 import com.pronexsteam.devilmusic.player.Playback
 import com.pronexsteam.devilmusic.t
 
 /** The words of the song: the line that is sung is bright, word by word where the timing is known; a tap goes there. */
 @Composable
 fun LyricsPage() {
-    LaunchedEffect(Playback.current?.id, Playback.phase) { Playback.readWords() }
     when (val words = Playback.words) {
         Playback.Words.Idle, Playback.Words.Loading -> Box(Modifier.fillMaxSize(), Alignment.Center) { Ring(null, size = 28.dp, color = Ink.soft) }
         Playback.Words.Missing -> Empty(Signs.words, t("No lyrics for this song"))
@@ -97,6 +99,9 @@ private fun Sung(line: LyricLine, now: Boolean, past: Boolean, position: State<D
     val glow by animateFloatAsState(if (now) 1f else 0f, tween(320), label = "line")
     var laid by remember(line) { mutableStateOf<TextLayoutResult?>(null) }
     val text = line.text.ifBlank { "\u266A" }
+    val look = Looks.now
+    val middle = look.side == Look.Side.center
+    val style = Type.sung.copy(fontSize = Type.sung.fontSize * look.scale, lineHeight = Type.sung.lineHeight * look.scale, fontFamily = LocalFace.current ?: Type.sung.fontFamily, textAlign = if (middle) TextAlign.Center else TextAlign.Start)
     // Where each timed word stands in the line.
     val spans = remember(line) {
         var from = 0
@@ -109,8 +114,8 @@ private fun Sung(line: LyricLine, now: Boolean, past: Boolean, position: State<D
     BasicText(
         text,
         Modifier.fillMaxWidth()
-            .graphicsLayer { val s = mix(0.94f, 1f, glow); scaleX = s; scaleY = s; transformOrigin = TransformOrigin(0f, 0.5f) }
-            .press(sink = 0.98f) { Playback.seek(line.start); if (!Playback.isPlaying) Playback.resume() }
+            .graphicsLayer { val s = mix(0.94f, 1f, glow); scaleX = s; scaleY = s; transformOrigin = TransformOrigin(if (middle) 0.5f else 0f, 0.5f) }
+            .press(sink = 0.98f, onLong = line.text.takeIf { it.isNotBlank() }?.let { { Nav.card = it } }) { Playback.seek(line.start); if (!Playback.isPlaying) Playback.resume() }
             .drawWithContent {
                 val layout = laid
                 val rest = if (past) 0.38f else 0.32f
@@ -130,7 +135,7 @@ private fun Sung(line: LyricLine, now: Boolean, past: Boolean, position: State<D
                 if (row > 0) clipRect(bottom = layout.getLineBottom(row - 1)) { drawText(layout, Ink.white) }
                 clipRect(top = layout.getLineTop(row), bottom = layout.getLineBottom(row)) { drawText(layout, Brush.horizontalGradient(0f to Ink.white, 1f to Color.Transparent, startX = x - soft * 0.3f, endX = x + soft)) }
             }
-            .padding(end = 10.dp),
-        style = Type.sung, onTextLayout = { laid = it },
+            .padding(end = if (middle) 0.dp else 10.dp),
+        style = style, onTextLayout = { laid = it },
     )
 }
