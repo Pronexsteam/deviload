@@ -44,7 +44,7 @@ Item {
         property color base: Qt.hsla(Math.max(0, Ui.redGoal.hslHue), 0.18, 0.075, 1)
         fragmentShader: "/shaders/hall.frag.qsb"
     }
-    MouseArea { anchors.fill: parent; enabled: root.seated; hoverEnabled: true; onWheel: event => event.accepted = true }
+    MouseArea { anchors.fill: parent; enabled: root.seated; hoverEnabled: true; onPressed: root.forceActiveFocus(); onWheel: event => event.accepted = true }
 
     component Key: Item {
         id: key
@@ -207,7 +207,8 @@ Item {
         }
         Rectangle { visible: !shell.flat; anchors.fill: parent; radius: 12; color: "transparent"; border.color: root.corner ? "#50ffffff" : "#1cffffff" }
         Bars { anchors.centerIn: parent; heard: false; side: root.corner ? 30 : 54; color: "white"; visible: deck.waiting && deck.wanted && !deck.trouble && !deck.over && late.done; Timer { id: late; property bool done: false; interval: 350; running: deck.waiting; onRunningChanged: if (running) done = false; onTriggered: done = true } }
-        Column { visible: !!deck.trouble; anchors.centerIn: parent; spacing: 14; width: parent.width - 40
+        // Over the bar of the film: what lies under it cannot be pressed.
+        Column { z: 2; visible: !!deck.trouble; anchors.centerIn: parent; spacing: 14; width: parent.width - 40
             Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; text: deck.trouble; color: "white"; font.pixelSize: root.corner ? 13 : 19 }
             Row { visible: !root.corner; anchors.horizontalCenter: parent.horizontalCenter; spacing: 10; z: 3
                 Key { visible: !!deck.gate; main: true; name: "person"; label: Bring.opening === "youtube" ? qsTr("Окно входа открыто") : qsTr("Войти в YouTube"); onClicked: Bring.admit("youtube", () => deck.retry()) }
@@ -236,7 +237,7 @@ Item {
             property bool on: false
             function start_() { on = true; rest = 1; if (root.corner || Kino.loose) { on = false; Kino.next() } else count.restart() }
             anchors.fill: parent; radius: shell.flat ? 0 : 12; color: "#c0080507"; opacity: on ? 1 : 0; visible: opacity > 0; Behavior on opacity { NumberAnimation { duration: 260 } }
-            Connections { target: Kino; function onRunChanged() { goon.on = false; count.stop() } }
+            Connections { target: Kino; function onRunChanged() { goon.on = false; count.stop() } function onBigChanged() { if (!Kino.big && goon.on) { goon.on = false; count.stop() } } }      // there is no room for it in the corner
             NumberAnimation { id: count; target: goon; property: "rest"; from: 1; to: 0; duration: 6000; onFinished: if (goon.on) { goon.on = false; Kino.next() } }
             MouseArea { anchors.fill: parent; hoverEnabled: true }
             Column { anchors.centerIn: parent; spacing: 14; width: Math.min(380, parent.width - 60)
@@ -247,6 +248,8 @@ Item {
                 Row { spacing: 10; Key { main: true; name: "play"; label: qsTr("Смотреть"); onClicked: { goon.on = false; count.stop(); Kino.next() } } Key { label: qsTr("Остаться"); onClicked: { goon.on = false; count.stop() } } } }
         }
     }
+    // Another film is looked for from here as well: the line stands above the screen, beside the window's own keys.
+    KinoSeek { id: line_; dark: true; x: root.hallX; y: 10; height: 38; width: Math.max(220, Math.min(560, root.hallWide, root.width - x - 170)); readonly property bool on: root.seated && !root.wide; enabled: on; opacity: on ? 1 : 0; visible: opacity > 0; Behavior on opacity { NumberAnimation { duration: 240 } } }
     property alias bar: bar
     readonly property bool dark: seated && gloom.opacity === 1
     function stir() { bar.stir() }

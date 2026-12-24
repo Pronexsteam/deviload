@@ -20,6 +20,7 @@ Item {
         property point last
         onPositionChanged: mouse => { if (Math.abs(mouse.x - last.x) + Math.abs(mouse.y - last.y) > 2) { last = Qt.point(mouse.x, mouse.y); root.stir() } }
         onExited: if (!over.hovered) root.awake = false
+        onPressed: root.hall.forceActiveFocus()      // the keys belong to the film again, not to the line of the search
         onClicked: { if (root.menu) { root.menu = ""; return } once.restart() }
         onDoubleClicked: mouse => { once.stop()
             // The sides jump, the middle opens the whole screen.
@@ -99,18 +100,18 @@ Item {
             anchors.right: parent.right; anchors.rightMargin: 60; anchors.bottom: bar.top; anchors.bottomMargin: 8
             readonly property var names: ({ 4320: "4320p 8K", 2160: "2160p 4K", 1440: "1440p 2K", 1080: "1080p HD", 720: "720p HD" })
             function lang(code) { return Sums.language(code) }
-            readonly property var back_: name => ({ icon: "left", name: name, value: "", run: () => root.menu = "main" })
+            readonly property var upward: name => ({ icon: "left", name: name, value: "", run: () => root.menu = "main" })
             readonly property string spoken: { const [code, to] = root.deck.cueFor.split(">"); return !code ? qsTr("Выкл") : lang(to || code) + (to ? qsTr(", перевод") : "") }
-            readonly property var list: root.menu === "main" ? (root.deck.levels.length ? [{ icon: "gear", name: qsTr("Качество"), value: (root.deck.wish ? "" : qsTr("Авто · ")) + (root.deck.level ? root.deck.level + "p" + (root.deck.fps > 40 ? root.deck.fps : "") : "…"), run: () => root.menu = "quality" }] : [])
+            readonly property var list: root.menu === "main" ? (root.deck.levels.length ? [{ icon: "gear", name: qsTr("Качество"), value: root.deck.switching ? root.deck.spareWanted + "p…" : (root.deck.wish ? "" : qsTr("Авто · ")) + (root.deck.level ? root.deck.level + "p" + (root.deck.fps > 40 ? root.deck.fps : "") : "…"), run: () => root.menu = "quality" }] : [])
                     .concat(root.deck.live || Room.mode ? [] : [{ icon: "speed", name: qsTr("Скорость"), value: root.deck.rate === 1 ? qsTr("Обычная") : root.deck.rate + "×", run: () => root.menu = "speed" }],
                         root.deck.voices.length > 1 ? [{ icon: "voice", name: qsTr("Озвучка"), value: lang(root.deck.voices.find(one => one.id === root.deck.voice)?.language ?? ""), run: () => root.menu = "voice" }] : [],
                         root.deck.texts.length ? [{ icon: "words", name: qsTr("Субтитры"), value: spoken, run: () => root.menu = "words" }] : [],
                         root.deck.facts?.even ? [{ icon: "tone", name: qsTr("Ровная громкость"), value: root.deck.even ? qsTr("Вкл") : qsTr("Выкл"), run: () => root.deck.level_(!root.deck.even) }] : [],
                         [{ icon: "skip", name: qsTr("Пропуск рекламы"), value: Kino.skips ? qsTr("Сам") : qsTr("По кнопке"), run: () => Kino.choose("skips", !Kino.skips) }])
-                : root.menu === "quality" ? [back_(qsTr("Качество")), { icon: root.deck.wish ? "" : "check", name: qsTr("Авто"), value: qsTr("по окну и сети"), run: () => { root.deck.choose(0); root.menu = "" } }].concat(root.deck.levels.map(one => ({ icon: one.level === root.deck.wish ? "check" : "", name: names[one.level] ?? one.level + "p", value: one.fps > 40 ? one.fps + qsTr(" к/с") : "", run: () => { root.deck.choose(one.level); root.menu = "" } })))
-                : root.menu === "speed" ? [back_(qsTr("Скорость"))].concat(Sums.SPEEDS.map(one => ({ icon: one === root.deck.rate ? "check" : "", name: one === 1 ? qsTr("Обычная") : one + "×", value: "", run: () => { root.deck.rate = one; root.menu = "" } })))
-                : root.menu === "voice" ? [back_(qsTr("Озвучка"))].concat(root.deck.voices.map((one, n) => ({ one: one, at: one.original ? -2 : one.language?.startsWith(Ui.language) ? -1 : n })).sort((a, b) => a.at - b.at).map(each => each.one).map(one => ({ icon: one.id === root.deck.voice ? "check" : "", name: lang(one.language), value: one.original ? qsTr("оригинал") : one.made ? qsTr("сделана машиной") : "", run: () => { root.deck.speakAs(one.id); root.menu = "" } })))
-                : root.menu === "words" ? [back_(qsTr("Субтитры")), { icon: root.deck.cueFor ? "" : "check", name: qsTr("Выключить"), value: "", run: () => { root.deck.speak(""); root.menu = "" } }]
+                : root.menu === "quality" ? [upward(qsTr("Качество")), { icon: root.deck.wish ? "" : "check", name: qsTr("Авто"), value: qsTr("по окну и сети"), run: () => { root.deck.choose(0); root.menu = "" } }].concat(root.deck.levels.map(one => ({ icon: one.level === root.deck.wish ? "check" : "", name: names[one.level] ?? one.level + "p", value: one.fps > 40 ? one.fps + qsTr(" к/с") : "", run: () => { root.deck.choose(one.level); root.menu = "" } })))
+                : root.menu === "speed" ? [upward(qsTr("Скорость"))].concat(Sums.SPEEDS.map(one => ({ icon: one === root.deck.rate ? "check" : "", name: one === 1 ? qsTr("Обычная") : one + "×", value: "", run: () => { root.deck.rate = one; root.menu = "" } })))
+                : root.menu === "voice" ? [upward(qsTr("Озвучка"))].concat(root.deck.voices.map((one, n) => ({ one: one, at: one.original ? -2 : one.language?.startsWith(Ui.language) ? -1 : n })).sort((a, b) => a.at - b.at).map(each => each.one).map(one => ({ icon: one.id === root.deck.voice ? "check" : "", name: lang(one.language), value: one.original ? qsTr("оригинал") : one.made ? qsTr("сделана машиной") : "", run: () => { root.deck.speakAs(one.id); root.menu = "" } })))
+                : root.menu === "words" ? [upward(qsTr("Субтитры")), { icon: root.deck.cueFor ? "" : "check", name: qsTr("Выключить"), value: "", run: () => { root.deck.speak(""); root.menu = "" } }]
                     .concat(root.deck.texts.some(one => one.code.split("-")[0] === Ui.language) ? [] : [{ icon: root.deck.cueFor === Ui.language ? "check" : "globe", name: { "en": "English", "es": "Español" }[Ui.language] ?? "Русский", value: qsTr("перевод"), run: () => { const one = root.deck.texts.find(one => !one.made && /^en/.test(one.code)) ?? root.deck.texts.find(one => !one.made) ?? root.deck.texts[0]; root.deck.speak(one.code, Ui.language); root.menu = "" } }],
                         Sums.languages(root.deck.texts).map(one => ({ icon: root.deck.cueFor === one.code + ">" ? "check" : "", name: lang(one.code), value: one.made ? qsTr("распознаны") : "", run: () => { root.deck.speak(one.code, ""); root.menu = "" } })),
                         [{ icon: "note", name: qsTr("Размер букв"), value: Math.round(look.size * 100) + " %", run: () => { look.size = look.size >= 1.5 ? 0.75 : look.size + 0.25; Store.set("kinoWordSize", look.size) } }]) : []
@@ -136,7 +137,7 @@ Item {
     // Advertising inside the film, marked by its viewers.
     Rectangle {
         id: skip
-        readonly property bool on: !!root.deck.ad && !Kino.skips
+        readonly property bool on: !!root.deck.ad && !Kino.skips && !root.menu
         anchors.right: parent.right; anchors.rightMargin: on ? 24 : -20; y: root.height - height - (root.up ? 100 : 30); width: words_.width + 34; height: 44; radius: 20; color: skipOver.hovered ? "#f0ffffff" : "#e0ffffff"; opacity: on ? 1 : 0; visible: opacity > 0
         Behavior on opacity { NumberAnimation { duration: 200 } } Behavior on anchors.rightMargin { NumberAnimation { duration: 320; easing.type: Easing.OutCubic } } Behavior on y { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
         property var last: null
@@ -149,7 +150,7 @@ Item {
     // It was skipped by itself: the way back.
     Rectangle {
         id: back_
-        readonly property bool on: !!root.deck.missed
+        readonly property bool on: !!root.deck.missed && !root.menu      // the menu opens over the same corner
         anchors.right: parent.right; anchors.rightMargin: on ? 24 : -20; y: root.height - height - (root.up ? 100 : 30); width: told_.width + again_.width + 34; height: 44; radius: 22; color: "#d9161618"; opacity: on ? 1 : 0; visible: opacity > 0
         Behavior on opacity { NumberAnimation { duration: 167 } } Behavior on anchors.rightMargin { NumberAnimation { duration: 250; easing.type: Easing.OutCubic } } Behavior on y { NumberAnimation { duration: 167; easing.type: Easing.OutCubic } }
         HoverHandler { onHoveredChanged: root.deck.linger(hovered) }

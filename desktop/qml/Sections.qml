@@ -125,7 +125,7 @@ Item {
         readonly property bool beside: true
         x: 6; y: Ui.browY; width: 72; height: Ui.rung
         Accessible.role: Accessible.Button; Accessible.name: root.now[2] + root.now[3] + ". " + tip; Accessible.onPressAction: root.open = !root.open
-        Gem { anchors.fill: parent; radius: 16; body: 1; hand: above; press: hit; chosen: root.open }
+        Gem { anchors.fill: parent; radius: 16; body: 1; light: root.overFilm ? 0 : Ui.light ? 1 : 0; ink: root.overFilm ? "#ffffff" : Ui.ink; hand: above; press: hit; chosen: root.open }
         Spot { name: "badge" }
         Icon { anchors.horizontalCenter: parent.horizontalCenter; y: 6; side: 24; stir: above.hovered; name: "s-" + root.now[1] + "-1"; ink: root.overFilm ? "white" : "ink" }
         Row { anchors.horizontalCenter: parent.horizontalCenter; y: 32; spacing: 3

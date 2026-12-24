@@ -672,7 +672,6 @@
  "Что вы смотрели": "What you watched",
  "Обновить витрину": "Refresh the front page",
  "Оживлять под мышкой": "Come alive under the mouse",
- "Помнить, что я смотрю": "Remember what I watch",
  "Вернуть всё, что я скрыл": "Bring back everything I hid",
  "Прошлый": "Previous",
  "Следующий": "Next",
@@ -1958,5 +1957,11 @@
  "Эквалайзер, настроения и диджей": "Equalizer, moods and DJ",
  "Скачана. Нужен только перезапуск": "Downloaded. It only needs a restart",
  "Плеер перезапустится сам, всё останется на месте": "The player restarts by itself, everything stays in place",
- "Скачайте её на странице выпуска": "Get it on the release page"
+ "Скачайте её на странице выпуска": "Get it on the release page",
+ "Это качество сейчас не открылось": "This quality did not open",
+ "Вы искали: ": "You searched for: ",
+ "Убрать из истории поиска": "Remove from search history",
+ "Очистить историю поиска": "Clear search history",
+ "История поиска очищена": "Search history cleared",
+ "Помнить, что я смотрю и ищу": "Remember what I watch and search"
 }

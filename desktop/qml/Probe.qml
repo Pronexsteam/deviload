@@ -93,7 +93,8 @@ QtObject {
             saving: titles(Perks.saving), part: +Perks.part.toFixed(2), saved: Perks.saved, kind: Perks.kind, polite: Perks.polite, skipping: Perks.skipping, discord: Perks.discord,
             sleeping: Perks.sleeping, dj: Dj.on, often: Dj.often, letters: Verse.letters,
             planet: planet ? { at: planet.at, ring: +planet.ring.toFixed(3), front: word(planet.front) } : null,
-            apps: one("type=Sections")?.open ?? false, mini: small.visible, shown: home.visible, film: Kino.film?.id ?? "", kino: Kino.page.name, loads: Loads.page,
+            apps: one("type=Sections")?.open ?? false, mini: small.visible, shown: home.visible, film: Kino.film?.id ?? "", kino: Kino.page.name, hall: Kino.big, level: Kino.deck?.level ?? 0, gate: Kino.deck?.gate ?? "", opening: Bring.opening, typing: home.typing,
+            advised: Array.from(Kino.advised).map(one => one.reason), sought: Kino.asked.map(one => one.text), asked: Ui.asked.map(one => one.text), hints: one("type=Advice")?.list ?? [], loads: Loads.page,
             room: !!one("type=RoomBody"), vault: Vault.only || Vault.kind, cut: Cut.editing, morph: Morph.only,
         }
     }

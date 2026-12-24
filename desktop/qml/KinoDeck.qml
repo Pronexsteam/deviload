@@ -47,7 +47,7 @@ Item {
         quiet(one); quiet(two); sound.stop(); sound.source = ""; place = Kino.from; wanted = true; cueFor = ""
         how.stalls = []; how.held = 0; how.since = Date.now(); how.calm = 60000; how.most = 0; prepared = ""; told = false
         if (!film) return
-        const want = Sums.level([{ level: 2160 }, { level: 1440 }, { level: 1080 }, { level: 720 }, { level: 480 }], screenTall, wish, 0, 0)
+        const want = wish || Sums.level([{ level: 2160 }, { level: 1440 }, { level: 1080 }, { level: 720 }, { level: 480 }], screenTall, 0, 0, 0)
         Core.call("cinemaFilm", { id: film.id, height: want, at: place, slot: front.slot, what: "both", voice: "", even: even, fresh: !!fresh }, (got, error) => {
             if (me?.turn !== mine) return
             if (!got || got.refused) { waiting = false; if (/sign in|bot|cookies/i.test(got?.reason ?? "") || !got && /sign in|login|403|429|limit/i.test(error ?? "") || got?.refused === "LOGIN_REQUIRED" || !got?.account && /age|member/i.test(got?.reason ?? "")) gate = got?.account || !got && Bring.own.youtube ? "again" : "guest"
@@ -185,20 +185,22 @@ Item {
     }
 
     // ---- Quality
-    function choose(height) { wish = height; Store.set("kinoHeight", height); how.most = 0; how.stalls = []; settleLevel() }
+    /// Chosen by hand: whatever was being changed by itself gives way to it.
+    function choose(height) { wish = height; Store.set("kinoHeight", height); how.most = 0; how.stalls = []; if (spareWanted) { swap.stop(); giveUp.stop(); spareWanted = 0; asks++; quiet(spare) } settleLevel() }
+    property int asks: 0
     function settleLevel(speed) { const to = Sums.level(levels, screenTall, wish, speed ?? 0, wish ? 0 : how.most); if (to && to !== level) turnTo(to) }
     function turnTo(height) {
         if (spareWanted || live || !facts || over) return
-        const mine = turn, me = root, film = Kino.film.id; spareWanted = height
+        const mine = turn, ask = ++asks, me = root, film = Kino.film.id; spareWanted = height
         Core.call("cinemaFilm", { id: film, height: height, at: place + 0.5, slot: spare.slot, what: "picture" }, got => {
-            if (me?.turn !== mine) return
-            if (!got?.picture || spareWanted !== height) { spareWanted = 0; return }
+            if (me?.turn !== mine || ask !== asks) return
+            if (!got?.picture) { spareWanted = 0; if (wish) Music.said(qsTr("Это качество сейчас не открылось")); return }
             spareLevel = got.level; spareFps = got.fps; spare.source = got.picture; spare.player.play(); giveUp.restart()
         })
     }
     property int spareLevel: 0
     property int spareFps: 0
-    Timer { id: giveUp; interval: 20000; onTriggered: if (root.spareWanted) { root.spareWanted = 0; root.quiet(root.spare) } }
+    Timer { id: giveUp; interval: 20000; onTriggered: if (root.spareWanted) { root.spareWanted = 0; root.asks++; root.quiet(root.spare); if (root.wish) Music.said(qsTr("Это качество сейчас не открылось")) } }
     // The new picture gets a moment to catch the clock before it is shown.
     Timer { id: swap; interval: 300; onTriggered: {
         if (!root.spareWanted) return

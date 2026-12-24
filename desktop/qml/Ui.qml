@@ -1,5 +1,6 @@
 pragma Singleton
 import QtQuick
+import "kino.mjs" as Sums
 
 // Colours, and where the listener is: a trail of pages to go back through.
 QtObject {
@@ -156,6 +157,10 @@ QtObject {
     property var storySeen: Array.from(Store.get("storySeen") ?? [])
     function sawStory(stretch) { const key = stretch + ":" + new Date().toDateString(); if (!storySeen.includes(key)) { storySeen = storySeen.concat([key]).slice(-9); Store.set("storySeen", storySeen) } }
     property var trail: []
+    // What was looked for in the music: [{ text, when }], the latest first.
+    property var asked: Array.from(Store.get("asked") ?? [])
+    function note(text) { asked = Sums.noted(asked, text, Date.now()); Store.set("asked", asked) }
+    function unask(text) { const had = asked; asked = text ? asked.filter(one => one.text !== text) : []; Store.set("asked", asked); if (!text) Music.undo(qsTr("История поиска очищена"), () => { asked = had; Store.set("asked", had) }) }
     property Item under: null      // the button or the field the pointer is on
     property string side: ""       // "", "queue", "sound"
     // The settings and one's own theme belong to every program: they remember from which one they were asked for.

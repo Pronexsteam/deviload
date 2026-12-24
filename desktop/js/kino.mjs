@@ -76,7 +76,7 @@ export function liking(one) {
     // Half an hour of a three hour film says more than a minute clip watched to its end.
     return 0.2 + 0.7 * part + 0.35 * Math.min(1, Math.log(1 + (one.spent || 0) / 60) / Math.log(61)) + ((one.times || 1) > 1 ? 0.2 : 0);
 }
-export function taste(past, subs, nope, now) {
+export function taste(past, subs, nope, now, asked) {
     const channels = new Map(), themes = new Map(), add = (map, key, value) => { if (key) map.set(key, (map.get(key) ?? 0) + value) };
     for (const one of past) {
         // What was watched three weeks ago counts for half.
@@ -85,6 +85,8 @@ export function taste(past, subs, nope, now) {
         for (const word of words(one.item.title)) add(themes, word, value);
     }
     for (const one of subs) add(channels, one.id, 1.2);
+    // What was looked for is wanted too, if less surely than what was watched.
+    for (const one of (asked ?? []).slice(0, 30)) for (const word of words(one.text)) add(themes, word, 0.7 * Math.pow(0.5, Math.max(0, now - one.when) / DAY / 10));
     for (const word of nope?.words ?? []) add(themes, word, -1.5);
     // One repeated word is a theme, a word met once is chance.
     for (const [word, value] of themes) themes.set(word, value > 0 ? Math.tanh(value / 2.2) : Math.max(-1, value));
@@ -104,6 +106,22 @@ export function seeds(past, now, count) {
     }
     return out;
 }
+/// The searches worth asking for again: the latest ones, and none older than a week.
+export function wishes(asked, now, count) { return (asked ?? []).filter(one => now - one.when < 7 * DAY).slice(0, count).map(one => ({ text: one.text, worth: 0.9 * Math.pow(0.5, Math.max(0, now - one.when) / DAY / 3) })) }
+// ---- What was looked for: [{ text, when }], the latest first
+export function noted(asked, text, now) {
+    text = String(text ?? "").replace(/\s+/g, " ").trim().slice(0, 120);
+    if (!text || /^https?:|^www\./i.test(text)) return asked;
+    const key = text.toLowerCase();
+    return [{ text: text, when: now }].concat(asked.filter(one => one.text.toLowerCase() !== key)).slice(0, 100);
+}
+/// What stands under the line of a search. Nothing typed yet: the last searches. Then those of them that begin a word the same way, and the site's advice.
+export function hints(past, found, typed) {
+    const text = String(typed ?? "").trim().toLowerCase();
+    if (!text) return past.slice(0, 8);
+    const own = past.filter(one => (" " + one.toLowerCase()).includes(" " + text)).slice(0, 3), had = new Set(own.map(one => one.toLowerCase()));
+    return own.concat(Array.from(found ?? []).filter(one => !had.has(String(one).toLowerCase()))).slice(0, 8);
+}
 /// How well one video fits the taste, without where it came from.
 export function fit(item, mind) {
     const of = words(item.title);
@@ -112,7 +130,7 @@ export function fit(item, mind) {
     return (mind.channels.get(item.channelId) ?? 0) * 0.9 + sum / Math.sqrt(Math.max(2, of.length)) * 0.8;
 }
 /// Puts what was found in the order of the viewer's taste.
-/// sources: [{ items, worth, why, title, id }], why: "like" (neighbours of a watched one), "sub" (a channel of one's own), "topic".
+/// sources: [{ items, worth, why, title, id }], why: "like" (neighbours of a watched one), "sub" (a channel of one's own), "wish" (found by a search of one's own), "kept" (the last storefront), "topic".
 /// about: { now, watched: Map id -> { part, when }, shown: { id: times }, nope: { ids, channels } }
 export function advise(sources, mind, about, count) {
     const found = new Map();
@@ -121,11 +139,11 @@ export function advise(sources, mind, about, count) {
         if (source.why !== "sub" && !(mind.channels.get(item.channelId) > 0.2) && cheap(item)) return;
         const seen = about.watched.get(item.id);
         if (seen && (seen.part > 0.6 || about.now - seen.when < 3 * DAY)) return;
-        const value = (source.why === "sub" ? 0.75 : source.why === "topic" ? 0.3 : 0.9) * source.worth / (1 + place / 9);
+        const like = source.why === "like" ? 1 : 0, value = ({ sub: 0.75, topic: 0.3, wish: 0.6, kept: 0.6 }[source.why] ?? 0.9) * source.worth / (1 + place / 9);
         const old = found.get(item.id);
         // Met beside several liked films: each time it is a stronger sign than any place in a list.
-        if (old) { old.near += value * 0.8; old.hits++; if (value > old.best) { old.best = value; old.source = source } }
-        else found.set(item.id, { item: item, near: value, best: value, hits: 1, source: source });
+        if (old) { old.near += value * 0.8; old.hits += like; if (value > old.best) { old.best = value; old.source = source } }
+        else found.set(item.id, { item: item, near: value, best: value, hits: like, source: source });
     });
     const all = [];
     for (const one of found.values()) {
@@ -157,9 +175,11 @@ export function advise(sources, mind, about, count) {
 }
 function reason(one, odd, mind) {
     if (one.source.why === "sub") return qsTr("Новое на вашем канале");
+    if (one.source.why === "kept" && one.item.reason) return one.item.reason;
     if (odd && one.own < 0.2) return qsTr("Попробуйте другое");
     if ((mind.channels.get(one.item.channelId) ?? 0) > 0.35) return qsTr("Канал, который вы смотрите");
     if (one.hits > 2) return qsTr("Рядом с ") + one.hits + qsTr(" вашими видео");
+    if (one.source.why === "wish") return qsTr("Вы искали: ") + one.source.title.slice(0, 40);
     if (one.source.why === "like") return qsTr("После «") + (one.source.title.length > 34 ? one.source.title.slice(0, 33).trim() + "…" : one.source.title) + "»";
     return one.source.title;
 }

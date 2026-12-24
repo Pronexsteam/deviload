@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Dialogs
 import "export.mjs" as Papers
+import "kino.mjs" as Sums
 import QtQuick.Window
 import QtQuick.Effects
 import QtQuick.Controls.Basic
@@ -269,17 +270,18 @@ Window {
                     id: field
                     x: 40; width: parent.width - (text ? 116 : 84); height: parent.height; background: null; color: Ui.ink; font.pixelSize: 14; maximumLength: 120; selectByMouse: true
                     placeholderText: qsTr("Треки, исполнители, альбомы"); placeholderTextColor: Ui.soft; selectionColor: Ui.glow(0.6)
-                    onTextEdited: { tips.chosen = -1; tips.mine = Files.near(text, 3); if (text.trim().length > 1) think.restart(); else { think.stop(); tips.list = [] } }
+                    onTextEdited: { tips.chosen = -1; tips.whole = false; if (!text.trim()) return tips.open(); tips.mine = Files.near(text, 3); if (text.trim().length > 1) think.restart(); else { think.stop(); tips.found = [] } tips.list = Sums.hints(tips.past, tips.found, text) }
+                    onPressed: if (!tips.on) tips.open()
                     onAccepted: { const own = tips.mine.length; if (tips.chosen >= 0 && tips.chosen < own) tips.play(tips.chosen); else home.find(tips.chosen >= own ? tips.list[tips.chosen - own] : text) }
-                    Keys.onDownPressed: tips.chosen = Math.min(tips.mine.length + tips.list.length - 1, tips.chosen + 1)
+                    Keys.onDownPressed: if (tips.on) tips.chosen = Math.min(tips.mine.length + tips.list.length - 1, tips.chosen + 1); else tips.open()
                     Keys.onUpPressed: tips.chosen = Math.max(-1, tips.chosen - 1)
                     Keys.onEscapePressed: { tips.list = []; tips.mine = []; focus = false }
                     onActiveFocusChanged: if (activeFocus) { selectAll(); Qt.callLater(() => Files.near("  ready  ", 0)) }
-                    Timer { id: think; interval: 160; onTriggered: { const asked = field.text.trim(); Core.call("suggest", { value: asked, language: Ui.language }, data => { if (asked === field.text.trim() && field.activeFocus) tips.list = (data ?? []).slice(0, 8) }) } }
+                    Timer { id: think; interval: 160; onTriggered: { const asked = field.text.trim(); Core.call("suggest", { value: asked, language: Ui.language }, data => { if (asked === field.text.trim() && field.activeFocus) { tips.found = Array.from(data ?? []); tips.list = Sums.hints(tips.past, tips.found, asked) } }) } }
                 }
                 // The song that plays around is looked for from the same place as any other.
                 Press { id: heard; anchors.right: parent.right; anchors.rightMargin: 3; anchors.verticalCenter: parent.verticalCenter; name: "s-ear-0"; side: 22; ink: "ink"; tip: qsTr("Что играет? Узнать песню на слух"); onClicked: Ui.ear() }
-                Press { anchors.right: heard.left; anchors.verticalCenter: parent.verticalCenter; visible: !!field.text; name: "close"; side: 18; tip: qsTr("Очистить"); onClicked: { field.clear(); tips.list = []; tips.mine = []; field.forceActiveFocus() } }
+                Press { anchors.right: heard.left; anchors.verticalCenter: parent.verticalCenter; visible: !!field.text; name: "close"; side: 18; tip: qsTr("Очистить"); onClicked: { field.clear(); field.forceActiveFocus(); tips.open() } }
             }
             // A friend to listen with is one press away.
             Glass { width: Ui.brow; height: Ui.brow; radius: Ui.brow / 2; behind: blurred
@@ -339,13 +341,19 @@ Window {
         Glass {
             id: tips
             property var list: []
+            readonly property var past: Ui.asked.map(one => one.text)      // what was looked for before
+            property var found: []           // what the network advised last
+            property bool whole: false       // only the past is shown
+            readonly property bool clears: whole && list.length > 1
+            function open() { think.stop(); found = []; mine = []; chosen = -1; whole = true; list = Sums.hints(past, [], "") }
+            onPastChanged: if (list.length) list = whole ? Sums.hints(past, [], "") : Sums.hints(past, found, field.text)
             property var mine: []            // songs the listener has: they stand above the network's advice, and a press plays them
             property int chosen: -1
             function play(n) { Music.play(mine, n); list = []; mine = []; field.focus = false }
             readonly property bool on: list.length + mine.length > 0 && field.activeFocus && !Ui.view
             enabled: on; opacity: on ? 1 : 0; visible: opacity > 0; Behavior on opacity { NumberAnimation { duration: 160 } }
             clip: true; Behavior on height { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
-            x: seek.x + Ui.brow + 8; y: Ui.browY + Ui.brow + (on ? 8 : -4); Behavior on y { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } } width: bar.width; height: Math.max(40, list.length * 40 + mine.length * 52) + 16; radius: 20; behind: blurred; dark: 1
+            x: seek.x + Ui.brow + 8; y: Ui.browY + Ui.brow + (on ? 8 : -4); Behavior on y { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } } width: bar.width; height: Math.max(40, list.length * 40 + mine.length * 52 + (clears ? 44 : 0)) + 16; radius: 20; behind: blurred; dark: 1
             Column {
                 x: 8; y: 8; width: parent.width - 16
                 Repeater {
@@ -371,13 +379,23 @@ Window {
                         id: tip
                         required property string modelData
                         required property int index
+                        readonly property bool old: tips.past.includes(modelData)
                         width: parent.width; height: 40; color: "transparent"
                         Gem { anchors.fill: parent; radius: 12; body: 0; hand: tipOver; lit: tips.chosen === tip.index + tips.mine.length || tipOver.hovered }
-                        Icon { x: 10; anchors.verticalCenter: parent.verticalCenter; name: "search"; ink: "soft"; side: 16 }
-                        Text { x: 38; anchors.verticalCenter: parent.verticalCenter; text: tip.modelData; color: Ui.ink; font.pixelSize: 14; textFormat: Text.PlainText }
+                        Icon { x: 10; anchors.verticalCenter: parent.verticalCenter; name: tip.old ? "clock" : "search"; ink: "soft"; side: 16 }
+                        Text { x: 38; width: parent.width - (tip.old ? 78 : 50); elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter; text: tip.modelData; color: Ui.ink; font.pixelSize: 14; textFormat: Text.PlainText }
                         HoverHandler { id: tipOver; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: home.find(tip.modelData) }
+                        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: home.find(tip.modelData) }
+                        Press { visible: tip.old; anchors.right: parent.right; anchors.rightMargin: 5; anchors.verticalCenter: parent.verticalCenter; name: "close"; side: 14; pad: 16; tip: qsTr("Убрать из истории поиска"); onClicked: Ui.unask(tip.modelData) }
                     }
+                }
+                Item {
+                    visible: tips.clears; width: parent.width; height: 44
+                    Rectangle { x: 10; y: 4; width: parent.width - 20; height: 1; color: Ui.line }
+                    Gem { y: 8; width: parent.width; height: 36; radius: 12; body: 0; hand: wiping }
+                    Text { x: 38; y: 8; height: 36; verticalAlignment: Text.AlignVCenter; text: qsTr("Очистить историю поиска"); color: Ui.soft; font.pixelSize: 13 }
+                    HoverHandler { id: wiping; cursorShape: Qt.PointingHandCursor }
+                    TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: Ui.unask("") }
                 }
             }
         }
@@ -387,7 +405,7 @@ Window {
     function find(text) {
         text = text.trim()
         if (!text) return
-        field.text = text; tips.list = []; tips.mine = []; think.stop(); field.focus = false
+        Ui.note(text); field.text = text; tips.list = []; tips.mine = []; think.stop(); field.focus = false
         if (Ui.page.name === "search") Ui.swap("search", { text: text }); else Ui.open("search", { text: text })
     }
 
@@ -537,7 +555,7 @@ Window {
     Shortcut { context: Qt.ApplicationShortcut; sequences: ["Left"]; enabled: !home.typing; onActivated: if (home.telling) tale.item.go(tale.item.at - 1); else if (home.viewing) cinema.item.step(-5); else if (home.projecting) seats.item.jump(-5); else if (home.cutting) Cut.step(-1); else Music.seek(Music.position - 5) }
     Shortcut { context: Qt.ApplicationShortcut; sequences: ["Ctrl+Right"]; onActivated: home.viewing ? cinema.item.go(1) : home.watching ? Kino.next() : Music.next() }
     Shortcut { context: Qt.ApplicationShortcut; sequences: ["Ctrl+Left"]; onActivated: home.viewing ? cinema.item.go(-1) : home.watching ? Kino.before() : Music.back() }
-    Shortcut { context: Qt.ApplicationShortcut; sequences: ["Ctrl+F", qsTr("Ctrl+А")]; onActivated: if (Ui.section === "cinema") { Kino.big = false; Ui.view = ""; Qt.callLater(() => Kino.seeking()) } else Ui.search() }
+    Shortcut { context: Qt.ApplicationShortcut; sequences: ["Ctrl+F", qsTr("Ctrl+А")]; onActivated: if (Ui.section === "cinema") { if (!home.watching || Kino.wide || home.visibility === Window.FullScreen) Kino.big = false; Ui.view = ""; Qt.callLater(() => Kino.seeking()) } else Ui.search() }
     Shortcut { context: Qt.ApplicationShortcut; sequences: ["Ctrl+K", qsTr("Ctrl+Л")]; onActivated: deeds.opened ? deeds.close() : deeds.open() }
     Shortcut { context: Qt.ApplicationShortcut; sequences: ["Ctrl+V", qsTr("Ctrl+М")]; enabled: !home.typing; onActivated: if (!home.take(System.copied())) Music.said(qsTr("В буфере нет ссылки на песню или плейлист")) }
     Shortcut { context: Qt.ApplicationShortcut; sequences: ["Alt+Left", "Back"]; onActivated: home.goBack() }
