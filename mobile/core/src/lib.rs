@@ -61,6 +61,7 @@ mod canvas;
 mod clips;
 mod desktop_sync;
 mod dj;
+mod ear;
 mod home;
 mod library;
 mod lrc;
@@ -74,6 +75,7 @@ mod ttml;
 pub use accounts::WebCookie;
 pub use desktop_sync::SyncSummary;
 pub use home::{HomePage, HomeShelf, HomeShelfKind};
+pub use ear::HeardSong;
 pub use dj::{BeatGrid, FadeLevels, MixPlan, SmartShuffle};
 pub use library::{ImportSummary, LibrarySnapshot, Playlist, SyncedList};
 pub use sound::EqualizerPreset;
@@ -543,6 +545,14 @@ pub async fn canvas_file(title: String, artist: String, album: Option<String>) -
     let dir = engine_dir()?;
     tauri::async_runtime::spawn_blocking(move || canvas::fetch(&dir, &title, &artist, album.as_deref().unwrap_or("")).map(|file| file.to_string_lossy().into_owned()))
         .await.map_err(|_| CoreError::Failed { message: "Canvas is unavailable".into() })
+}
+
+/// Names the song in a few seconds of sound (16 kHz, mono, signed 16-bit little-endian; ear.rs). None when it is
+/// silent or unknown. Only a fingerprint leaves the phone.
+#[uniffi::export]
+pub async fn recognize_song(sound: Vec<u8>) -> Result<Option<HeardSong>, CoreError> {
+    tauri::async_runtime::spawn_blocking(move || ear::recognize(&sound)).await
+        .map_err(|_| CoreError::Failed { message: "Could not recognize the song. Try again closer to the music.".into() })?.map_err(CoreError::from_message)
 }
 
 /// Stops waiting for a song the listener has moved away from.
