@@ -7,6 +7,7 @@ import com.pronexsteam.devilmusic.core.start
 import com.pronexsteam.devilmusic.data.Covers
 import com.pronexsteam.devilmusic.data.Downloads
 import com.pronexsteam.devilmusic.data.Library
+import com.pronexsteam.devilmusic.data.OldLibrary
 import com.pronexsteam.devilmusic.data.Settings
 import com.pronexsteam.devilmusic.player.Playback
 import kotlinx.coroutines.CoroutineScope
@@ -24,10 +25,14 @@ class DevilApp : Application() {
         startFailure = runCatching {
             // The screen tests run on a computer, where the core needs no certificate store of Android's.
             if (Build.FINGERPRINT != "robolectric") NativeCore.attach(this)
-            start(File(filesDir, "DevilMusic").path)
+            val home = File(filesDir, "DevilMusic")
+            // The app before 1.0 kept its songs elsewhere: they move before the core reads its own list.
+            if (!Settings.oldLibraryTaken && OldLibrary.isHere(filesDir)) runCatching { OldLibrary.takeDownloads(filesDir, File(home, "offline")) }.onFailure { Log.w(TAG, "old downloads", it) }
+            start(home.path)
         }.exceptionOrNull()?.also { Log.e(TAG, "the core did not start", it) }?.let { it.message ?: it.javaClass.simpleName }
         if (startFailure == null) {
             Library.load()
+            if (!Settings.oldLibraryTaken) Library.takeOld(filesDir)
             Downloads.begin()
         }
         Playback.load(this)

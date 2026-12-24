@@ -33,6 +33,8 @@ object Settings {
     /** The page is lit by the cover of the song. */
     var coverLight by flag("look.coverLight", true)
     var bestQuality by flag("sound.best", true)
+    /** The library of the app before 1.0 has been brought over. */
+    var oldLibraryTaken by flag("old.library", false)
 
     fun choose(key: String) {
         val found = equalizerPresets().firstOrNull { it.key == key } ?: return

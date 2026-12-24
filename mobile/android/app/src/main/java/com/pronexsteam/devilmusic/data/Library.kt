@@ -5,10 +5,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.pronexsteam.devilmusic.DevilApp
 import com.pronexsteam.devilmusic.core.*
+import com.pronexsteam.devilmusic.t
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 
 /**
  * The library as the pages see it. The core keeps it (library.json, the desktop's music profile format) and answers
@@ -25,6 +27,17 @@ object Library {
     private val turn: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1)
 
     fun load() = change { librarySnapshot() }
+
+    /** Brings over what the app before 1.0 kept, once. What cannot be brought now is tried again at the next start. */
+    fun takeOld(files: File) {
+        if (!OldLibrary.isHere(files)) { Settings.oldLibraryTaken = true; return }
+        DevilApp.scope.launch {
+            try {
+                withContext(turn) { OldLibrary.profile(files, t("Library"))?.let { importLibrary(it, false).snapshot } }?.let(::publish)
+                Settings.oldLibraryTaken = true
+            } catch (error: Exception) { message = Core.words(error) }
+        }
+    }
 
     private fun change(work: () -> LibrarySnapshot) {
         DevilApp.scope.launch {
