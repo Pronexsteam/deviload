@@ -30,8 +30,27 @@ const MINIMUM: usize = 4;
 const HITS: &str = "VLPL4fGSI1pDJn61unMfmrUSz68RT8IFFnks";
 const POPULAR_GENRES: [&str; 5] = ["VLPL4fGSI1pDJn77aK7sAW2AT0oOzo5inWY8", "VLPL4fGSI1pDJn4fmCoF1vKHLtivI0f9yHiF", "VLPL4fGSI1pDJn4rBU0RHnR6-b1_uE20CzRH",
     "VLPL4fGSI1pDJn5LOptOQixqnzXNGjNXAgYY", "VLPL4fGSI1pDJn5O8siDeZuI_4hbk6JWtTX1"];
-const SLOTS: [&str; 7] = ["home", "charts", "trending", "similar", "genre", "live", "covers"];
+const SLOTS: [&str; 8] = ["home", "charts", "trending", "similar", "genre", "live", "covers", "world"];
 const PRIORITY: [&str; 7] = ["home", "charts", "genre", "similar", "live", "trending", "covers"];
+
+/// The genres of the world home, each with a song whose radio stands for it. Nothing here depends on a country: neither
+/// a chart nor the place of the connection has a say. The names are English; the app says them in its own language.
+pub(crate) const WORLD: [(&str, &str); 12] = [("World pop", "J7p4bzqLvCw"), ("Rock", "BSTsnWoslP4"), ("Hip-hop", "zlJ0Aj9y67c"), ("Electronic", "xAgv1mAyxr8"),
+    ("Alternative", "9RfVp-GhKfs"), ("Disco and funk", "4D7u5KF7SP8"), ("Metal", "CHIWNDAwTqQ"), ("R&B and soul", "VqQeT7wKqvs"), ("Indie", "pqrUQrAcfo4"),
+    ("K-pop", "HaEYUJ2aRHs"), ("Jazz", "ryA6eHZNnXY"), ("New classical", "2MHsDNV9lgY")];
+
+/// Which home is asked for: YouTube Music's for a guest or an account, or the one of the world.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Source { Guest, Account, World }
+impl Source {
+    pub(crate) fn of(account: bool) -> Self { if account { Self::Account } else { Self::Guest } }
+    fn key(self, language: &str) -> String { format!("{language}|{}", match self { Self::Guest => "guest", Self::Account => "account", Self::World => "world" }) }
+}
+
+/// The genres for today: another place in the list each day, so the page is not the same all week.
+fn genres_of(day: u64, count: usize) -> Vec<(&'static str, &'static str)> {
+    (0..count.min(WORLD.len())).map(|n| WORLD[(day as usize * 5 + n) % WORLD.len()]).collect()
+}
 
 /// What a home shelf is; the app names the listener's shelves in its own language and shows the catalog's titles.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, uniffi::Enum)]
@@ -391,7 +410,7 @@ fn release_artists(listening: &library::Listening, pages: &HashMap<String, Strin
 // ---------------------------------------------------------------------------------------------------------------
 // Composing the page
 
-fn compose(dir: &Path, language: &str, account: bool) -> HomePage {
+fn compose(dir: &Path, language: &str, source: Source) -> HomePage {
     let listening = library::listening();
     let now_ms = now_seconds() as f64 * 1000.0;
     let mut shelves = Vec::new();
@@ -411,7 +430,7 @@ fn compose(dir: &Path, language: &str, account: bool) -> HomePage {
     for (kind, items) in personal_shelves(&listening, &mut shown_ids, now_ms) {
         shelves.push(HomeShelf { kind, title: String::new(), subject: None, items, more: None });
     }
-    let key = format!("{language}|{}", if account { "account" } else { "guest" });
+    let key = source.key(language);
     let catalog = catalog_for(dir, &key);
     let signed_in = catalog.as_ref().is_some_and(|catalog| catalog.signed_in);
     if !signed_in {
@@ -427,7 +446,7 @@ fn compose(dir: &Path, language: &str, account: bool) -> HomePage {
 }
 
 /// The home as it can be shown at once: the library's shelves and the kept catalog shelves, with no request.
-pub(crate) fn cached(dir: &Path, language: &str, account: bool) -> HomePage { compose(dir, language, account) }
+pub(crate) fn cached(dir: &Path, language: &str, source: Source) -> HomePage { compose(dir, language, source) }
 
 async fn pause(milliseconds: u64) {
     let _ = tauri::async_runtime::spawn_blocking(move || std::thread::sleep(Duration::from_millis(milliseconds))).await;
@@ -460,9 +479,9 @@ async fn find(requests: &mut Requests, query: &str, filter: SearchFilter, langua
     result.ok()
 }
 
-async fn load_catalog(dir: &Path, key: &str, language: &str, account: bool, favourite: Option<Favourite>) -> Option<Catalog> {
+async fn load_catalog(dir: &Path, key: &str, language: &str, source: Source, favourite: Option<Favourite>) -> Option<Catalog> {
     // Requests are handed out before anything is sent, so the count never depends on what answers first.
-    let mut costs: HashMap<&str, u32> = HashMap::from([("home", 1), ("charts", 1), ("genre", 1), ("trending", 1)]);
+    let mut costs: HashMap<&str, u32> = if source == Source::World { HashMap::new() } else { HashMap::from([("home", 1), ("charts", 1), ("genre", 1), ("trending", 1)]) };
     if let Some(favourite) = &favourite {
         costs.insert("similar", if favourite.id.is_empty() { 3 } else { 2 });
         costs.insert("live", 1);
@@ -476,10 +495,12 @@ async fn load_catalog(dir: &Path, key: &str, language: &str, account: bool, favo
     let mut requests = Requests { left: REQUEST_LIMIT, stopped: false };
     let mut catalog = Catalog { key: key.to_owned(), at: now_seconds(), signed_in: false, slots: HashMap::new(), memory: true };
 
-    requests.left -= 1;
-    let home = crate::home_feed(language.into(), account).await;
-    requests.note(&home);
-    let home = home.ok();
+    let home = if source == Source::World { None } else {
+        requests.left -= 1;
+        let home = crate::home_feed(language.into(), source == Source::Account).await;
+        requests.note(&home);
+        home.ok()
+    };
     catalog.signed_in = home.as_ref().is_some_and(|feed| feed.signed_in);
     let served_home = home.as_ref().map(|feed| served(&feed.shelves, HomeShelfKind::Served)).unwrap_or_default();
     catalog.slots.insert("home".into(), if catalog.signed_in { served_home } else { guest_home(served_home) });
@@ -541,6 +562,20 @@ async fn load_catalog(dir: &Path, key: &str, language: &str, account: bool, favo
             }
         }
     }
+    if source == Source::World {
+        // What the listener's own artist left of the budget goes to genres.
+        let mut shelves = Vec::new();
+        for (name, seed) in genres_of(now_seconds() / 86_400, budget as usize) {
+            if !requests.may() { break; }
+            requests.left -= 1;
+            let result = crate::catalog("radio".into(), seed.into(), language.into(), None, None, None, false).await;
+            requests.note(&result);
+            pause(150).await;
+            let songs: Vec<MediaItem> = result.map(|page| items_of(&page)).unwrap_or_default().into_iter().filter(|item| item.kind == ItemKind::Song).collect();
+            if songs.len() >= MINIMUM { shelves.push(kept(HomeShelfKind::Genre, name, None, &songs, None)); }
+        }
+        catalog.slots.insert("world".into(), shelves);
+    }
     // Nothing arrived at all (offline, or YouTube refusing): keep what was there.
     if SLOTS.iter().all(|name| catalog.slots.get(*name).is_none_or(Vec::is_empty)) { return None; }
     write(&dir.join(CATALOG_FILE), &catalog);
@@ -585,21 +620,21 @@ async fn refresh_releases(dir: &Path, language: &str, listening: &library::Liste
 
 /// Refreshes what is stale (unless `force`) and answers the whole home. One refresh at a time: a second caller
 /// gets the page as it stands.
-pub(crate) async fn load(dir: PathBuf, language: String, account: bool, force: bool) -> HomePage {
-    let key = format!("{language}|{}", if account { "account" } else { "guest" });
-    if LOADING.swap(true, Ordering::AcqRel) { return compose(&dir, &language, account); }
+pub(crate) async fn load(dir: PathBuf, language: String, source: Source, force: bool) -> HomePage {
+    let key = source.key(&language);
+    if LOADING.swap(true, Ordering::AcqRel) { return compose(&dir, &language, source); }
     let listening = library::listening();
     let favourites = top_artists(&listening, now_seconds() as f64 * 1000.0, 6);
     let stale = force || catalog_for(&dir, &key).is_none_or(|catalog| !is_fresh(&catalog, now_seconds()));
     if stale {
         let favourite = favourites.iter().find(|favourite| favourite.seed.is_some()).or(favourites.first()).cloned();
-        load_catalog(&dir, &key, &language, account, favourite).await;
+        load_catalog(&dir, &key, &language, source, favourite).await;
     }
     if !favourites.is_empty() || listening.collections.iter().any(|item| item.kind == ItemKind::Artist) {
         refresh_releases(&dir, &language, &listening, &favourites).await;
     }
     LOADING.store(false, Ordering::Release);
-    compose(&dir, &language, account)
+    compose(&dir, &language, source)
 }
 
 #[cfg(test)]
@@ -613,6 +648,21 @@ mod tests {
         let mut song = item(id, ItemKind::Song, title, artist);
         song.artists = vec![artist.into()];
         song
+    }
+
+    #[test]
+    fn genres_of_the_world_change_every_day_and_never_repeat() {
+        let names = |day| genres_of(day, 4).into_iter().map(|genre| genre.0).collect::<Vec<_>>();
+        assert_eq!(names(0), ["World pop", "Rock", "Hip-hop", "Electronic"]);
+        assert_ne!(names(0), names(1));
+        for day in 0..30 { assert_eq!(genres_of(day, 12).iter().map(|genre| genre.1).collect::<HashSet<_>>().len(), 12); }
+        assert_eq!(genres_of(3, 99).len(), WORLD.len());
+        assert!(WORLD.iter().all(|(name, seed)| !name.is_empty() && seed.len() == 11));
+    }
+
+    #[test]
+    fn every_home_is_kept_apart() {
+        assert_eq!([Source::of(false).key("ru"), Source::of(true).key("ru"), Source::World.key("ru")], ["ru|guest", "ru|account", "ru|world"]);
     }
 
     #[test]

@@ -19,6 +19,13 @@ name = "uniffi-bindgen-swift"
 path = "src/bin/uniffi-bindgen-swift.rs"
 required-features = ["bindgen"]
 
+# The Kotlin bindings generator for the Android app, also only on the build machine:
+# cargo run --features bindgen --bin uniffi-bindgen -- generate --library <libdevil_music_core.so> --language kotlin --out-dir <dir>
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+required-features = ["bindgen"]
+
 [features]
 bindgen = ["uniffi/cli"]
 
@@ -42,6 +49,13 @@ reqwest = { version = "0.13", default-features = false, features = ["blocking", 
 httpdate = "1"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 sha2 = "=0.10.9"
+
+# On Android the HTTP client checks certificates with the system's trust store through rustls-platform-verifier, which
+# needs the app's context once (src/android.rs) and its Kotlin half (mobile/android/app/libs).
+# The Android library is built with `cargo rustc --lib --crate-type cdylib`, so the iPhone build stays as it is.
+[target.'cfg(target_os = "android")'.dependencies]
+rustls-platform-verifier = "0.7"
+jni = "0.22"
 
 [dev-dependencies]
 # The shared modules' own tests write temporary files.

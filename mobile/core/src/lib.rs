@@ -55,6 +55,8 @@ mod youtube_library;
 
 // The core's own: sign-in files from the app's web view, the library store, LRC lines, crate items for the above.
 mod accounts;
+#[cfg(target_os = "android")]
+mod android;
 mod canvas;
 mod clips;
 mod desktop_sync;
@@ -780,13 +782,28 @@ pub fn step_speed(rate: f64, up: bool) -> f64 { sound::step_speed(rate, up) }
 /// The home at once, with no request: the library's shelves and the catalog shelves kept from the last refresh.
 #[uniffi::export]
 pub fn home_page_cached(language: String, account: bool) -> Result<HomePage, CoreError> {
-    Ok(home::cached(&engine_dir()?, &language, account))
+    Ok(home::cached(&engine_dir()?, &language, home::Source::of(account)))
 }
 
 /// The home composed as on the desktop, refreshing what is stale (`force` refreshes the catalog shelves now).
 #[uniffi::export]
 pub async fn home_page(language: String, account: bool, force: bool) -> Result<HomePage, CoreError> {
-    Ok(home::load(engine_dir()?, language, account, force).await)
+    Ok(home::load(engine_dir()?, language, home::Source::of(account), force).await)
+}
+
+/// The home of the world as it can be shown at once, with no request.
+#[uniffi::export]
+pub fn home_world_cached(language: String) -> Result<HomePage, CoreError> { Ok(home::cached(&engine_dir()?, &language, home::Source::World)) }
+
+/// The home of the world: the library's shelves, what is close to the favourite artist, and genres of the whole world
+/// that change every day. No charts and nothing that follows a country.
+#[uniffi::export]
+pub async fn home_world(language: String, force: bool) -> Result<HomePage, CoreError> { Ok(home::load(engine_dir()?, language, home::Source::World, force).await) }
+
+/// The genres of the world, each as a mix that opens and plays like any other. The names are English.
+#[uniffi::export]
+pub fn world_genres() -> Vec<MediaItem> {
+    home::WORLD.iter().map(|(name, seed)| MediaItem { id: format!("RDAMVM{seed}"), kind: ItemKind::Mix, title: (*name).into(), subtitle: String::new(), artists: vec![], artwork_url: format!("https://i.ytimg.com/vi/{seed}/hqdefault.jpg"), duration_seconds: None, video_id: Some((*seed).into()) }).collect()
 }
 
 /// Records a song in Recently played (at most 80, newest first).

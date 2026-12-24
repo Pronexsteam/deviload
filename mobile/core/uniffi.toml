@@ -5,3 +5,17 @@ module_name = "DevilMusicCore"
 ffi_module_name = "DevilMusicCoreFFI"
 ffi_module_filename = "DevilMusicCoreFFI"
 generate_immutable_records = true
+
+# Kotlin bindings for the Compose app (mobile/android).
+[bindings.kotlin]
+package_name = "com.pronexsteam.devilmusic.core"
+cdylib_name = "devil_music_core"
+generate_immutable_records = true
+android = true
+android_cleaner = true
+kotlin_target_version = "2.2.0"
+
+# An exception already has a `message` in Kotlin.
+[bindings.kotlin.rename]
+"CoreError.Limited.message" = "reason"
+"CoreError.Failed.message" = "reason"
