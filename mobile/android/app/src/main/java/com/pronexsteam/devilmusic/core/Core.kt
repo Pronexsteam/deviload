@@ -3,6 +3,7 @@ package com.pronexsteam.devilmusic.core
 import com.pronexsteam.devilmusic.Words
 import com.pronexsteam.devilmusic.t
 import kotlinx.coroutines.CancellationException
+import org.rustls.platformverifier.CertificateVerifier
 
 /**
  * The Rust core (mobile/core) as the app uses it. Every call is a deliberate action of the listener: nothing here
@@ -30,7 +31,8 @@ object Core {
     /** Words for an error, from the core's own message when it has one. */
     fun words(error: Throwable): String = when (error) {
         is CoreException.Limited -> error.reason
-        is CoreException.Failed -> error.reason
+        // A refused certificate looks like a broken network from the core; the real reason is said with it.
+        is CoreException.Failed -> CertificateVerifier.refusal?.let { "${error.reason}\n$it" } ?: error.reason
         is CoreException.NotStarted -> t("Devil Music is still starting")
         is CoreException.Cancelled, is CancellationException -> t("Cancelled")
         else -> error.message ?: error.javaClass.simpleName

@@ -18,8 +18,8 @@ android {
         applicationId = "dev.devilmusic.androidproof"
         minSdk = 26
         targetSdk = 36
-        versionCode = 100
-        versionName = "1.0.0"
+        versionCode = 101
+        versionName = "1.0.1"
         ndk { abiFilters += "arm64-v8a" }
     }
     signingConfigs {
@@ -93,8 +93,6 @@ dependencies {
     implementation("androidx.media3:media3-session:$media3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     implementation("net.java.dev.jna:jna:5.18.1@aar")
-    // The Kotlin half of rustls-platform-verifier: the core's HTTP client checks certificates through it.
-    implementation(files("libs/rustls-platform-verifier-0.2.0-classes.jar"))
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.18.1")
     testImplementation("androidx.compose.ui:ui-test-junit4:$compose")

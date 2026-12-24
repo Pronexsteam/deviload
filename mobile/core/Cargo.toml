@@ -51,7 +51,7 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 sha2 = "=0.10.9"
 
 # On Android the HTTP client checks certificates with the system's trust store through rustls-platform-verifier, which
-# needs the app's context once (src/android.rs) and its Kotlin half (mobile/android/app/libs).
+# needs the app's context once (src/android.rs) and its Kotlin half (org/rustls/platformverifier in mobile/android/app).
 # The Android library is built with `cargo rustc --lib --crate-type cdylib`, so the iPhone build stays as it is.
 [target.'cfg(target_os = "android")'.dependencies]
 rustls-platform-verifier = "0.7"

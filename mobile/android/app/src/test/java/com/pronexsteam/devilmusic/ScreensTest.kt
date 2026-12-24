@@ -27,7 +27,9 @@ import java.io.File
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "ru-w412dp-h892dp-420dpi")
-open class ScreensTest(private val device: String = "") {
+open class ScreensTest {
+    /** Goes before the names of the pictures. */
+    protected open val device = ""
     @get:Rule val rule = createAndroidComposeRule<MainActivity>()
     private val folder = File(System.getProperty("shots") ?: "build/shots").apply { mkdirs() }
 
@@ -83,5 +85,5 @@ open class ScreensTest(private val device: String = "") {
 }
 
 /** An 11-inch tablet (1200x1920 at 240 dpi), upright and on its side. */
-@Config(sdk = [35], qualifiers = "ru-w800dp-h1280dp-port-hdpi") class ScreensTestTablet : ScreensTest("tablet-")
-@Config(sdk = [35], qualifiers = "ru-w1280dp-h800dp-land-hdpi") class ScreensTestTabletWide : ScreensTest("wide-")
+@Config(sdk = [35], qualifiers = "ru-w800dp-h1280dp-port-hdpi") class ScreensTestTablet : ScreensTest() { override val device = "tablet-" }
+@Config(sdk = [35], qualifiers = "ru-w1280dp-h800dp-land-hdpi") class ScreensTestTabletWide : ScreensTest() { override val device = "wide-" }
