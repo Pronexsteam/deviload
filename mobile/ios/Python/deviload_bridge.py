@@ -20,7 +20,8 @@ import threading
 import time
 import zipfile
 
-_state = {"path": None, "cache": None, "updated": None, "bundled": None}
+# streams: the app can put an HLS stream into an MP4 itself (Android), so those formats count like plain files.
+_state = {"path": None, "cache": None, "updated": None, "bundled": None, "streams": False}
 _previews = {}
 _previews_lock = threading.Lock()
 PREVIEW_LIFETIME = 20 * 60
@@ -57,6 +58,11 @@ def is_direct(fmt):
 
 def is_hls(fmt):
     return _protocol(fmt) in HLS
+
+
+def is_usable(fmt):
+    """What the app can keep, join or take the sound out of."""
+    return is_direct(fmt) or (_state["streams"] and is_hls(fmt))
 
 
 def is_audio_only(fmt):
@@ -112,7 +118,7 @@ def _fit(fmt, height, rank):
     codec, then the higher bitrate."""
     h = _height(fmt)
     fits = not height or not h or h <= height
-    return (fits, h if fits else -h, -(rank if rank is not None else 9), fmt.get("tbr") or fmt.get("vbr") or 0)
+    return (fits, h if fits else -h, -(rank if rank is not None else 9), is_direct(fmt), fmt.get("tbr") or fmt.get("vbr") or 0)
 
 
 def _best(formats, key):
@@ -130,7 +136,7 @@ def choose(formats, mode, height=None):
     formats = [f for f in formats or [] if f.get("format_id") and (is_direct(f) or is_hls(f))]
     if not formats:
         return None
-    direct = [f for f in formats if is_direct(f)]
+    direct = [f for f in formats if is_usable(f)]
 
     def plan(kind, compatible=True, **ids):
         chosen = [f for f in formats if f["format_id"] in ids.values()]
@@ -144,13 +150,13 @@ def choose(formats, mode, height=None):
     if mode == "audio":
         aac = [f for f in direct if is_audio_only(f) and _apple_sound(f) and audio_rank(f) == 0]
         if aac:
-            return plan("single", format=_best(aac, lambda f: (f.get("abr") or f.get("tbr") or 0))["format_id"])
+            return plan("single", format=_best(aac, lambda f: (is_direct(f), f.get("abr") or f.get("tbr") or 0))["format_id"])
         mp3 = [f for f in direct if is_audio_only(f) and audio_rank(f) == 1]
         if mp3:
-            return plan("single", format=_best(mp3, lambda f: (f.get("abr") or f.get("tbr") or 0))["format_id"])
+            return plan("single", format=_best(mp3, lambda f: (is_direct(f), f.get("abr") or f.get("tbr") or 0))["format_id"])
         unknown = [f for f in direct if is_audio_only(f) and _apple_sound(f)]
         if unknown:
-            return plan("single", format=_best(unknown, lambda f: (f.get("abr") or f.get("tbr") or 0))["format_id"])
+            return plan("single", format=_best(unknown, lambda f: (is_direct(f), f.get("abr") or f.get("tbr") or 0))["format_id"])
         # AAC over HLS in MP4 pieces (SoundCloud): yt-dlp joins the pieces into a plain .m4a.
         hls_aac = [f for f in formats if is_hls(f) and is_audio_only(f) and f.get("ext") == "m4a" and audio_rank(f) == 0]
         if hls_aac:
@@ -158,7 +164,7 @@ def choose(formats, mode, height=None):
         # An MP4 with sound: the app keeps only its sound (the smallest picture is enough).
         muxed = [f for f in direct if has_both(f) and _apple_video(f) and audio_rank(f) in (0, 2)]
         if muxed:
-            return plan("extract", format=min(muxed, key=lambda f: (_height(f) or 1 << 20, f.get("tbr") or 0))["format_id"])
+            return plan("extract", format=min(muxed, key=lambda f: (not is_direct(f), _height(f) or 1 << 20, f.get("tbr") or 0))["format_id"])
         others = [f for f in formats if is_audio_only(f)]
         if others:
             pick = _best(others, lambda f: (is_direct(f), f.get("abr") or f.get("tbr") or 0))
@@ -191,7 +197,7 @@ def heights(formats):
     """The picture heights an iPhone can save, tallest first."""
     found = set()
     for f in formats or []:
-        if is_direct(f) and _apple_video(f) and not is_audio_only(f) and _height(f):
+        if is_usable(f) and _apple_video(f) and not is_audio_only(f) and _height(f):
             found.add(_height(f))
     return sorted(found, reverse=True)
 
@@ -248,6 +254,11 @@ def _options(**extra):
     return options
 
 
+def _only(format_id):
+    """A yt-dlp format selector that takes exactly this format (an id may hold characters its format language uses)."""
+    return lambda context: (f for f in context["formats"] if f["format_id"] == format_id)
+
+
 def _entry(info):
     """The video of an answer; for a list (a post with several videos), its first one."""
     count = 1
@@ -287,6 +298,7 @@ def configure(argument):
         with _previews_lock:
             _previews.clear()
     _state["cache"] = argument.get("cache")
+    _state["streams"] = bool(argument.get("streams"))
     try:
         import certifi
 
@@ -398,7 +410,8 @@ def download(argument):
                 if os.path.exists(cancel_path):
                     raise DownloadCancelled("Cancelled")
                 state["index"] = index
-                ydl.params["format"] = format_id
+                # The selector is made once, when YoutubeDL starts: params["format"] set now would change nothing.
+                ydl.format_selector = _only(format_id)
                 ydl.params["outtmpl"] = {"default": os.path.join(folder, "%s.%d.%%(ext)s" % (job, index))}
                 result = ydl.process_ie_result(ydl.sanitize_info(copy.deepcopy(entry), True), download=True)
                 path = None

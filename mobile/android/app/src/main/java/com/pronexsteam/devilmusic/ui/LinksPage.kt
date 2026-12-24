@@ -64,6 +64,7 @@ import com.pronexsteam.devilmusic.data.LinkDownloads
 import com.pronexsteam.devilmusic.data.LinkJob
 import com.pronexsteam.devilmusic.data.LinkPreview
 import com.pronexsteam.devilmusic.data.LinkState
+import com.pronexsteam.devilmusic.data.PythonEngine
 import com.pronexsteam.devilmusic.t
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -74,6 +75,7 @@ fun LinksPageView() {
     // The clipboard may be looked at only while the app has the focus.
     val focused = LocalWindowInfo.current.isWindowFocused
     LaunchedEffect(focused) { if (focused) LinkDownloads.checkClipboard() }
+    LaunchedEffect(Unit) { delay(600); PythonEngine.warm() }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val half = maxWidth * 0.48f
         val beside = maxWidth >= 600.dp
@@ -108,7 +110,7 @@ private fun AskPart(beside: Boolean) {
             }
             problem != null -> Words(problem, Type.body, under, lines = 5)
             LinkDownloads.offered -> Words(t("A link is on the clipboard."), Type.small, under, color = Ink.soft, lines = 2)
-            LinkDownloads.jobs.isEmpty() -> Words(t("YouTube links, as a video or only the sound. In another app tap Share and choose Deviload."), Type.small, under, color = Ink.faint, lines = 4)
+            LinkDownloads.jobs.isEmpty() -> Words(t("YouTube, TikTok, Instagram and many more, as a video or only the sound. In another app tap Share and choose Deviload."), Type.small, under, color = Ink.faint, lines = 4)
         }
     }
 }
@@ -151,7 +153,7 @@ private fun Card(card: LinkPreview, beside: Boolean) {
 @Composable
 private fun Picture(card: LinkPreview, modifier: Modifier) =
     Box(modifier.aspectRatio(16f / 9f)) {
-        Still(card.picture, 480, Modifier.fillMaxSize(), RoundedCornerShape(16.dp), if (card.heights.isEmpty()) Signs.note else Signs.film, 40.dp)
+        Still(card.picture, 480, Modifier.fillMaxSize(), RoundedCornerShape(16.dp), if (card.hasVideo) Signs.film else Signs.note, 40.dp)
         card.seconds?.let {
             val pill = Modifier.align(Alignment.BottomEnd).padding(9.dp).clip(CircleShape).background(Color(0xB3000000))
             Words(timeText(it), Type.digits, pill.padding(horizontal = 9.dp, vertical = 4.dp))
@@ -173,8 +175,8 @@ private fun Choice(card: LinkPreview) {
         for (height in heights) Chip("${height}p", LinkDownloads.quality == height) { LinkDownloads.quality = height }
     }
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
-        if (card.heights.isNotEmpty()) Capsule(t("Video file"), Modifier.weight(1f), Signs.film, main = true) { LinkDownloads.download(soundOnly = false) }
-        if (card.hasSound) Capsule(t("Audio"), Modifier.weight(1f), Signs.note, main = card.heights.isEmpty()) { LinkDownloads.download(soundOnly = true) }
+        if (card.hasVideo) Capsule(t("Video file"), Modifier.weight(1f), Signs.film, main = true) { LinkDownloads.download(soundOnly = false) }
+        if (card.hasSound) Capsule(t("Audio"), Modifier.weight(1f), Signs.note, main = !card.hasVideo) { LinkDownloads.download(soundOnly = true) }
     }
 }
 

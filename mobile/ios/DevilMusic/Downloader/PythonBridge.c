@@ -3,7 +3,11 @@
 // to the Caches folder (the bundle is read-only and signed), and the app keeps its own signal handlers.
 #include "PythonBridge.h"
 
+#ifdef __APPLE__
 #include <Python/Python.h>
+#else  // Android includes this file from mobile/android/python/bridge.c
+#include <Python.h>
+#endif
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>

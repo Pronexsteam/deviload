@@ -5,3 +5,6 @@ local.properties
 # Built from mobile/core by tools/build.sh
 app/src/main/jniLibs/
 app/src/main/java/com/pronexsteam/devilmusic/core/devil_music_core.kt
+# Made by tools/python.sh
+app/src/main/assets/python.zip
+app/src/main/assets/python.txt

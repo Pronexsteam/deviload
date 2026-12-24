@@ -9,11 +9,12 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.MediaExtractorCompat
 import androidx.media3.muxer.BufferInfo
 import androidx.media3.muxer.Mp4Muxer
+import com.pronexsteam.devilmusic.t
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.ByteBuffer
 
-/** Puts a picture and its sound, which YouTube keeps in two files, into one MP4. Nothing is converted. */
+/** Puts a picture and its sound, which sites keep in two files, into one MP4, or takes the sound out of a video. Nothing is converted. */
 @OptIn(UnstableApi::class)
 object MediaJoiner {
     /** The mark of a frame that stands by itself is the same number in the reader and in the writer. */
@@ -27,17 +28,17 @@ object MediaJoiner {
         init {
             reader.setDataSource(Uri.fromFile(file), 0)
             val place = (0 until reader.trackCount).firstOrNull { reader.getTrackFormat(it).getString("mime").orEmpty().startsWith(kind) }
-            checkNotNull(place) { "no $kind in the downloaded file" }
+            checkNotNull(place) { if (kind == "audio/") t("This video has no sound.") else "no picture in the downloaded file" }
             reader.selectTrack(place)
             format = MediaFormatUtil.createFormatFromMediaFormat(reader.getTrackFormat(place))
         }
     }
 
     /** `stopped` is asked between samples: true leaves the work unfinished and the answer is false. */
-    fun join(context: Context, picture: File, sound: File, output: File, stopped: () -> Boolean): Boolean {
+    fun join(context: Context, picture: File?, sound: File, output: File, stopped: () -> Boolean): Boolean {
         val sources = ArrayList<Source>(2)
         try {
-            sources += Source(context, picture, "video/")
+            if (picture != null) sources += Source(context, picture, "video/")
             sources += Source(context, sound, "audio/")
             val muxer = Mp4Muxer.Builder(FileOutputStream(output)).build()
             try {
@@ -61,4 +62,14 @@ object MediaJoiner {
             return true
         } finally { for (source in sources) source.reader.release() }
     }
+
+    /** A stream kept as it was sent (MPEG-TS): many players refuse it until it lies in an MP4. */
+    fun isStream(file: File): Boolean = file.inputStream().use { input ->
+        val head = ByteArray(188 * 3)
+        var got = 0
+        while (got < head.size) { val count = input.read(head, got, head.size - got); if (count < 0) return false; got += count }
+        head[0] == SYNC && head[188] == SYNC && head[376] == SYNC
+    }
+
+    private const val SYNC: Byte = 0x47
 }

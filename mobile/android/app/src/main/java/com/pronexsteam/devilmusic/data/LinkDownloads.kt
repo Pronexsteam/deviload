@@ -24,17 +24,19 @@ import com.pronexsteam.devilmusic.t
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.RandomAccessFile
 import java.util.UUID
 
 /** The card shown after a link is pasted. */
 data class LinkPreview(
     val url: String, val videoId: String, val title: String, val uploader: String, val site: String,
-    val seconds: Double?, val picture: String, val heights: List<Int>, val hasSound: Boolean,
+    val seconds: Double?, val picture: String, val heights: List<Int>, val hasSound: Boolean, val hasVideo: Boolean = heights.isNotEmpty(),
 )
 
 enum class LinkState { QUEUED, RUNNING, FAILED, FINISHED, CANCELLED }
@@ -54,7 +56,8 @@ data class LinkJob(
 
 /**
  * Downloads by link: a link in, its card, then the queue, one at a time. The core brings YouTube's picture and sound,
- * they are joined here and land in Download/Deviload, where every app of the phone sees them.
+ * yt-dlp (PythonEngine) those of every other site; they are joined here and land in Download/Deviload, where every
+ * app of the phone sees them.
  */
 object LinkDownloads {
     val jobs = mutableStateListOf<LinkJob>()
@@ -134,7 +137,15 @@ object LinkDownloads {
             LinkPreview(route.url, route.videoId, info.title, info.uploader, "YouTube", info.durationSeconds?.toDouble(), info.thumbnailUrl, info.heights.map { it.toInt() }, info.hasSound)
         }
         is LinkRoute.YouTubeOther -> error(t("YouTube playlists and channels can't be downloaded yet. Share a single video."))
-        is LinkRoute.Site -> error(t("This site can't be downloaded here yet. YouTube links work."))
+        is LinkRoute.Site -> {
+            val found = PythonEngine.call("probe", JSONObject().put("url", route.url))
+            val heights = found.optJSONArray("heights")?.let { list -> (0 until list.length()).map(list::getInt) }.orEmpty()
+            val video = found.optJSONObject("video")
+            LinkPreview(
+                route.url, "", found.text("title"), found.text("uploader"), found.text("site"), found.optDouble("duration").takeIf { it > 0 }, found.text("thumbnail"),
+                heights, hasSound = found.optJSONObject("audio") != null, hasVideo = video != null && video.text("ext") !in SOUNDS,
+            )
+        }
         else -> error(t("There is no link in this text."))
     }
 
@@ -173,7 +184,7 @@ object LinkDownloads {
     fun cancel(id: String) {
         if (find(id)?.isActive != true) return
         change(id) { it.copy(state = LinkState.CANCELLED, step = null, speed = 0.0) }
-        if (running == id) runCatching { mediaCancel(id) } else DevilApp.scope.launch(disk) { work(id).deleteRecursively() }
+        if (running == id) { runCatching { mediaCancel(id) }; DevilApp.scope.launch(disk) { runCatching { File(work(id), "cancel").createNewFile() } } } else DevilApp.scope.launch(disk) { work(id).deleteRecursively() }
         save()
     }
 
@@ -236,38 +247,109 @@ object LinkDownloads {
         val folder = work(id)
         fun stopped() = find(id)?.state != LinkState.RUNNING
         try {
-            withContext(Dispatchers.IO) { folder.mkdirs() }
-            val files = mediaDownload(id, job.videoId, job.soundOnly, job.wanted.toUInt(), folder.path)
+            withContext(Dispatchers.IO) { folder.mkdirs(); File(folder, "cancel").delete() }
+            val (ready, height) = if (job.videoId.isEmpty()) fromSite(job, folder, ::stopped) else fromYouTube(job, folder, ::stopped)
             if (stopped()) throw CoreException.Cancelled()
-            val picture = files.videoPath?.let(::File)
-            val sound = files.audioPath?.let(::File)
-            val ready = when {
-                job.soundOnly -> sound
-                picture == null || sound == null || files.muxed -> picture
-                else -> {
-                    change(id) { it.copy(step = t("Joining picture and sound"), part = 1f) }
-                    val joined = File(folder, "joined.mp4")
-                    if (!withContext(Dispatchers.IO) { MediaJoiner.join(app, picture, sound, joined, ::stopped) }) throw CoreException.Cancelled()
-                    joined
-                }
-            } ?: error(t("Could not download"))
             change(id) { it.copy(step = t("Saving the file"), part = 1f) }
-            val (place, name) = withContext(Dispatchers.IO) { keep(ready, job.title, job.soundOnly) }
+            val (place, name) = withContext(Dispatchers.IO) { keep(ready, find(id)?.title ?: job.title, job.soundOnly) }
             val size = ready.length()
-            change(id) { it.copy(state = LinkState.FINISHED, place = place.toString(), name = name, size = size, height = files.height.toInt(), part = 1f, step = null, speed = 0.0) }
+            change(id) { it.copy(state = LinkState.FINISHED, place = place.toString(), name = name, size = size, height = height, part = 1f, step = null, speed = 0.0) }
             find(id)?.let { LinkService.finished(app, it) }
         } catch (error: Exception) {
             if (error is CancellationException) throw error
-            if (error !is CoreException.Cancelled) Log.w(DevilApp.TAG, "link", error)
+            val cancelled = error is CoreException.Cancelled || error is PythonEngine.Cancelled
+            if (!cancelled) Log.w(DevilApp.TAG, "link", error)
             // Stopped by the listener, or already asked for again: the state they chose stays.
             if (!stopped()) change(id) {
-                it.copy(state = if (error is CoreException.Cancelled) LinkState.CANCELLED else LinkState.FAILED, error = Core.words(error), step = null, speed = 0.0)
+                it.copy(state = if (cancelled) LinkState.CANCELLED else LinkState.FAILED, error = Core.words(error), step = null, speed = 0.0)
             }
         }
         // A failed one keeps its parts, so that another try goes on from them.
         val state = find(id)?.state
         if (state != LinkState.FAILED && state != LinkState.QUEUED) withContext(Dispatchers.IO) { folder.deleteRecursively() }
     }
+
+    /** YouTube, through the core: the finished file and the height of its picture. */
+    private suspend fun fromYouTube(job: LinkJob, folder: File, stopped: () -> Boolean): Pair<File, Int> {
+        val files = mediaDownload(job.id, job.videoId, job.soundOnly, job.wanted.toUInt(), folder.path)
+        val picture = files.videoPath?.let(::File)
+        val sound = files.audioPath?.let(::File)
+        val ready = when {
+            job.soundOnly -> sound
+            picture == null || sound == null || files.muxed -> picture
+            else -> joined(job.id, picture, sound, folder, stopped)
+        }
+        return (ready ?: error(t("Could not download"))) to files.height.toInt()
+    }
+
+    /** Every other site, through yt-dlp. */
+    private suspend fun fromSite(job: LinkJob, folder: File, stopped: () -> Boolean): Pair<File, Int> {
+        val lines = File(folder, "progress.jsonl")
+        withContext(Dispatchers.IO) { lines.delete() }
+        val argument = JSONObject().put("job", "file").put("url", job.url).put("mode", if (job.soundOnly) "audio" else "video").put("dir", folder.path)
+            .put("progress", lines.path).put("cancel", File(folder, "cancel").path)
+        if (!job.soundOnly && job.wanted > 0) argument.put("height", job.wanted)
+        val follower = DevilApp.scope.launch { follow(lines, job.id) }
+        val done = try { PythonEngine.call("download", argument) } finally { follower.cancel() }
+        if (stopped()) throw CoreException.Cancelled()
+        change(job.id) { it.copy(title = it.title.ifEmpty { done.text("title") }, uploader = it.uploader.ifEmpty { done.text("uploader") }) }
+        val files = done.optJSONArray("files")?.let { list -> (0 until list.length()).map { File(list.getString(it)) } }.orEmpty()
+        val plan = done.optJSONObject("plan")
+        val first = files.firstOrNull() ?: error(t("The download did not finish."))
+        val ready = when {
+            plan?.text("kind") == "pair" && files.size > 1 -> joined(job.id, first, files[1], folder, stopped)
+            plan?.text("kind") == "extract" -> {
+                change(job.id) { it.copy(step = t("Taking out the sound"), part = 1f) }
+                joined(job.id, null, first, folder, stopped)
+            }
+            withContext(Dispatchers.IO) { MediaJoiner.isStream(first) } -> try { joined(job.id, first.takeIf { !job.soundOnly }, first, folder, stopped) } catch (error: IllegalStateException) {
+                // Not every stream fits into an MP4: then it is kept as it came.
+                Log.w(DevilApp.TAG, "stream", error); first
+            }
+            else -> first
+        }
+        return ready to (plan?.optInt("height") ?: 0)
+    }
+
+    private suspend fun joined(id: String, picture: File?, sound: File, folder: File, stopped: () -> Boolean): File {
+        if (picture != null) change(id) { it.copy(step = t("Joining picture and sound"), part = 1f) }
+        val output = File(folder, if (picture == null) "sound.m4a" else "joined.mp4")
+        if (!withContext(Dispatchers.IO) { MediaJoiner.join(app, picture, sound, output, stopped) }) throw CoreException.Cancelled()
+        return output
+    }
+
+    /** Reads the lines yt-dlp writes about its way until the download ends. */
+    private suspend fun follow(lines: File, id: String) {
+        var place = 0L
+        while (true) {
+            delay(400)
+            val last = withContext(Dispatchers.IO) {
+                runCatching {
+                    RandomAccessFile(lines, "r").use { file ->
+                        file.seek(place)
+                        val fresh = ByteArray((file.length() - place).toInt()).also(file::readFully)
+                        // Half a line waits for its other half.
+                        val whole = fresh.lastIndexOf('\n'.code.toByte()) + 1
+                        place += whole
+                        fresh.decodeToString(0, whole).lines().lastOrNull { it.contains("\"downloading\"") }?.let(::JSONObject)
+                    }
+                }.getOrNull()
+            } ?: continue
+            val total = last.optDouble("total", 0.0)
+            val received = last.optDouble("downloaded", 0.0)
+            val parts = last.optInt("parts", 1).coerceAtLeast(1)
+            val within = if (total > 0) (received / total).coerceIn(0.0, 1.0) else 0.0
+            change(id) {
+                if (it.state != LinkState.RUNNING) it
+                else it.copy(received = received.toLong(), total = total.toLong(), speed = last.optDouble("speed", 0.0).takeIf { speed -> speed > 0 } ?: 0.0, part = ((last.optInt("part") + within) / parts).toFloat())
+            }
+        }
+    }
+
+    /** A word of an answer; JSON's null is no word. */
+    private fun JSONObject.text(name: String) = if (isNull(name)) "" else optString(name)
+
+    private val SOUNDS = setOf("mp3", "m4a", "aac", "ogg", "oga", "opus", "wav", "flac", "weba")
 
     private fun told(id: String, received: Long, total: Long, now: Long) {
         val job = find(id)?.takeIf { it.state == LinkState.RUNNING } ?: return
@@ -287,7 +369,9 @@ object LinkDownloads {
 
     /** Puts a finished file into Download/Deviload under the video's name. */
     private fun keep(file: File, title: String, sound: Boolean): Pair<Uri, String> {
-        val end = if (sound) "m4a" else "mp4"
+        // YouTube's files come without an ending, those of other sites with their own.
+        val own = file.extension.lowercase().takeIf { it.length in 2..4 && it != "part" }
+        val end = if (sound && (own == null || own == "mp4")) "m4a" else own ?: "mp4"
         val base = fileName(title)
         if (Build.VERSION.SDK_INT < 29) {
             val folder = File(app.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: error(t("The file could not be saved.")), "Deviload").apply { mkdirs() }

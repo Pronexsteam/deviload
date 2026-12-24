@@ -78,6 +78,7 @@ import com.pronexsteam.devilmusic.DevilApp
 import com.pronexsteam.devilmusic.core.*
 import com.pronexsteam.devilmusic.data.Downloads
 import com.pronexsteam.devilmusic.data.Library
+import com.pronexsteam.devilmusic.data.PythonEngine
 import com.pronexsteam.devilmusic.data.Settings
 import com.pronexsteam.devilmusic.player.EqualizerState
 import com.pronexsteam.devilmusic.player.Playback
@@ -353,6 +354,12 @@ fun OptionsPage() {
         item { Line(Signs.after, t("Save the library to a file")) { save.launch("Devil Music.json") } }
         item { Line(Signs.folder, t("Add a library from a file")) { open.launch(arrayOf("application/json", "text/*", "application/octet-stream")) } }
         item { Line(Signs.clock, t("Clear Recently Played")) { Ask.open(t("Clear Recently Played"), t("Your likes and playlists stay."), t("Clear")) { Library.clearRecent() } } }
+        item { Column(Modifier.padding(horizontal = SIDE)) { Head(t("Downloads by link")) } }
+        item {
+            LaunchedEffect(Unit) { PythonEngine.warm() }
+            Line(Signs.load0, t("Update yt-dlp"), busy = PythonEngine.updating, value = PythonEngine.told ?: PythonEngine.version) { PythonEngine.update() }
+        }
+        item { Words(t("Sites change often; a newer yt-dlp from GitHub keeps them working. YouTube links use Devil Music's own engine."), Type.small, Modifier.padding(horizontal = SIDE, vertical = 6.dp), Ink.faint, 4) }
         item { Column(Modifier.padding(horizontal = SIDE)) { Head(t("App")) } }
         item {
             val state = Updates.state

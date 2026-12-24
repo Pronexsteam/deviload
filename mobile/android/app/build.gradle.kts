@@ -18,8 +18,8 @@ android {
         applicationId = "dev.devilmusic.androidproof"
         minSdk = 26
         targetSdk = 36
-        versionCode = 101
-        versionName = "1.0.1"
+        versionCode = 110
+        versionName = "1.1.0"
         ndk { abiFilters += "arm64-v8a" }
     }
     signingConfigs {
@@ -56,6 +56,8 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     buildFeatures { compose = true; buildConfig = true }
+    // The libraries lie packed in the APK: with Python they would make its download half as big again.
+    packaging { jniLibs.useLegacyPackaging = true }
     packaging { resources.excludes += setOf("META-INF/{AL2.0,LGPL2.1}", "META-INF/*.version", "kotlin/**", "DebugProbesKt.bin") }
     testOptions {
         unitTests {

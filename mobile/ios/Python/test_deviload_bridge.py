@@ -114,11 +114,38 @@ class AudioChoice(unittest.TestCase):
         self.assertTrue(plan["compatible"])
 
 
+class Streams(unittest.TestCase):
+    """Android puts HLS streams into an MP4 itself."""
+    ONLY = [fmt("hls-480", "mp4", "avc1", "mp4a.40.2", 480, "m3u8_native", 800), fmt("hls-1080", "mp4", "avc1", "mp4a.40.2", 1080, "m3u8_native", 6000)]
+
+    def tearDown(self):
+        bridge._state["streams"] = False
+
+    def test_streams_count_only_where_the_app_can_join_them(self):
+        self.assertEqual(bridge.heights(self.ONLY), [])
+        self.assertIsNone(bridge.choose(self.ONLY, "audio"))
+        bridge._state["streams"] = True
+        self.assertEqual(bridge.heights(self.ONLY), [1080, 480])
+        self.assertEqual(bridge.choose(self.ONLY, "video", 720)["format"], "hls-480")
+        self.assertEqual(bridge.choose(self.ONLY, "audio")["format"], "hls-480")
+        self.assertEqual(bridge.choose(self.ONLY, "audio")["kind"], "extract")
+
+    def test_a_plain_file_goes_before_a_stream_of_its_height(self):
+        bridge._state["streams"] = True
+        both = self.ONLY + [fmt("http-1080", "mp4", "avc1", "mp4a.40.2", 1080, tbr=5000)]
+        self.assertEqual(bridge.choose(both, "video")["format"], "http-1080")
+
+
 class Entry(unittest.TestCase):
     def test_lists_give_their_first_video(self):
         entry, count = bridge._entry({"_type": "playlist", "playlist_count": 3, "entries": [{"id": "a"}, {"id": "b"}]})
         self.assertEqual((entry, count), ({"id": "a"}, 3))
         self.assertEqual(bridge._entry({"id": "x"}), ({"id": "x"}, 1))
+
+    def test_only_the_chosen_format_is_downloaded(self):
+        context = {"formats": TWITTER + [fmt("a+b/c[1]", "mp4", "avc1", "mp4a.40.2", 1080)]}
+        self.assertEqual([f["format_id"] for f in bridge._only("hls-256")(context)], ["hls-256"])
+        self.assertEqual([f["format_id"] for f in bridge._only("a+b/c[1]")(context)], ["a+b/c[1]"])
 
     def test_errors_lose_their_prefix_and_colours(self):
         self.assertEqual(bridge._clean("\x1b[0;31mERROR:\x1b[0m [TikTok] 1: Video unavailable"), "[TikTok] 1: Video unavailable")
