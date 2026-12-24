@@ -1,4 +1,12 @@
-# The program people get is desktop/ and src-tauri/. The first interface and its tests stay for the engine and the phone page,
-# and GitHub does not count them in the languages of the project.
-src/** linguist-vendored
-tests/** linguist-vendored
+# What people install is desktop/ and src-tauri/. The first interface (src) and the tests are not counted in the languages of the project,
+src/** -linguist-detectable
+tests/** -linguist-detectable
+# except for the pages of src that the app still serves: the phone remote, the YouTube player and the colours of the themes.
+src/music-remote.* linguist-detectable
+src/cinema-youtube.* linguist-detectable
+src/themes.css linguist-detectable
+src/themes-21.css linguist-detectable
+src/theme-variants.css linguist-detectable
+src/theme-colors.css linguist-detectable
+# These headers are C++, not C.
+desktop/src/*.h linguist-language=C++
