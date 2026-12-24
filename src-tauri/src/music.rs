@@ -280,8 +280,16 @@ fn collect_items(value: &Value, items: &mut Vec<Item>) {
                 }
             } else if matches!(key.as_str(), "musicCardShelfRenderer" | "musicTwoRowItemRenderer" | "musicResponsiveListItemRenderer" | "playlistPanelVideoRenderer") {
                 let parsed = if key == "playlistPanelVideoRenderer" { panel_item(v) } else { item(v) };
+                // The best answer to a search for a singer is a card with a few songs, and those do not say whose they are.
+                let singer = parsed.as_ref().filter(|item| key == "musicCardShelfRenderer" && item.kind == "artist").map(|item| item.title.clone());
                 if let Some(item) = parsed { items.push(item); }
-                if key == "musicCardShelfRenderer" { collect_items(&v["contents"], items); }
+                if key == "musicCardShelfRenderer" {
+                    let first = items.len();
+                    collect_items(&v["contents"], items);
+                    if let Some(singer) = singer {
+                        for song in items[first..].iter_mut().filter(|item| item.kind == "song" && item.artists.is_empty()) { song.artists.push(singer.clone()); }
+                    }
+                }
             } else if !matches!(key.as_str(), "menu" | "header" | "trackingParams") { collect_items(v, items); }
         },
         Value::Array(values) => for v in values { collect_items(v, items); },
@@ -1363,6 +1371,21 @@ mod tests {
         let parsed = parse(&json!([artist,podcast]), false);
         assert_eq!(parsed.sections[0].items.len(), 1);
         assert_eq!(parsed.sections[0].items[0].kind, "artist");
+    }
+
+    #[test]
+    fn songs_on_the_card_of_a_singer_are_told_whose_they_are() {
+        let linked = |name: &str, id: &str| json!({"runs":[{"text":name, "navigationEndpoint":{"browseEndpoint":{"browseId":id}}}]});
+        let row = |id: &str, by: Value| json!({"musicResponsiveListItemRenderer":{"playlistItemData":{"videoId":id},"flexColumns":[
+            {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"A song"}]}}},{"musicResponsiveListItemFlexColumnRenderer":{"text":by}}]}});
+        let plays = json!({"runs":[{"text":"Song • 2:02 · 44K plays"}]});
+        let songs = json!([row("abcdefghij1", plays.clone()), row("abcdefghij2", linked("Somebody else", "UCother"))]);
+        let card = |title: Value| parse(&json!([{"musicCardShelfRenderer":{"title":title,"contents":songs}}, {"musicShelfRenderer":{"contents":[row("abcdefghij3", plays.clone())]}}]), false);
+        let singers = |page: Catalog| page.sections.into_iter().flat_map(|part| part.items).filter(|item| item.kind == "song").map(|item| item.artists.join(", ")).collect::<Vec<_>>();
+        // Only the songs of the card itself, and only the ones that name nobody.
+        assert_eq!(singers(card(linked("Singer", "UCsinger"))), ["Singer", "Somebody else", ""]);
+        // The card of an album says nothing about who sings.
+        assert_eq!(singers(card(linked("Album", "MPREalbum"))), ["", "Somebody else", ""]);
     }
 
     #[test]
