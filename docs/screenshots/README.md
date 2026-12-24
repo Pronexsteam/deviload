@@ -2,6 +2,8 @@
 
 The `*-2.20.webp` images show Deviload 2.20 on Windows with an empty test profile. DevilMusic plays a song from the live catalog. The films in DevilCinema, Deviload, DevilCut and DevilConvert are made by NASA. No personal library or account is included.
 
+`film.webp` is a frame of the Deviload film, made in Blender, with a play button that leads to the video.
+
 `iphone-1.0.webp` shows five screens of Devil Music 1.0.0 for iPhone. They are taken in the iOS Simulator by the build itself, with a test library. The phone frames are drawn.
 
 The `*-2.7.8.png` images are captures of the app's actual frontend with controlled demonstration data. The geometric album covers, artist names, tracks and lyric text are original sample content, not a live catalog or a claim that a particular song provides word timings. The mini-player and phone remote use the same UI files as the application. No active pairing token or personal listening history is included.
