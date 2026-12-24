@@ -156,6 +156,8 @@ The sign-in windows need WebKitGTK. The package installs it by itself. For the A
 
 Devil Music for iPhone plays music from YouTube Music and saves videos and sound by link. It is not in the App Store. You install it from a Windows PC or a Mac with [Sideloadly](https://sideloadly.io) and your own Apple ID. A free Apple ID is enough.
 
+![Devil Music for iPhone: an artist, an album, the queue, a download by link and the listening stats](docs/screenshots/iphone-1.0.webp)
+
 You need an iPhone with iOS 16 or newer, a cable and a computer.
 
 1. Download the `.ipa` file from the [iPhone release](https://github.com/Pronexsteam/deviload/releases/tag/devil-music-ios-v1.0.0).
