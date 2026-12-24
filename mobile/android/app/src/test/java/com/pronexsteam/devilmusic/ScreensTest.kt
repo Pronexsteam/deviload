@@ -66,6 +66,7 @@ open class ScreensTest {
 
     @Test fun screens() {
         println("start: ${DevilApp.startFailure}")
+        rule.runOnUiThread { Nav.choose(Tab.HOME) }      // the tests before it leave their tab behind
         pass(1.0); shot("01-start")
         pass(14.0); shot("02-home")
         rule.runOnUiThread { Nav.choose(Tab.LIBRARY) }; pass(0.8); shot("03-library")

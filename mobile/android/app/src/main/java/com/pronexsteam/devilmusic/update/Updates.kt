@@ -87,7 +87,7 @@ object Updates {
     var hidden by mutableStateOf(false)
 
     private const val FEED = "https://api.github.com/repos/Pronexsteam/DevilMusic/releases?per_page=20"
-    private const val DAY = 24 * 60 * 60 * 1000L
+    private const val RECENT = 30 * 60 * 1000L      // a new version is seen at the next look at the app, GitHub is not asked more often
     private const val MAX_FEED = 1024 * 1024
     private val app get() = DevilApp.app
     private val kept by lazy { app.getSharedPreferences("updates", Context.MODE_PRIVATE) }
@@ -98,7 +98,7 @@ object Updates {
     fun check(manual: Boolean) {
         if (state is State.Loading || state is State.Installing || state == State.Checking) return
         val now = System.currentTimeMillis()
-        val fresh = now - kept.getLong("checked", 0) in 0 until DAY
+        val fresh = now - kept.getLong("checked", 0) in 0 until RECENT
         DevilApp.scope.launch {
             val before = state
             if (manual) state = State.Checking

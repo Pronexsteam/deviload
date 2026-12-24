@@ -71,6 +71,7 @@ android {
                 it.systemProperty("robolectric.graphicsMode", "NATIVE")
                 providers.environmentVariable("M2").orNull?.let { folder -> it.systemProperty("maven.repo.local", folder) }
                 it.maxHeapSize = "3g"
+                it.setForkEvery(1)      // the core starts once in a process and keeps its first folder
                 it.jvmArgs("--add-exports=java.base/jdk.internal.ref=ALL-UNNAMED")      // the cleaner of Android 13 on a computer
                 it.testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL; events("failed", "standardOut") }
             }
