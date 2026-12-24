@@ -7,6 +7,7 @@ import com.pronexsteam.devilmusic.core.start
 import com.pronexsteam.devilmusic.data.Covers
 import com.pronexsteam.devilmusic.data.Downloads
 import com.pronexsteam.devilmusic.data.Library
+import com.pronexsteam.devilmusic.data.LinkDownloads
 import com.pronexsteam.devilmusic.data.OldLibrary
 import com.pronexsteam.devilmusic.data.Settings
 import com.pronexsteam.devilmusic.player.Playback
@@ -34,6 +35,7 @@ class DevilApp : Application() {
             Library.load()
             if (!Settings.oldLibraryTaken) Library.takeOld(filesDir)
             Downloads.begin()
+            LinkDownloads.begin()
         }
         Playback.load(this)
     }

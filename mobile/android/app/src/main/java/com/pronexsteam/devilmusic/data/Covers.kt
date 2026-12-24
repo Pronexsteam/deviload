@@ -57,6 +57,14 @@ object Covers {
         return found
     }
 
+    /** A still of a video in its own shape, `pixels` high. */
+    fun readyStill(url: String, pixels: Int): Bitmap? = memory.get(key(url, -pixels))
+
+    suspend fun still(url: String, pixels: Int): Bitmap? {
+        if (url.isEmpty()) return null
+        return readyStill(url, pixels) ?: withContext(lane) { bytes(url)?.let { decode(it, pixels, whole = true) } }?.also { memory.put(key(url, -pixels), it) }
+    }
+
     suspend fun get(file: File, pixels: Int): Bitmap? = withContext(lane) { runCatching { decode(file.readBytes(), pixels) }.getOrNull() }
 
     private fun bytes(address: String): ByteArray? {
@@ -78,14 +86,14 @@ object Covers {
         }.getOrNull()
     }
 
-    private fun decode(data: ByteArray, pixels: Int): Bitmap? {
+    private fun decode(data: ByteArray, pixels: Int, whole: Boolean = false): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
         if (bounds.outWidth <= 0) return null
         var sample = 1
         while (min(bounds.outWidth, bounds.outHeight) / (sample * 2) >= pixels) sample *= 2
         val picture = BitmapFactory.decodeByteArray(data, 0, data.size, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
-        return square(picture)
+        return if (whole) picture else square(picture)
     }
 
     /** The centre square of a video still: a 4:3 frame holds a 16:9 picture between black bars. */

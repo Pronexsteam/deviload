@@ -29,7 +29,7 @@ sealed interface Place {
 /** A page that was opened, with a number of its own: the same album opened again starts at its top. */
 class Step(val place: Place) { val id = ++count; private companion object { var count = 0 } }
 
-enum class Tab { HOME, SEARCH, LIBRARY }
+enum class Tab { HOME, SEARCH, LINKS, LIBRARY }
 
 /** A song's or a page's own menu; `playlist` is set inside one of the listener's playlists. */
 data class Menu(val item: Track, val playlist: String? = null)
@@ -47,6 +47,8 @@ object Nav {
     /** Songs waiting for a playlist to be chosen. */
     var picking by mutableStateOf<List<Track>?>(null)
     var sound by mutableStateOf(false)
+    /** The download by link whose menu is open. */
+    var job by mutableStateOf<String?>(null)
     /** Pressing the search tab again puts the cursor in the field. */
     var askSearch by mutableStateOf(0)
 

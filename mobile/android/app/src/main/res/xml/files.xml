@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 8 and 9: files downloaded by link, handed to the app the listener opens or shares them with. -->
+<paths>
+    <external-files-path name="downloads" path="Download/Deviload/" />
+</paths>

@@ -3,6 +3,7 @@ package com.pronexsteam.devilmusic.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -25,11 +27,13 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -54,6 +58,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.max
 import com.pronexsteam.devilmusic.DevilApp
 import com.pronexsteam.devilmusic.core.*
 import com.pronexsteam.devilmusic.data.Downloads
@@ -74,7 +79,7 @@ fun pagePadding(top: Dp = 0.dp): PaddingValues {
 }
 
 @Composable
-private fun PageHead(title: String, keys: @Composable () -> Unit = {}) =
+fun PageHead(title: String, keys: @Composable () -> Unit = {}) =
     Row(Modifier.fillMaxWidth().padding(start = SIDE, end = 10.dp, top = 14.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Words(title, Type.page, Modifier.weight(1f))
         keys()
@@ -366,6 +371,23 @@ fun BackRow(title: String, keys: @Composable () -> Unit = {}) =
         keys()
     }
 
+/** A page with a face: above its list on a narrow screen, beside it on a wide one. */
+@Composable
+private fun FacePage(bar: @Composable () -> Unit, face: (@Composable () -> Unit)?, list: LazyListScope.() -> Unit) = BoxWithConstraints(Modifier.fillMaxSize()) {
+    val side = max(maxWidth * 0.36f, 400.dp)
+    if (face != null && maxWidth >= WIDE) Row(Modifier.fillMaxSize()) {
+        Column(Modifier.width(side).verticalScroll(rememberScrollState()).padding(pagePadding())) { bar(); Spacer(Modifier.height(28.dp)); face() }
+        LazyColumn(Modifier.weight(1f), contentPadding = pagePadding(20.dp), content = list)
+    } else LazyColumn(Modifier.fillMaxSize(), contentPadding = pagePadding()) {
+        item("bar") { bar() }
+        if (face != null) item("hero") { face() }
+        list()
+    }
+}
+
+/** From this width on, a page has room for two columns. */
+val WIDE = 900.dp
+
 @Composable
 private fun Hero(title: String, under: String, cover: String?, round: Boolean, sign: ImageVector, songs: List<Track>) =
     Column(Modifier.fillMaxWidth().padding(horizontal = SIDE, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -402,14 +424,15 @@ private fun CatalogView(place: Any, title: String, item: Track?, ask: suspend ()
     val shelves = page?.shelves.orEmpty().map { shelf -> shelf.copy(items = shelf.items.map { if (it.kind == ItemKind.SONG) it.withArtwork(cover) else it }) }
     val songs = (shelves.firstOrNull { it.songsOnly } ?: shelves.firstOrNull())?.items.orEmpty().filter { it.isPlayable }
     val savable = item?.takeIf { it.kind in listOf(ItemKind.ALBUM, ItemKind.ARTIST, ItemKind.PLAYLIST) && (it.id.startsWith("MPRE") || it.id.startsWith("UC") || it.id.startsWith("VL")) }?.withArtwork(page?.artworkUrl)
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = pagePadding()) {
-        item("bar") {
+    FacePage(
+        bar = {
             BackRow(if (item == null) title else "") {
                 if (savable != null) SignKey(if (Library.isSaved(savable)) Signs.done1 else Signs.plus, if (Library.isSaved(savable)) t("Remove from Library") else t("Add to Library")) { Library.toggleSaved(savable) }
                 if (item != null) SignKey(Signs.more, t("More")) { Nav.menu = Menu(savable ?: item) }
             }
-        }
-        if (item != null) item("hero") { Hero(title, item.subtitle, cover.orEmpty(), item.kind == ItemKind.ARTIST, if (item.kind == ItemKind.ARTIST) Signs.person else Signs.disc, songs) }
+        },
+        face = item?.let { { Hero(title, it.subtitle, cover.orEmpty(), it.kind == ItemKind.ARTIST, if (it.kind == ItemKind.ARTIST) Signs.person else Signs.disc, songs) } },
+    ) {
         if (page == null) item("wait") { Waiting(kept.failure) { scope.launch { kept.load(ask) } } }
         shelves.forEachIndexed { index, shelf ->
             if (shelf.songsOnly) rows("$index", shelf.title, shelf.items, numbered = item?.kind == ItemKind.ALBUM && shelf.title.isEmpty())
@@ -435,8 +458,8 @@ private fun LookupView(place: Place.Lookup) {
 @Composable
 private fun SongsPage(title: String, songs: List<Track>, sign: ImageVector, empty: String, playlist: Playlist? = null) {
     var naming by remember { mutableStateOf(false) }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = pagePadding()) {
-        item("bar") {
+    FacePage(
+        bar = {
             BackRow("") {
                 if (playlist != null) {
                     SignKey(if (playlist.pinned) Signs.heart1 else Signs.heart0, if (playlist.pinned) t("Unpin") else t("Pin")) { Library.pin(playlist.id, !playlist.pinned) }
@@ -444,8 +467,9 @@ private fun SongsPage(title: String, songs: List<Track>, sign: ImageVector, empt
                     SignKey(Signs.trash, t("Delete")) { Ask.open(t("Delete this playlist?"), playlist.name, t("Delete")) { Library.delete(playlist.id); Nav.back() } }
                 }
             }
-        }
-        item("hero") { Hero(title, if (songs.isEmpty()) "" else t("Songs: %lld", songs.size), playlist?.items?.firstOrNull()?.artworkUrl, false, sign, songs) }
+        },
+        face = { Hero(title, if (songs.isEmpty()) "" else t("Songs: %lld", songs.size), playlist?.items?.firstOrNull()?.artworkUrl, false, sign, songs) },
+    ) {
         if (songs.isEmpty()) item("empty") { Empty(sign, empty) } else rows("songs", "", songs, playlist = playlist?.id)
     }
     if (naming && playlist != null) NameSheet(t("Rename"), playlist.name, { naming = false }) { Library.rename(playlist.id, it) }

@@ -134,7 +134,7 @@ private fun Pages() {
         }
     }, label = "pages") { (tab, step) ->
         holder.SaveableStateProvider("$tab:${step?.id ?: 0}") {
-            if (step != null) PlaceView(step.place) else when (tab) { Tab.HOME -> HomePageView(); Tab.SEARCH -> SearchPageView(); Tab.LIBRARY -> LibraryPageView() }
+            if (step != null) PlaceView(step.place) else when (tab) { Tab.HOME -> HomePageView(); Tab.SEARCH -> SearchPageView(); Tab.LINKS -> LinksPageView(); Tab.LIBRARY -> LibraryPageView() }
         }
     }
 }
@@ -144,13 +144,14 @@ private fun TabRow() =
     Row(Modifier.fillMaxWidth().height(TABS).padding(horizontal = 18.dp), Arrangement.SpaceEvenly, Alignment.CenterVertically) {
         TabKey(Tab.HOME, Signs.home0, Signs.home1, t("Home"))
         TabKey(Tab.SEARCH, Signs.search, Signs.search, t("Search"))
+        TabKey(Tab.LINKS, Signs.load0, Signs.load1, t("Downloads"))
         TabKey(Tab.LIBRARY, Signs.shelf0, Signs.shelf1, t("Library"))
     }
 
 @Composable
 private fun TabKey(tab: Tab, rest: ImageVector, chosen: ImageVector, name: String) {
     val on = Nav.tab == tab
-    Column(Modifier.widthIn(min = 92.dp).height(TABS).press(sink = 0.9f) { Nav.choose(tab) }.semantics { contentDescription = name; selected = on }, Arrangement.spacedBy(3.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
+    Column(Modifier.widthIn(min = 76.dp).height(TABS).press(sink = 0.9f) { Nav.choose(tab) }.semantics { contentDescription = name; selected = on }, Arrangement.spacedBy(3.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
         Sign(if (on) chosen else rest, size = 25.dp, color = if (on) Ink.white else Ink.faint)
         Words(name, Type.tiny, color = if (on) Ink.white else Ink.faint)
     }

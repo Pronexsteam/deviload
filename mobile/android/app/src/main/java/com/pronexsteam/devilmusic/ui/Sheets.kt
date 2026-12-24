@@ -108,6 +108,7 @@ fun Sheet(onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) =
 fun Sheets() {
     Nav.menu?.let { menu -> Sheet({ Nav.menu = null }) { MenuOf(menu) } }
     Nav.picking?.let { songs -> Sheet({ Nav.picking = null }) { Picking(songs) } }
+    Nav.job?.let { id -> Sheet({ Nav.job = null }) { JobMenu(id) } }
     if (Nav.sound) Sheet({ Nav.sound = false }) { SoundPage() }
     Ask.now?.let { question ->
         Sheet({ Ask.now = null }) {
@@ -169,7 +170,7 @@ private fun MenuOf(menu: Menu) {
 }
 
 @Composable
-private fun Deed(sign: ImageVector, text: String, color: Color = Ink.white, onClick: () -> Unit) =
+fun Deed(sign: ImageVector, text: String, color: Color = Ink.white, onClick: () -> Unit) =
     Row(Modifier.fillMaxWidth().press(sink = 0.985f, onClick = onClick).padding(horizontal = 26.dp).height(52.dp), Arrangement.spacedBy(18.dp), Alignment.CenterVertically) {
         Sign(sign, size = 21.dp, color = color); Words(text, Type.body)
     }

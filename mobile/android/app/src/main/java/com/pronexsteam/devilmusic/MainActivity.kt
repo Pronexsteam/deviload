@@ -12,9 +12,11 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.lifecycleScope
+import com.pronexsteam.devilmusic.data.LinkDownloads
 import com.pronexsteam.devilmusic.player.Playback
 import com.pronexsteam.devilmusic.ui.Nav
 import com.pronexsteam.devilmusic.ui.Root
+import com.pronexsteam.devilmusic.ui.Tab
 import com.pronexsteam.devilmusic.update.Updates
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -26,18 +28,33 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
         if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
-        opened(intent)
+        // A screen that is built again was opened before: its link was already read.
+        if (savedInstanceState == null) opened(intent)
         setContent { Root() }
-        // The shade needs a yes since Android 13. It is asked for when the first song plays, not at the start.
+        // The shade needs a yes since Android 13. It is asked for with the first song or download, not at the start.
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) lifecycleScope.launch {
-            androidx.compose.runtime.snapshotFlow { Playback.isPlaying }.first { it }
+            androidx.compose.runtime.snapshotFlow { Playback.isPlaying || LinkDownloads.busy }.first { it }
             ask.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
 
+    override fun onStart() { super.onStart(); onScreen = true; if (DevilApp.startFailure == null) LinkDownloads.resume() }
+    override fun onStop() { onScreen = false; super.onStop() }
     override fun onResume() { super.onResume(); Updates.check(manual = false) }
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); opened(intent) }
-    private fun opened(intent: Intent) { if (intent.getBooleanExtra(OPEN_PLAYER, false) && Playback.current != null) Nav.player = true }
+    private fun opened(intent: Intent) {
+        if (intent.getBooleanExtra(OPEN_PLAYER, false) && Playback.current != null) Nav.player = true
+        if (intent.getBooleanExtra(OPEN_LINKS, false)) links()
+        // "Share, Deviload" in another app: the link becomes a card, and nothing loads before the listener chooses.
+        if (intent.action == Intent.ACTION_SEND && DevilApp.startFailure == null) intent.getStringExtra(Intent.EXTRA_TEXT)?.let { links(); LinkDownloads.read(it.take(4000)) }
+    }
 
-    companion object { const val OPEN_PLAYER = "player" }
+    private fun links() { Nav.player = false; Nav.menu = null; Nav.tab = Tab.LINKS }
+
+    companion object {
+        const val OPEN_PLAYER = "player"
+        const val OPEN_LINKS = "links"
+        var onScreen = false
+            private set
+    }
 }
