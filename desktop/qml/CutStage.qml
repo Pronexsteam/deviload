@@ -8,7 +8,7 @@ Item {
     id: root
     required property var stage
     readonly property bool here: Ui.section === "cut" && Cut.editing && !Ui.view
-    readonly property rect area: Cut.full ? Qt.rect(0, 0, width, height) : Qt.rect(282, 62, Math.max(200, width - 282 - 342), Math.max(120, height - Cut.desk - 20 - 14 - 62))
+    readonly property rect area: Cut.full ? Qt.rect(0, 0, width, height) : Qt.rect(282, Ui.head - 12, Math.max(200, width - 282 - 342), Math.max(120, height - Cut.desk - 20 - 14 - Ui.head + 12))
     readonly property var first: Cut.infos[Cut.project.clips[0]?.key] ?? null
     readonly property real shape: Sums.CANVASES.find(one => one[0] === Cut.project.canvas)?.[1] || (first ? first.width / first.height : 16 / 9)
     readonly property real wide: Math.floor(Math.min(area.width, area.height * shape))

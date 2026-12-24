@@ -1,4 +1,5 @@
 !include "${__FILEDIR__}\locales\ru.nsh"
+!include "${__FILEDIR__}\ask-once.nsh"
 
 ; Deviload installs for the current user without administrator rights, and so do its updates.
 ; A folder the user cannot write to (anything inside Program Files) used to fail halfway through

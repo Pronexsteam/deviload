@@ -58,3 +58,15 @@ assert.equal(K.made([1, 2, 3, 4].map(kex).concat([{ title: "Other", channel: "X"
 assert.equal(K.made([kex(1), { title: "Other", channel: "X", views: "5 млн просмотров" }], "KEXP").length, 1);
 assert.ok(K.maker(K.TOPICS[0][0], 0) && K.maker(K.TOPICS[9][0], 7));
 console.log("kino ok");
+// What was looked for
+{ let all = []; for (const one of ["Eminem", "  boxing   highlights ", "https://youtu.be/abcdefghijk", "eminem", ""]) all = K.noted(all, one, now + all.length);
+assert.deepEqual(all.map(one => one.text), ["eminem", "boxing highlights"]);
+const past = ["mans not hot", "hot wheels", "cats", "shots", "hotel", "hot pot"];
+assert.deepEqual(K.hints(past, ["x"], ""), past);
+assert.deepEqual(K.hints(past, ["Hot Wheels", "hot dog", "hotline"], "hot"), ["mans not hot", "hot wheels", "hotel", "hot dog", "hotline"]);
+assert.deepEqual(K.hints([], null, "hot"), []);
+assert.deepEqual(K.wishes([{ text: "a", when: now }, { text: "b", when: now - 9 * DAY }], now, 3), [{ text: "a", worth: 0.9 }]);
+// A search leads the taste, its finds are named by it, and the last storefront keeps its own words.
+const wanted = K.taste([], [], {}, now, [{ text: "космос", when: now }]); assert.ok(K.fit(v("x", "Тайны космоса", "U"), wanted) > 0);
+const laid = K.advise([{ items: [v("a0000000001", "Тайны космоса", "U1")], worth: 0.9, why: "wish", title: "космос", id: "q:космос" }, { items: [v("b0000000001", "Хлеб", "U2", { reason: "Природа" })], worth: 1, why: "kept", title: "", id: "kept" }], wanted, { now, watched: new Map(), shown: {}, nope: {} }, 9);
+assert.equal(laid[0].id, "a0000000001"); assert.ok(laid[0].reason.includes("космос") && laid[1].reason === "Природа"); }

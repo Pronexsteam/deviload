@@ -1,5 +1,6 @@
 pragma Singleton
 import QtQuick
+import "kino.mjs" as Sums
 
 // Colours, and where the listener is: a trail of pages to go back through.
 QtObject {
@@ -156,25 +157,32 @@ QtObject {
     property var storySeen: Array.from(Store.get("storySeen") ?? [])
     function sawStory(stretch) { const key = stretch + ":" + new Date().toDateString(); if (!storySeen.includes(key)) { storySeen = storySeen.concat([key]).slice(-9); Store.set("storySeen", storySeen) } }
     property var trail: []
+    // What was looked for in the music: [{ text, when }], the latest first.
+    property var asked: Array.from(Store.get("asked") ?? [])
+    function note(text) { asked = Sums.noted(asked, text, Date.now()); Store.set("asked", asked) }
+    function unask(text) { const had = asked; asked = text ? asked.filter(one => one.text !== text) : []; Store.set("asked", asked); if (!text) Music.undo(qsTr("История поиска очищена"), () => { asked = had; Store.set("asked", had) }) }
     property Item under: null      // the button or the field the pointer is on
     property string side: ""       // "", "queue", "sound"
     // The settings and one's own theme belong to every program: they remember from which one they were asked for.
     readonly property bool common: ["settings", "themes"].includes(page.name)
     property string host: "music"
-    readonly property int head: 74        // where a page begins
+    readonly property int brow: 40        // the upper row: the way back, the search, what can be done with the page
+    readonly property int browY: strip || ladder    // and how far it stands from the edge of the window
+    readonly property int head: browY + brow + 24        // where a page begins
     function aside(name) { side = side === name ? "" : name }
     property string view: ""       // "", "words", "clip": what covers the pages
     property int way: 0            // where the page came from: 1 further, -1 back
     // The scene's clock, for the small things that dance with it.
     property real time: 0
     property int eager: 0             // how many things in sight move too fast for the resting clock
-    // Where the system puts its own window buttons over our picture: at the right on Windows, at the left on a Mac.
+    // The strip at the top of the window: the system's own keys stand in it (at the right on Windows, at the left on a Mac) and the window is
+    // taken by it. Linux draws a frame of its own, and a window that fills the screen has no keys.
     property string os: Qt.platform.os
     property bool whole: false        // the window fills the screen: no buttons then
-    readonly property int edgeRight: os === "windows" && !whole ? 138 : 0
-    readonly property real corner: Math.max(margin, edgeRight + 14) + 120   // what the window's keys and the languages take of the upper row
+    readonly property int strip: (os === "windows" || os === "osx") && !whole ? 40 : 0
+    readonly property real corner: margin + 120   // what the languages take of the upper row
     // The two columns at the left stand on one ladder: the same first line, the same step, the same height of a rung.
-    // The first rung lies on the line of the search, or under the keys of the window on a Mac.
+    // The first rung lies on the line of the search.
     readonly property int rung: 52
     // How the panels are made: "liquid" bends what lies under it, "matte" only blurs it, "off" is a plain plate and costs nothing.
     property string glass: Store.get("glass") ?? "liquid"
@@ -203,7 +211,6 @@ QtObject {
     property real lane: 0             // how wide the column of a page is, or will be when the panel has come to rest
     readonly property int step: 56
     readonly property int ladder: 10
-    readonly property int edgeLeft: os === "osx" && !whole ? 72 : 0
     property int hears: 0             // how many pictures of the sound move the bands themselves
     property real beat: 0
     // One hint for all the buttons: it waits, and then glides from one to the next.

@@ -64,7 +64,7 @@ Item {
                 property color deep: Ui.deep
                 fragmentShader: "/shaders/fall.frag.qsb"
             } }
-            LoadsTop { x: Ui.margin; y: 10 }
+            LoadsTop { x: Ui.margin; y: Ui.browY }
             Title { x: Ui.margin; y: Ui.head; width: parent.width - 2 * x
                 text: root.fresh ? Loads.running > 1 ? qsTr("Качаю: ") + Loads.running : Loads.running ? qsTr("Качаю") : qsTr("Что скачать?") : root.name === "now" ? qsTr("В работе") : root.name === "bad" ? qsTr("Не вышло") : qsTr("Слежу")
                 note: root.fresh ? Loads.running ? qsTr("Окно можно свернуть, прогресс виден на панели задач") : qsTr("Видео, музыка и плейлисты с YouTube, TikTok, Instagram, VK и ещё тысячи сайтов") : root.name === "follow" ? qsTr("Каналы и плейлисты, с которых новое скачивается само") : "" }

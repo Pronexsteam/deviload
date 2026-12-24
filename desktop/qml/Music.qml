@@ -204,7 +204,7 @@ Item {
     // Who sings; without names, the service's own line less its kind, length and number of plays.
     function byline(item) {
         if (item?.artists?.length) return item.artists.join(", ")
-        return (item?.subtitle ?? "").split(/\s*[•·]\s*/).filter(part => part && !/^(композиция|песня|трек|видео|song|video)$|^[\d:]+$|прослушиван|просмотр|plays|views/i.test(part)).join(" · ")
+        return (item?.subtitle ?? "").split(/\s*[•·]\s*/).filter(part => part && !/^(композиция|песня|трек|видео|song|video|canción|vídeo)$|^[\d:]+$|прослушиван|просмотр|plays|views|reproducc|visualiz/i.test(part)).join(" · ")
     }
     // From which album the song is and of what year: what is left of the service's line when the singer is taken out of it.
     function release(item) {

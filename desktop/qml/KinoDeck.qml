@@ -42,14 +42,14 @@ Item {
     readonly property var how: ({ stalls: [], held: 0, since: 0, calm: 60000, most: 0 })
     property bool sounds: false        // the film has a sound of its own
     function open(fresh) {
-        const mine = ++turn, film = Kino.film
+        const mine = ++turn, film = Kino.film, me = root       // an answer that comes when the deck is gone finds no turn
         swap.stop(); spareWanted = 0; facts = null; level = 0; trouble = gate = ""; over = false; held = true; waiting = true; ahead = 0; voice = ""; spoken = 0; cues = []; said = ""
         quiet(one); quiet(two); sound.stop(); sound.source = ""; place = Kino.from; wanted = true; cueFor = ""
         how.stalls = []; how.held = 0; how.since = Date.now(); how.calm = 60000; how.most = 0; prepared = ""; told = false
         if (!film) return
-        const want = Sums.level([{ level: 2160 }, { level: 1440 }, { level: 1080 }, { level: 720 }, { level: 480 }], screenTall, wish, 0, 0)
+        const want = wish || Sums.level([{ level: 2160 }, { level: 1440 }, { level: 1080 }, { level: 720 }, { level: 480 }], screenTall, 0, 0, 0)
         Core.call("cinemaFilm", { id: film.id, height: want, at: place, slot: front.slot, what: "both", voice: "", even: even, fresh: !!fresh }, (got, error) => {
-            if (mine !== turn) return
+            if (me?.turn !== mine) return
             if (!got || got.refused) { waiting = false; if (/sign in|bot|cookies/i.test(got?.reason ?? "") || !got && /sign in|login|403|429|limit/i.test(error ?? "") || got?.refused === "LOGIN_REQUIRED" || !got?.account && /age|member/i.test(got?.reason ?? "")) gate = got?.account || !got && Bring.own.youtube ? "again" : "guest"
                 trouble = gate ? gate === "again" ? qsTr("YouTube просит войти ещё раз") : /age/i.test(got?.reason ?? "") ? qsTr("Видео с ограничением по возрасту. Войдите в YouTube, чтобы посмотреть") : qsTr("YouTube просит войти, чтобы показать это видео") : got ? /country|region|blocked/i.test(got.reason) ? qsTr("Автор закрыл это видео для вашей страны") : /private/i.test(got.reason) ? qsTr("Это видео закрыто автором") : /age/i.test(got.reason) ? qsTr("Видео с ограничением по возрасту") : qsTr("YouTube не отдаёт это видео") : qsTr("Не получилось открыть. Проверьте интернет"); return }
             facts = got; Kino.film = Object.assign({}, Kino.film, { title: Kino.film.title || got.title, channel: Kino.film.channel || got.channel, channelId: Kino.film.channelId || got.channelId, seconds: got.seconds, live: got.live })
@@ -185,20 +185,22 @@ Item {
     }
 
     // ---- Quality
-    function choose(height) { wish = height; Store.set("kinoHeight", height); how.most = 0; how.stalls = []; settleLevel() }
+    /// Chosen by hand: whatever was being changed by itself gives way to it.
+    function choose(height) { wish = height; Store.set("kinoHeight", height); how.most = 0; how.stalls = []; if (spareWanted) { swap.stop(); giveUp.stop(); spareWanted = 0; asks++; quiet(spare) } settleLevel() }
+    property int asks: 0
     function settleLevel(speed) { const to = Sums.level(levels, screenTall, wish, speed ?? 0, wish ? 0 : how.most); if (to && to !== level) turnTo(to) }
     function turnTo(height) {
         if (spareWanted || live || !facts || over) return
-        const mine = turn, film = Kino.film.id; spareWanted = height
+        const mine = turn, ask = ++asks, me = root, film = Kino.film.id; spareWanted = height
         Core.call("cinemaFilm", { id: film, height: height, at: place + 0.5, slot: spare.slot, what: "picture" }, got => {
-            if (mine !== turn) return
-            if (!got?.picture || spareWanted !== height) { spareWanted = 0; return }
+            if (me?.turn !== mine || ask !== asks) return
+            if (!got?.picture) { spareWanted = 0; if (wish) Music.said(qsTr("Это качество сейчас не открылось")); return }
             spareLevel = got.level; spareFps = got.fps; spare.source = got.picture; spare.player.play(); giveUp.restart()
         })
     }
     property int spareLevel: 0
     property int spareFps: 0
-    Timer { id: giveUp; interval: 20000; onTriggered: if (root.spareWanted) { root.spareWanted = 0; root.quiet(root.spare) } }
+    Timer { id: giveUp; interval: 20000; onTriggered: if (root.spareWanted) { root.spareWanted = 0; root.asks++; root.quiet(root.spare); if (root.wish) Music.said(qsTr("Это качество сейчас не открылось")) } }
     // The new picture gets a moment to catch the clock before it is shown.
     Timer { id: swap; interval: 300; onTriggered: {
         if (!root.spareWanted) return
@@ -212,14 +214,14 @@ Item {
     property bool told: false
     Timer {
         interval: 2500; repeat: true; running: !!root.facts && !root.live && !root.trouble && !root.over
-        onTriggered: Core.call("cinemaState", { slot: root.front.slot, sound: "film" }, state => {
-            if (!state || !root.facts) return
+        onTriggered: { const me = root; Core.call("cinemaState", { slot: root.front.slot, sound: "film" }, state => {
+            if (!state || !me?.facts) return
             root.ahead = Math.min(state.picture, state.sound || state.picture); root.speed = state.speed
             const now = Date.now(), to = root.wish ? "" : Sums.steer(root.how, now, state.picture, root.playing), sorted = root.levels.map(one => one.level).sort((a, b) => b - a)
             if (to === "down") { const lower = sorted.find(one => one < root.level); root.how.stalls = []; root.how.held = 0; root.how.since = now; root.how.calm = Math.min(600000, root.how.calm * 2); if (lower) { root.how.most = lower; root.turnTo(lower) } }
             else if (to === "up") { root.how.since = now; const higher = sorted.filter(one => one > root.level).pop(); root.how.most = higher ?? 0; if (higher) root.settleLevel(state.speed) }
             root.prepare()
-        })
+        }) }
     }
     // The next film is opened while this one ends, so between them there is no wait.
     function prepare() { const next = Kino.upnext; if (!Kino.auto || !next || next.id === prepared || duration < 40 || duration - place > 40 || ahead < Math.min(25, duration - place - 1)) return; prepared = next.id; Core.call("cinemaFilm", { id: next.id, height: level, at: 0, slot: "next", what: "both", voice: "", even: even }, () => {}) }
@@ -228,8 +230,8 @@ Item {
     function speakAs(id) { voice = id; renew() }
     function level_(on) { even = on; Store.set("kinoEven", on); renew() }
     function renew() {
-        const mine = turn; if (!facts || live) return
-        Core.call("cinemaFilm", { id: Kino.film.id, height: level, at: place, slot: "film", what: "sound", voice: voice, even: even }, got => { if (mine !== turn || !got?.sound) return; held = true; sound.stop(); sound.source = got.sound; settle = Date.now(); sound.position = place * 1000; if (!wanted) return; front.player.pause(); sounded.restart() })
+        const mine = turn, me = root; if (!facts || live) return
+        Core.call("cinemaFilm", { id: Kino.film.id, height: level, at: place, slot: "film", what: "sound", voice: voice, even: even }, got => { if (me?.turn !== mine || !got?.sound) return; held = true; sound.stop(); sound.source = got.sound; settle = Date.now(); sound.position = place * 1000; if (!wanted) return; front.player.pause(); sounded.restart() })
     }
     Timer { id: sounded; interval: 60; onTriggered: root.seek(root.place, true) }
 

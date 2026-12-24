@@ -16,9 +16,9 @@ Flickable {
     onEnabledChanged: if (enabled) Cut.open()
     Column {
         id: page
-        x: Ui.margin; y: 10; width: root.wide; spacing: 28
-        Item { width: starts.width; height: starts.height; Spot { name: "cut-new"; round: 20 }
-            Row { id: starts; spacing: 10; Pill { main: true; name: "plus"; label: qsTr("Новый проект"); onClicked: Cut.fresh() } Pill { name: "folder"; label: qsTr("Начать с файлов"); onClicked: Ui.pick("cutFiles") } } }
+        x: Ui.margin; y: Ui.browY; width: root.wide; spacing: 28
+        Item { width: starts.width; height: starts.height; Spot { name: "cut-new"; round: Ui.brow / 2 }
+            Row { id: starts; spacing: 10; Pill { height: Ui.brow; main: true; name: "plus"; label: qsTr("Новый проект"); onClicked: Cut.fresh() } Pill { height: Ui.brow; name: "folder"; label: qsTr("Начать с файлов"); onClicked: Ui.pick("cutFiles") } } }
         Title { visible: !root.last; width: parent.width; text: qsTr("Соберите своё видео"); note: qsTr("Склейте видео, положите под них песню, и склейки сами встанут под её удары.") }
         CutLast { visible: !!root.last; width: parent.width; entry: root.last }
         Column { width: parent.width; spacing: 14

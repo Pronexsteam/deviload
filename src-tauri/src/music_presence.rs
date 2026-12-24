@@ -33,15 +33,23 @@ fn clean(value: &str) -> String {
     result
 }
 
+// Discord refuses the whole status (error 4000) when one of its lines is shorter than two characters. An empty line
+// is left out; a title of one letter is made longer by a space that has no width.
+fn line(value: &str) -> Option<String> {
+    let mut text = clean(value);
+    match text.chars().count() { 0 => None, 1 => { text.push('\u{200b}'); Some(text) }, _ => Some(text) }
+}
+
 fn activity(value: &Presence, now: i64) -> Value {
-    let title = clean(&value.title);
-    if !value.enabled || !value.playing || value.private_session || title.is_empty() { return Value::Null; }
+    let Some(title) = line(&value.title) else { return Value::Null };
+    if !value.enabled || !value.playing || value.private_session { return Value::Null; }
     let image = url::Url::parse(&value.image).ok().filter(|url| url.scheme() == "https" && url.username().is_empty() && url.password().is_none() && url.port().is_none()
         && matches!(url.host_str(), Some("i.ytimg.com" | "lh3.googleusercontent.com" | "yt3.googleusercontent.com")) && value.image.len() <= 512);
     // Discord uses the application name in compact statuses by default. The
     // documented Details display type selects the song without renaming the app.
-    let mut result = json!({"type": 2, "status_display_type": StatusDisplayType::Details, "details": title, "state": clean(&value.artist),
+    let mut result = json!({"type": 2, "status_display_type": StatusDisplayType::Details, "details": title,
         "assets":{"large_image":image.as_ref().map(|url| url.as_str()).unwrap_or("download"),"large_text":"Devil Music","small_image":"download","small_text":"Deviload"}});
+    if let Some(artist) = line(&value.artist) { result["state"] = json!(artist); }
     if value.duration.is_finite() && value.position.is_finite() && value.duration > 0.0 && value.position >= 0.0 {
         let duration = value.duration.min(86400.0);
         let start = now - (value.position.min(duration) * 1000.0) as i64;
@@ -52,6 +60,23 @@ fn activity(value: &Presence, now: i64) -> Value {
 
 fn activity_command(next: &Value, sequence: u64) -> Value {
     json!({"cmd":"SET_ACTIVITY","args":{"pid":std::process::id(),"activity":next},"nonce":sequence.to_string()})
+}
+
+#[derive(Debug, PartialEq)]
+enum Answer { Shown, Refused, Lost }
+
+// A refused status is an answer, not a broken connection: the line stays open for the next song, and the song before it
+// is taken off, so that friends do not see a wrong one.
+fn tell(connection: &mut impl DiscordIpc, next: &Value, sequence: &mut u64) -> Answer {
+    let mut ask = |activity: &Value| {
+        *sequence += 1;
+        connection.send(activity_command(activity, *sequence), 1).and_then(|_| connection.recv())
+    };
+    match ask(next) {
+        Ok((1, reply)) if reply["evt"] != "ERROR" => Answer::Shown,
+        Ok((1, _)) => if matches!(ask(&Value::Null), Ok((1, _))) { Answer::Refused } else { Answer::Lost },
+        _ => Answer::Lost,
+    }
 }
 
 struct Latest { value: Presence, updated: Instant }
@@ -95,12 +120,10 @@ fn worker(latest: Arc<Mutex<Latest>>) {
         let same_track = next["details"] == last["details"] && next["state"] == last["state"] && next["assets"] == last["assets"];
         let same_time = (next["timestamps"]["start"].as_i64().unwrap_or(0) - last["timestamps"]["start"].as_i64().unwrap_or(0)).abs() < 2000;
         if sent.elapsed() < Duration::from_secs(5) || (same_track && same_time && sent.elapsed() < Duration::from_secs(15)) { continue; }
-        sequence += 1;
-        let connection = client.as_mut().unwrap();
-        let result = connection.send(activity_command(&next, sequence), 1)
-            .and_then(|_| connection.recv());
-        if matches!(result, Ok((1, ref reply)) if reply["evt"] != "ERROR") { last = next; sent = Instant::now(); }
-        else { client = None; last = Value::Null; retry = Instant::now() + Duration::from_secs(15); }
+        match tell(client.as_mut().unwrap(), &next, &mut sequence) {
+            Answer::Shown | Answer::Refused => { last = next; sent = Instant::now(); }
+            Answer::Lost => { client = None; last = Value::Null; retry = Instant::now() + Duration::from_secs(15); }
+        }
     }
 }
 
@@ -142,6 +165,61 @@ mod tests {
         assert!(a["details"].as_str().unwrap().len() <= 120);
         assert_eq!(a["state"], "AB");
         assert_eq!(a["type"], 2);
+    }
+    #[test]
+    fn a_line_discord_would_refuse_is_left_out_or_made_longer() {
+        let song = |title: &str, artist: &str| activity(&Presence { enabled:true, playing:true, title:title.into(), artist:artist.into(), ..Default::default() }, 100000);
+        for nobody in ["", "  ", "\n"] {
+            let a = song("SPRITE", nobody);
+            assert_eq!(a["details"], "SPRITE");
+            assert!(a.get("state").is_none());
+        }
+        let short = song(" X ", "Y");
+        assert_eq!(short["details"], "X\u{200b}"); assert_eq!(short["state"], "Y\u{200b}");
+        let two = song("IV", "U2");
+        assert_eq!(two["details"], "IV"); assert_eq!(two["state"], "U2");
+        assert!(song(" ", "Artist").is_null());
+    }
+    #[test]
+    fn a_refused_status_keeps_the_connection_and_takes_the_old_song_off() {
+        type Said<T> = Result<T, discord_rich_presence::error::Error>;
+        struct Talk { sent: Vec<u8>, answers: std::io::Cursor<Vec<u8>> }
+        impl DiscordIpc for Talk {
+            fn get_client_id(&self) -> &str { "test" }
+            fn connect_ipc(&mut self) -> Said<()> { unreachable!() }
+            fn write(&mut self, bytes: &[u8]) -> Said<()> { self.sent.extend_from_slice(bytes); Ok(()) }
+            fn read(&mut self, buffer: &mut [u8]) -> Said<()> { std::io::Read::read_exact(&mut self.answers, buffer).map_err(discord_rich_presence::error::Error::ReadError) }
+            fn close(&mut self) -> Said<()> { Ok(()) }
+        }
+        let talk = |answers: &[(u32, Value)]| Talk { sent: vec![], answers: std::io::Cursor::new(answers.iter().flat_map(|(op, answer)| {
+            let text = answer.to_string().into_bytes();
+            [op.to_le_bytes().to_vec(), (text.len() as u32).to_le_bytes().to_vec(), text].concat()
+        }).collect()) };
+        let sent = |talk: &Talk| {
+            let (mut left, mut all) = (&talk.sent[..], Vec::<Value>::new());
+            while !left.is_empty() {
+                let end = 8 + u32::from_le_bytes(left[4..8].try_into().unwrap()) as usize;
+                all.push(serde_json::from_slice(&left[8..end]).unwrap()); left = &left[end..];
+            }
+            all
+        };
+        let (fine, refused) = (json!({"cmd":"SET_ACTIVITY","evt":null}), json!({"cmd":"SET_ACTIVITY","evt":"ERROR","data":{"code":4000}}));
+        let (song, mut sequence) = (json!({"details":"Song"}), 0);
+
+        let mut good = talk(&[(1, fine.clone())]);
+        assert_eq!(tell(&mut good, &song, &mut sequence), Answer::Shown);
+        assert_eq!(sent(&good).len(), 1);
+
+        let mut bad = talk(&[(1, refused.clone()), (1, fine)]);
+        assert_eq!(tell(&mut bad, &song, &mut sequence), Answer::Refused);
+        let said = sent(&bad);
+        assert_eq!(said.len(), 2);
+        assert_eq!(said[0]["args"]["activity"], song); assert!(said[1]["args"]["activity"].is_null());
+        assert_eq!((said[0]["nonce"].as_str(), said[1]["nonce"].as_str()), (Some("2"), Some("3")));
+
+        assert_eq!(tell(&mut talk(&[(2, json!({"code":4000}))]), &song, &mut sequence), Answer::Lost);
+        assert_eq!(tell(&mut talk(&[]), &song, &mut sequence), Answer::Lost);
+        assert_eq!(tell(&mut talk(&[(1, refused)]), &song, &mut sequence), Answer::Lost);
     }
     #[test]
     fn compact_status_selects_song_details_and_preserves_the_profile_card() {

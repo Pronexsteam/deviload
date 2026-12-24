@@ -11,6 +11,7 @@ Item {
     property var later: Array.from(Store.get("kinoLater") ?? [])
     property var nope: { const kept = Store.get("kinoNope"); return { ids: Array.from(kept?.ids ?? []), channels: Array.from(kept?.channels ?? []), words: Array.from(kept?.words ?? []) } }
     property var shown: Store.get("kinoShown") ?? ({})
+    property var asked: Array.from(Store.get("kinoAsked") ?? [])       // what was looked for: [{ text, when }]
     property var themes: Array.from(Store.get("kinoThemes") ?? [])     // the topics chosen by hand
     property bool auto: Store.get("kinoAuto") ?? true
     property bool skips: Store.get("kinoSkips") !== false              // advertising is skipped without asking
@@ -22,11 +23,24 @@ Item {
     readonly property var followed: new Fast.Set(subs.map(one => one.id))
     readonly property var saved: new Fast.Set(later.map(one => one.id))
     readonly property var about_: ({ now: Date.now(), watched: watched, shown: shown, nope: nope })
-    property var mind: Sums.taste(past, subs, nope, Date.now())
+    property var mind: Sums.taste(past, subs, nope, Date.now(), asked)
     onPastChanged: relearn.restart()
     onSubsChanged: relearn.restart()
     onNopeChanged: relearn.restart()
-    Timer { id: relearn; interval: 60; onTriggered: root.mind = Sums.taste(root.past, root.subs, root.nope, Date.now()) }
+    onAskedChanged: relearn.restart()
+    Timer { id: relearn; interval: 60; onTriggered: root.mind = Sums.taste(root.past, root.subs, root.nope, Date.now(), root.asked) }
+    function note(text) { if (!keeps) return; asked = Sums.noted(asked, text, Date.now()); Store.set("kinoAsked", asked) }
+    function unask(text) {
+        const had = asked, id = "q:" + text; asked = text ? asked.filter(one => one.text !== text) : []; Store.set("kinoAsked", asked)
+        pool = pool.filter(one => text ? one.id !== id : one.why !== "wish")
+        if (!text) Music.undo(qsTr("История поиска очищена"), () => { asked = had; Store.set("kinoAsked", had) })
+    }
+    /// What the row of topics begins with: the last searches and the channels watched the most.
+    readonly property var leads: {
+        const names = new Fast.Map(); for (const one of past) if (one.item.channelId && one.item.channel) names.set(one.item.channelId, one.item.channel)
+        const best = Array.from(names.keys()).map(id => ({ id: id, text: names.get(id), worth: mind.channels.get(id) ?? 0 })).filter(one => one.worth > 0.3).sort((a, b) => b.worth - a.worth).slice(0, 3)
+        return asked.slice(0, 3).map(one => ({ id: "", text: one.text })).concat(best)
+    }
 
     function follow(channel) {
         const was = followed.has(channel.id)
@@ -63,7 +77,9 @@ Item {
     property string failed: ""
     function open() {
         if (!opened) { opened = true; Vault.open(); fill(rest(), "") }
-        if (!advised.length || stale || Date.now() - readAt > 3 * 3600000) { if (!advised.length || Date.now() > quietTill) refresh() }
+        settle()
+        // What was watched and looked for speaks without asking anybody, so YouTube is asked anew no more than once an hour.
+        if (!advised.length || stale || Date.now() - readAt > 3600000) { if (!advised.length || Date.now() > quietTill) refresh() }
     }
     /// The seven on the big screen: begun ones, new ones, then advice.
     readonly property var stars: {
@@ -76,6 +92,25 @@ Item {
     function rest() { const top = new Fast.Set(stars.map(one => one.id)); return advised.filter(one => !top.has(one.id)) }
     property int turn: 0
     property var pool: []             // where the advice came from, to go on from
+    property bool asked_: false       // the sources were read since the start; before it only the last storefront is known
+    property bool high: true          // the wall stands at its top
+    property bool waiting: false      // something new is known, and the wall does not show it yet
+    /// The storefront anew from all that is known.
+    function lay() {
+        waiting = false
+        advised = Sums.advise(pool.concat(newsSource(), asked_ ? [] : [{ items: advised, worth: 1, why: "kept", title: "", id: "kept" }]), mind, about_, 48)
+        Store.set("kinoAdvised", advised)
+        if (page.name === "home") fill(rest(), pool.some(one => one.more) ? "go" : "")
+    }
+    /// Only while nobody looks down the wall: it does not change under the eyes.
+    function settle() { if (waiting && !settling.running && (page.name !== "home" || high)) settling.start() }
+    Timer { id: settling; interval: 120; onTriggered: if (root.waiting) root.lay() }       // the taste is counted first
+    onBigChanged: if (!big) settle()
+    /// One more source, in place of what it said before.
+    function learn(source) { pool = [Object.assign({ topic: false, at: Date.now() }, source)].concat(pool.filter(one => one.id !== source.id)).slice(0, 16); waiting = true }
+    property var near: null           // { id, title, items, more }: what lies near the film that is on
+    /// A film that was watched speaks at once: its neighbours are known, nobody has to be asked for them.
+    function speak() { const one = near && past.find(one => one.item.id === near.id), worth = one ? Sums.liking(one) : 0; if (worth > 0.12) learn({ items: near.items, film: near, worth: worth, why: "like", title: near.title, id: near.id, more: near.more }) }
     /// Asks many things, a few at a time, and gathers whatever has come.
     property real quietTill: 0
     property real newsAt: 0
@@ -87,27 +122,29 @@ Item {
             const n = next++, ask = asks[n]; Ui.ask(ask.command, ask.args, (data, error) => { if (!data && /limiting/i.test(error ?? "")) quietTill = Date.now() + 900000; if (data) out.push({ ask: ask, data: data }); if (!--left) done(out); else one() }) }
         for (let n = 0; n < Math.min(together, asks.length); n++) one()
     }
-    function refresh() {
+    function refresh(whole) {
         if (!reading && Date.now() >= quietTill - 870000) quietTill = 0
         const mine = ++turn, now = Date.now()
         reading = true; failed = ""; stale = false
         readNews(false)
-        const seeds = Sums.seeds(past, now, 7), asks = seeds.map(seed => ({ command: "cinemaAbout", args: { id: seed.id, language: Sums.tongue(seed.title) }, seed: seed }))
+        const seeds = Sums.seeds(past, now, 7), wishes = Sums.wishes(asked, now, 3), wanted_ = new Fast.Set(seeds.map(one => one.id).concat(wishes.map(one => "q:" + one.text)))
+        const kept = whole ? [] : pool.filter(one => !one.topic && wanted_.has(one.id) && now - one.at < 3 * 3600000), had = new Fast.Set(kept.map(one => one.id))
+        const asks = seeds.filter(seed => !had.has(seed.id)).map(seed => ({ command: "cinemaAbout", args: { id: seed.id, language: Sums.tongue(seed.title) }, seed: seed }))
+        for (const one of wishes) if (!had.has("q:" + one.text)) asks.push({ command: "cinemaSearch", args: { query: one.text, kind: "", language: Ui.language }, seed: { id: "q:" + one.text, title: one.text, worth: one.worth }, wish: true })
         // Without a past the topics speak; with one they only add a little of their own.
         const day = Math.floor(now / 86400000), own = themes.length ? Sums.TOPICS.filter(one => themes.includes(one[0])) : Sums.TOPICS
-        const wanted = Math.max(themes.length ? 2 : 1, 6 - seeds.length)
+        const wanted = Math.max(themes.length ? 2 : 1, 6 - seeds.length - wishes.length)
         // Nobody has watched anything here yet, but the music is known: its artists on the stage come first.
         if (!themes.length) singers().slice(0, seeds.length ? 1 : 2).forEach(name => asks.push({ command: "cinemaSearch", args: { query: name + " live", kind: "", language: Ui.language }, seed: { id: "a:" + name, title: qsTr("Вы слушаете: ") + name, worth: 0.85 }, topic: true, singer: name }))
         for (let n = 0; n < Math.min(own.length, wanted); n++) { const topic = own[(day + n) % own.length], by = Sums.maker(topic[0], day); asks.push({ command: "cinemaSearch", args: { query: by || topic[1], kind: "", language: Ui.language }, by: by, seed: { id: "t:" + topic[0], title: topic[0], worth: themes.includes(topic[0]) ? 1 : 0.7 }, topic: true }) }
         gather(asks, 4, found => {
             if (mine !== turn) return
             reading = false
-            if (!found.length) { failed = Date.now() < quietTill ? qsTr("YouTube просит подождать. Попробуйте позже") : qsTr("YouTube не отвечает. Проверьте интернет"); return }
+            if (!found.length && !kept.length) { failed = Date.now() < quietTill ? qsTr("YouTube просит подождать. Попробуйте позже") : qsTr("YouTube не отвечает. Проверьте интернет"); return }
             tire()
-            pool = found.map(one => ({ items: one.ask.topic ? Sums.near({ title: one.ask.args.query }, Sums.made(Array.from(one.data.items), one.ask.singer || one.ask.by), followed) : Sums.near(one.ask.seed, Array.from(one.data.related), followed), film: one.ask.seed, worth: one.ask.seed.worth, why: one.ask.topic ? "topic" : "like", title: one.ask.seed.title, id: one.ask.seed.id, more: one.data.more ?? "", topic: !!one.ask.topic }))
-            advised = Sums.advise(pool.concat(newsSource()), mind, about_, 48)
-            readAt = now; Store.set("kinoReadAt", now); Store.set("kinoAdvised", advised)
-            if (page.name === "home") fill(rest(), "go")
+            pool = kept.concat(found.map(one => ({ at: now, items: one.ask.wish ? Sums.near({ title: one.ask.args.query }, Array.from(one.data.items), followed) : one.ask.topic ? Sums.near({ title: one.ask.args.query }, Sums.made(Array.from(one.data.items), one.ask.singer || one.ask.by), followed) : Sums.near(one.ask.seed, Array.from(one.data.related), followed), film: one.ask.seed, worth: one.ask.seed.worth, why: one.ask.topic ? "topic" : one.ask.wish ? "wish" : "like", title: one.ask.seed.title, id: one.ask.seed.id, more: one.data.more ?? "", topic: !!one.ask.topic })))
+            asked_ = true; readAt = now; Store.set("kinoReadAt", now); waiting = true
+            if (whole || !items.length || !advised.length || page.name !== "home" || high) lay()
         })
     }
     /// The artists listened to the most of late.
@@ -133,7 +170,7 @@ Item {
         const from = pool.filter(one => one.more).slice(0, 5)
         if (busy || !from.length) { more = ""; return }
         busy = true; const mine = turn
-        gather(from.map(one => ({ command: one.topic ? "cinemaSearch" : "cinemaAbout", args: { id: one.id, more: one.more, language: one.topic ? Ui.language : Sums.tongue(one.title) }, source: one })), 5, found => {
+        gather(from.map(one => ({ command: one.topic || one.why === "wish" ? "cinemaSearch" : "cinemaAbout", args: { id: one.id, more: one.more, language: one.topic || one.why === "wish" ? Ui.language : Sums.tongue(one.title) }, source: one })), 5, found => {
             busy = false; if (mine !== turn) return
             for (const one of from) one.more = ""
             const next = found.map(one => { one.ask.source.more = one.data.more ?? ""; return Object.assign({}, one.ask.source, { items: Sums.near(one.ask.source.film ?? { title: one.ask.source.title }, Array.from(one.data.items ?? one.data.related ?? []), followed) }) })
@@ -158,6 +195,7 @@ Item {
     function fill(list, token) { items = Array.from(list); rows.clear(); if (items.length) rows.append(items.map((one, n) => ({ n: n }))); more = token }
     function append(list) { const from = items.length, known = new Fast.Set(items.map(one => one.kind + one.id)), add = Array.from(list).filter(one => !known.has(one.kind + one.id)); if (!add.length) return; items = items.concat(add); rows.append(add.map((one, n) => ({ n: from + n }))) }
     function go(next, back) {
+        if (next.name === "home" && waiting) { settling.stop(); lay() }
         if (!back && page.name !== next.name) trail = trail.concat([page]).slice(-20); else if (!back && page.name === next.name && JSON.stringify(page) !== JSON.stringify(next)) trail = trail.concat([page]).slice(-20)
         page = next; read(); turned()
     }
@@ -178,6 +216,7 @@ Item {
             if (!data) { trouble = /private|empty/i.test(error) ? qsTr("Этот плейлист закрыт или пуст") : /not found/i.test(error) ? qsTr("Такого канала нет") : /limiting/i.test(error) ? qsTr("YouTube просит подождать. Попробуйте позже") : qsTr("YouTube не отвечает. Проверьте интернет"); return }
             if (page.name !== "search") { head = data; if (page.name === "channel" && data.id) page = Object.assign({}, page, { id: data.id }) }
             fill(data.items, data.more)
+            if (page.name === "search" && !page.title && !page.kind && keeps && items.length) learn({ items: Sums.near({ title: page.text }, items, followed), worth: 0.9, why: "wish", title: page.text, id: "q:" + page.text, more: data.more ?? "" })
             if (!items.length) trouble = page.name === "search" ? qsTr("Ничего не нашлось") : qsTr("Здесь пока пусто")
         })
     }
@@ -191,6 +230,7 @@ Item {
     function search(text) {
         text = String(text).trim(); if (!text) return
         if (take(text)) return
+        note(text); big = false          // the film goes on in the corner while the results are looked through
         const next = { name: "search", text: text, kind: page.name === "search" ? page.kind ?? "" : "" }
         if (page.name === "search") { page = next; read(); turned() } else go(next)
     }
@@ -236,7 +276,7 @@ Item {
         if (how.list && page.id === how.list) line({ items: items, title: head?.title ?? "", more: more }, how.list, item.id)
         else if (!how.keep) list = null
         if (same && !how.at) { big = true; deck?.play(); return }
-        film = plain(item); info = null; beside = []; ads = []
+        film = plain(item); info = null; beside = []; ads = []; near = null
         const kept = watched.get(item.id)
         from = how.at ?? (kept && kept.at > 15 && kept.part < 0.95 ? kept.at : 0)
         if (!how.quiet) big = true
@@ -249,7 +289,7 @@ Item {
             info = data
             film = Object.assign({}, film, { title: film.title || data.title, channel: film.channel || data.channel, channelId: film.channelId || data.channelId, face: film.face || data.face })
             // What is told comes in Russian, the neighbours in the film's own language: that keeps the local news out.
-            const put = found => { beside = Sums.after(Object.assign({ seconds: film.seconds }, film), Sums.near(film, Array.from(found.related), followed), mind, about_) }
+            const put = found => { const all = Sums.near(film, Array.from(found.related), followed); near = { id: film.id, title: film.title, items: all, more: found.more ?? "" }; beside = Sums.after(Object.assign({ seconds: film.seconds }, film), all, mind, about_) }
             if (Sums.tongue(film.title) === "ru") return put(data)
             Ui.ask("cinemaAbout", { id: item.id, language: "en" }, other => { if (mine === run) put(other ?? data) })
         })
@@ -281,7 +321,7 @@ Item {
     function jump(n) { if (Room.guiding) return Room.lead_(); list = Object.assign({}, list, { at: n }); play(list.items[n], { keep: true }) }
     function put(item) { soon = [plain(item)].concat(soon.filter(one => one.id !== item.id)); Music.said(qsTr("Будет следующим")) }
     function close() { deck?.save(); film = null; info = null; list = null; soon = []; walked = []; big = false; loose = false; run++; Core.call("cinemaFilm", { id: "" }); if (rested && !Music.playing) Music.toggle(); rested = false }
-    function keep(spent, at, length) { if (!film || !keeps || film.live) return; past = Sums.remember(past, Object.assign({}, film, { seconds: Math.round(length) || film.seconds }), spent, at, Date.now()); Store.set("kinoPast", past) }
+    function keep(spent, at, length) { if (!film || !keeps || film.live) return; past = Sums.remember(past, Object.assign({}, film, { seconds: Math.round(length) || film.seconds }), spent, at, Date.now()); Store.set("kinoPast", past); speak() }
     // Two sounds at once are never wanted.
     Connections { target: Music; function onPlayingChanged() { if (Music.playing && root.deck?.wanted) { root.rested = false; root.deck.pause() } } }
 

@@ -22,6 +22,7 @@ GridView {
     Component.onCompleted: if (Ui.section === "cinema") Kino.open()
     delegate: Item { id: place; required property int n; width: root.cellWidth; height: root.cellHeight; KinoCard { anchors.fill: parent; item: Kino.items[place.n] ?? null; view: root }
         opacity: 0; Component.onCompleted: come.start(); NumberAnimation { id: come; target: place; property: "opacity"; to: 1; duration: 260 } }
+    Binding { target: Kino; property: "high"; value: root.contentY - root.originY < 60 }
     onContentYChanged: { if (contentY + height > originY + contentHeight - 900) soon.start(); if (contentY - originY > 60) Kino.seenHome = Kino.seenHome || name === "home" }
     onCountChanged: soon.start()
     Timer { id: soon; interval: 60; onTriggered: if (Kino.more && !Kino.busy && root.contentY + root.height > root.originY + root.contentHeight - 900) Kino.next_() }
@@ -75,29 +76,14 @@ GridView {
         }
     }
 
+    // Above the cards: the list under the search hangs over them, and cards made later would lie on it.
     header: Item {
         id: head
+        z: 3
         width: root.wide; height: (loaded.item?.height ?? 300) + 20
         Loader { id: loaded; width: parent.width; sourceComponent: root.name === "home" ? front : other }
     }
     footer: Item { width: root.wide; height: 70; visible: Kino.busy && Kino.items.length > 0; Bars { anchors.centerIn: parent; side: 34; heard: false } }
-
-    component Seek: Item {
-        id: seeker
-        height: 40; z: 6
-        function go(text) { advice.none(); Kino.search(text) }
-        Spot { name: "kino-line"; round: 20 }
-        Entry { id: line; anchors.fill: parent; hint: qsTr("Фильм, канал, тема или ссылка с YouTube"); limit: 300; onAccepted: seeker.go(advice.answer(text)); onTyped: value => advice.typed(value)
-            Keys.onDownPressed: advice.move(1)
-            Keys.onUpPressed: advice.move(-1)
-            Keys.onEscapePressed: event => { if (advice.on) advice.none(); else event.accepted = false }
-            // The words of the search stand in the line, and nobody touches them while they are being typed.
-            function told() { if (!writing) text = Kino.page.name === "search" && !Kino.page.title ? Kino.page.text : "" }
-            Component.onCompleted: told() }
-        Advice { id: advice; line: line; y: 48; width: parent.width; onTook: text => { line.text = text; seeker.go(text) } }
-        Connections { target: Kino; function onSeeking() { line.focus_() } function onPageChanged() { line.told() } }
-        Icon { anchors.right: parent.right; anchors.rightMargin: 16; anchors.verticalCenter: parent.verticalCenter; name: "search"; ink: "soft"; side: 18 }
-    }
 
     // ---- Home
     Component {
@@ -105,10 +91,10 @@ GridView {
         Item {
             id: hall
             height: wall_.y + wall_.height
-            Seek { id: seek; y: 10; width: Math.max(220, Math.min(520, parent.width - 100 - Ui.corner)) }
-            Row { id: tools; anchors.left: seek.right; anchors.leftMargin: 8; y: 10; spacing: 0
+            KinoSeek { id: seek; y: Ui.browY; width: Math.max(220, Math.min(520, parent.width - 100 - Ui.corner)) }
+            Row { id: tools; anchors.left: seek.right; anchors.leftMargin: 8; anchors.verticalCenter: seek.verticalCenter; spacing: 0
                 Press { name: Room.mode ? "s-room-1" : "s-room-0"; on: !!Room.mode; side: 22; tip: qsTr("Смотреть вместе"); onClicked: Ui.aside("room") }
-                Press { id: other_; name: "dots"; side: 22; tip: qsTr("Ещё"); onClicked: Ui.menu(null, { choices: () => [["turn", qsTr("Обновить витрину"), () => Kino.refresh()], [Kino.peeks ? "check" : "", qsTr("Оживлять под мышкой"), () => Kino.choose("peeks", !Kino.peeks)], [Kino.keeps ? "check" : "", qsTr("Помнить, что я смотрю"), () => Kino.choose("keeps", !Kino.keeps)]].concat(Kino.nope.ids.length + Kino.nope.channels.length ? [["loved", qsTr("Вернуть всё, что я скрыл"), () => { Kino.nope = { ids: [], channels: [], words: [] }; Store.set("kinoNope", Kino.nope); Kino.refresh() }]] : []) }, other_.mapToItem(null, 0, 40)) } }
+                Press { id: other_; name: "dots"; side: 22; tip: qsTr("Ещё"); onClicked: Ui.menu(null, { choices: () => [["turn", qsTr("Обновить витрину"), () => Kino.refresh(true)], [Kino.peeks ? "check" : "", qsTr("Оживлять под мышкой"), () => Kino.choose("peeks", !Kino.peeks)], [Kino.keeps ? "check" : "", qsTr("Помнить, что я смотрю и ищу"), () => Kino.choose("keeps", !Kino.keeps)]].concat(Kino.nope.ids.length + Kino.nope.channels.length ? [["loved", qsTr("Вернуть всё, что я скрыл"), () => { Kino.nope = { ids: [], channels: [], words: [] }; Store.set("kinoNope", Kino.nope); Kino.refresh() }]] : []) }, other_.mapToItem(null, 0, 40)) } }
 
             // The first screen: one film large, the next four beside it. Nothing is written over a picture, because the
             // pictures of films have words of their own; the whole is as tall as leaves the wall below in sight.
@@ -184,6 +170,9 @@ GridView {
                 Column { width: parent.width; spacing: 12
                     Text { text: Kino.past.length > 2 ? qsTr("Для вас") : qsTr("С чего начать"); color: Ui.ink; font.pixelSize: 20; font.weight: Font.DemiBold }
                     Flow { width: parent.width; spacing: 8
+                        // One's own searches and channels first, then what anybody may like.
+                        Repeater { model: Kino.leads
+                            Pill { required property var modelData; implicitHeight: 36; name: modelData.id ? "person" : "clock"; label: modelData.text; onClicked: modelData.id ? Kino.go({ name: "channel", id: modelData.id }) : Kino.search(modelData.text) } }
                         Repeater { model: Sums.TOPICS
                             Pill { required property var modelData; implicitHeight: 36; label: modelData[0]; onClicked: Kino.go({ name: "search", text: modelData[1], title: modelData[0], kind: "" }) } } } }
             }
@@ -199,8 +188,8 @@ GridView {
             readonly property var head_: Kino.head
             readonly property bool station: root.name === "channel"
             readonly property bool own: ["subs", "later", "past"].includes(root.name)      // a page of the menu, not one that was come to
-            Item { visible: !page.own; y: 10; width: 40; height: 40; Gem { anchors.fill: parent; radius: 20; hand: near_ } HoverHandler { id: near_ } Press { anchors.fill: parent; name: "left"; side: 22; tip: qsTr("Назад"); onClicked: Kino.back() } }
-            Seek { id: find; x: page.own ? 0 : 50; y: 10; width: Math.max(220, Math.min(520, parent.width - 100 - Ui.corner)) }
+            Item { visible: !page.own; y: Ui.browY; width: Ui.brow; height: Ui.brow; Gem { anchors.fill: parent; radius: Ui.brow / 2; hand: near_ } HoverHandler { id: near_ } Press { anchors.fill: parent; name: "left"; side: 22; tip: qsTr("Назад"); onClicked: Kino.back() } }
+            KinoSeek { id: find; x: page.own ? 0 : Ui.brow + 10; y: Ui.browY; width: Math.max(220, Math.min(520, parent.width - 100 - Ui.corner)) }
             Item {
                 id: banner
                 visible: page.station; y: Ui.head - 8; width: parent.width; height: page.head_?.banner ? Math.min(190, width / 6.2) : 0

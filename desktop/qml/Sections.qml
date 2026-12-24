@@ -67,7 +67,7 @@ Item {
     readonly property real low: Math.max(24, foot + 12)
     width: 84; z: open || Ui.tucked ? 5 : 0
     // It is a part of the window, not a thing on it: the signs lie on the same light, a little calmer towards the edge.
-    Loader { active: Ui.tucked; x: 0; y: 4; width: 84; height: root.height - 8 - root.foot; sourceComponent: Item { Glass { anchors.fill: parent; radius: 22; behind: root.behind; mover: root; dark: 1 } MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onWheel: event => event.accepted = true; onClicked: event => { if (event.button === Qt.RightButton) root.about("", mapToItem(null, event.x, event.y)) } } } }
+    Loader { active: Ui.tucked; x: 0; y: Ui.browY - 6; width: 84; height: root.height - y - 4 - root.foot; sourceComponent: Item { Glass { anchors.fill: parent; radius: 22; behind: root.behind; mover: root; dark: 1 } MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onWheel: event => event.accepted = true; onClicked: event => { if (event.button === Qt.RightButton) root.about("", mapToItem(null, event.x, event.y)) } } } }
     MouseArea { enabled: !Ui.tucked; width: 84; height: root.height; acceptedButtons: Qt.RightButton; onClicked: event => root.about("", mapToItem(null, event.x, event.y)) }
     Rectangle { visible: !Ui.tucked; width: 104; y: -root.y; height: root.height + root.y; gradient: Gradient { orientation: Gradient.Horizontal
         GradientStop { position: 0; color: root.overFilm ? "#a0000000" : Qt.alpha(Ui.floor, 0.62) } GradientStop { position: 0.5; color: root.overFilm ? "#60000000" : Qt.alpha(Ui.floor, 0.36) } GradientStop { position: 1; color: root.overFilm ? "#00000000" : Qt.alpha(Ui.floor, 0) } } }
@@ -123,9 +123,9 @@ Item {
         function hush_() { if (low) { enough.stop(); Ui.hush(); low = false } }
         Connections { target: Ui; function onPageChanged() { badge.hush_() } function onSectionChanged() { badge.hush_() } function onViewChanged() { badge.hush_() } function onSideChanged() { badge.hush_() } }
         readonly property bool beside: true
-        x: 6; y: Ui.ladder; width: 72; height: Ui.rung
+        x: 6; y: Ui.browY; width: 72; height: Ui.rung
         Accessible.role: Accessible.Button; Accessible.name: root.now[2] + root.now[3] + ". " + tip; Accessible.onPressAction: root.open = !root.open
-        Gem { anchors.fill: parent; radius: 16; body: 1; hand: above; press: hit; chosen: root.open }
+        Gem { anchors.fill: parent; radius: 16; body: 1; light: root.overFilm ? 0 : Ui.light ? 1 : 0; ink: root.overFilm ? "#ffffff" : Ui.ink; hand: above; press: hit; chosen: root.open }
         Spot { name: "badge" }
         Icon { anchors.horizontalCenter: parent.horizontalCenter; y: 6; side: 24; stir: above.hovered; name: "s-" + root.now[1] + "-1"; ink: root.overFilm ? "white" : "ink" }
         Row { anchors.horizontalCenter: parent.horizontalCenter; y: 32; spacing: 3
@@ -136,12 +136,12 @@ Item {
         HoverHandler { id: above; cursorShape: Qt.PointingHandCursor; onHoveredChanged: { if (hovered) badge.low = false; Ui.hint(badge, hovered && !root.open) } }
         TapHandler { id: hit; gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: { Ui.hint(badge, false); root.open = !root.open } }
     }
-    Line { y: Ui.ladder + Ui.step + 4 }
+    Line { y: Ui.browY + Ui.step + 4 }
 
     // ---- Its own menu
     Item {
         id: own_
-        x: 6; y: Ui.ladder + Ui.step + 14; width: 72; height: Ui.step * (root.seen_.length + (root.away.length ? 1 : 0)) - Ui.step + Ui.rung
+        x: 6; y: Ui.browY + Ui.step + 14; width: 72; height: Ui.step * (root.seen_.length + (root.away.length ? 1 : 0)) - Ui.step + Ui.rung
         // Another program brings another menu: it comes in from the edge.
         readonly property string app: root.app
         property real late: 0
@@ -167,7 +167,7 @@ Item {
         id: pins
         // However many there are: only the ones in sight are built, the wheel goes through them, and the key for a new one stays below.
         // In a low window that key would take the place of the covers: there it is the last of them.
-        readonly property real room: root.height - y - 108 - root.low
+        readonly property real room: root.height - y - 108 - (Fresh.version ? 60 : 0) - root.low
         readonly property bool roomy: room >= 216
         readonly property int shown: songs && Ui.page.name === "own" ? Music.lists.findIndex(one => one.id === Ui.page.about?.id) : -1
         // The open one glides out from under the soft edges into the middle.
@@ -208,6 +208,21 @@ Item {
     // What belongs to all of them.
     Lamp { id: lampB; round: 16; ink: root.overFilm ? "white" : Ui.ink }
     Column { property Item lamp: lampB; x: 6; anchors.bottom: parent.bottom; anchors.bottomMargin: root.low; spacing: 4
+        // A new version waits: the one coloured thing here, until it is put in.
+        Item {
+            id: newer
+            visible: Fresh.version !== ""; width: 72; height: 56
+            readonly property string tip: Fresh.trouble ? Fresh.trouble : qsTr("Вышла версия ") + Fresh.version
+            readonly property bool beside: true
+            function press() { Ui.hint(newer, false); if (!Fresh.bringing) Fresh.go() }
+            Accessible.role: Accessible.Button; Accessible.name: tip; Accessible.onPressAction: press()
+            Gem { anchors.fill: parent; radius: 16; body: 0; hand: nigh; press: take; lit: nigh.hovered }
+            Rectangle { anchors.horizontalCenter: parent.horizontalCenter; y: 5; width: 28; height: 28; radius: 14; color: Ui.red; Icon { anchors.centerIn: parent; name: Fresh.file ? "check" : "load"; ink: "white"; side: 16; stir: nigh.hovered } }
+            Text { anchors.horizontalCenter: parent.horizontalCenter; y: 36; width: 70; horizontalAlignment: Text.AlignHCenter; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 9; text: Fresh.bringing ? Math.round(Fresh.part * 100) + " %" : Fresh.file ? qsTr("Перезапустить") : qsTr("Обновить"); color: root.overFilm ? "white" : Ui.ink; font.pixelSize: 12; font.weight: Font.Medium; font.features: Ui.digits }
+            HoverHandler { id: nigh; cursorShape: Qt.PointingHandCursor; onHoveredChanged: Ui.hint(newer, hovered) }
+            TapHandler { id: take; gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: newer.press() }
+            Component.onDestruction: Ui.hint(newer, false)
+        }
         Tab { bare: true; spot: "look"; icon: "look"; name: qsTr("Оформление"); on: Ui.side === "looks" || root.aside && Ui.page.name === "themes"
             // The hall and the editor have no room for a panel: the home page has.
             onClicked: if (root.taken) { Ui.go_("music"); Ui.side = "looks" } else Ui.aside("looks") }
@@ -221,7 +236,7 @@ Item {
         id: sheet
         property int at: 0
         x: root.open ? 86 : 72; Behavior on x { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
-        y: Ui.ladder; width: 296; height: root.all.length * 56 + 16 + 53
+        y: Ui.browY; width: 296; height: root.all.length * 56 + 16 + 53
         opacity: root.open ? 1 : 0; visible: opacity > 0; enabled: root.open; Behavior on opacity { NumberAnimation { duration: 150 } }
         Keys.onShortcutOverride: event => { event.accepted = [Qt.Key_Escape, Qt.Key_Up, Qt.Key_Down, Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space].includes(event.key) }
         Keys.onPressed: event => {

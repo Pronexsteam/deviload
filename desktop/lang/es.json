@@ -672,7 +672,6 @@
  "Что вы смотрели": "Lo que has visto",
  "Обновить витрину": "Actualizar la portada",
  "Оживлять под мышкой": "Cobrar vida bajo el ratón",
- "Помнить, что я смотрю": "Recordar lo que veo",
  "Вернуть всё, что я скрыл": "Restaurar todo lo que oculté",
  "Прошлый": "Anterior",
  "Следующий": "Siguiente",
@@ -1833,7 +1832,7 @@
  "Как это будет": "Cómo será",
  "Вы выбираете": "Tú eliges",
  "Любимые песни и плейлисты из аккаунта, или один плейлист по ссылке": "Canciones favoritas y listas de la cuenta, o una lista por su enlace",
- "Плеер ищет те же песни": "El reproductor busca las mismas canciones",
+ "Плеер ищет те же песни": "Busca las mismas canciones",
  "По названию и артисту, песня за песней. Музыка тем временем играет": "Por título y artista, canción por canción. La música sigue sonando",
  "Вы видите итог": "Ves el resultado",
  "Что нашлось, уже лежит в библиотеке. Сомнительное и ненайденное показано списком": "Lo encontrado ya está en la biblioteca. Lo dudoso y lo que falta se muestra en una lista",
@@ -1955,5 +1954,14 @@
  "В комнате есть друг со старой версией Deviload. Пока он не обновится, скорость у всех обычная.": "Alguien en la sala tiene un Deviload antiguo. Hasta que lo actualice, todos oyen la velocidad normal.",
  "Настроение и скорость сейчас выбирает хозяин комнаты. Ваши вернутся, когда вы выйдете.": "Ahora el anfitrión elige el ambiente y la velocidad. Los tuyos vuelven cuando salgas.",
  "Все в комнате слышат это настроение и эту скорость вместе с вами.": "Todos en la sala oyen este ambiente y esta velocidad contigo.",
- "Эквалайзер, настроения и диджей": "Ecualizador, ambientes y DJ"
+ "Эквалайзер, настроения и диджей": "Ecualizador, ambientes y DJ",
+ "Скачана. Нужен только перезапуск": "Descargada. Solo falta reiniciar",
+ "Плеер перезапустится сам, всё останется на месте": "El reproductor se reinicia solo y todo queda en su sitio",
+ "Скачайте её на странице выпуска": "Descárgala en la página de la versión",
+ "Это качество сейчас не открылось": "Esta calidad no se ha abierto",
+ "Вы искали: ": "Buscaste: ",
+ "Убрать из истории поиска": "Quitar del historial de búsqueda",
+ "Очистить историю поиска": "Borrar el historial de búsqueda",
+ "История поиска очищена": "Historial de búsqueda borrado",
+ "Помнить, что я смотрю и ищу": "Recordar lo que veo y busco"
 }
