@@ -83,12 +83,22 @@ jobs:
           else build; fi
       # Cutting and converting run with the very FFmpeg that goes into the packages.
       - name: Checks of the helper
-        run: PATH="$PWD/bin:$PATH" cargo test --manifest-path src-tauri/Cargo.toml --locked --release --features music-core --lib -- --include-ignored old_storage app_update section_cut section_convert room_module
+        run: PATH="$PWD/bin:$PATH" cargo test --manifest-path src-tauri/Cargo.toml --locked --release --features music-core --lib -- --include-ignored --skip saves_what_the_player_draws old_storage app_update section_cut section_convert room_module
       - name: The player
         run: |
           kinds=(); [ "${{ matrix.name }}" = macos ] && kinds=("-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0)
           cmake -S desktop -B build -G Ninja -DCMAKE_BUILD_TYPE=Release ${kinds[@]+"${kinds[@]}"}
           cmake --build build --parallel
+      # Effects, texts and layers of Devil Cut are drawn by the player itself, started a second time without a window.
+      - name: A film drawn by the player
+        run: |
+          here="$PWD"; seat=()
+          case "${{ matrix.name }}" in
+            windows) export DEVILMUSIC_PAINTER="$(pwd -W)/build/DevilMusic.exe" ;;
+            macos) export DEVILMUSIC_PAINTER="$here/build/Deviload.app/Contents/MacOS/Deviload" ;;
+            linux) export DEVILMUSIC_PAINTER="$here/build/deviload" LIBGL_ALWAYS_SOFTWARE=1 QSG_RHI_BACKEND=opengl QT_QPA_PLATFORM=xcb; seat=(xvfb-run -s "-screen 0 1440x900x24") ;;
+          esac
+          PATH="$here/bin:$PATH" ${seat[@]+"${seat[@]}"} cargo test --manifest-path src-tauri/Cargo.toml --locked --release --features music-core --lib -- --include-ignored saves_what_the_player_draws
       - name: Pack
         run: |
           version="$(sed -n 's/^project(DevilMusic VERSION \([0-9.]*\).*/\1/p' desktop/CMakeLists.txt)"

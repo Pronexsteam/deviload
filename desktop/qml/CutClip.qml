@@ -12,6 +12,7 @@ Item {
     readonly property bool on: Cut.picked.includes(one)
     readonly property real speed: clip?.look.speed ?? 1
     /// Its file is not where it was.
+    readonly property bool still: !!clip && (clip.photo === true || clip.hold !== undefined)       // no sound in it, and one picture from end to end
     readonly property bool lost: !!clip && Cut.ready && !Cut.address(clip.key)
     property bool carried: false
     property real shift: 0
@@ -22,9 +23,9 @@ Item {
     Behavior on x { enabled: root.line.glides; NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
     transform: Translate { x: root.shift; y: root.carried ? -8 : 0; Behavior on y { NumberAnimation { duration: 160 } } }
     opacity: carried ? 0.85 : 1
-    Component.onCompleted: if (clip) Cut.hear(clip.key)
+    Component.onCompleted: if (clip && !still) Cut.hear(clip.key)
 
-    readonly property real heard: Math.min(26, height * 0.3)
+    readonly property real heard: still ? 0 : Math.min(26, height * 0.3)
     readonly property real tall: height - heard
     readonly property real shape: info ? (info.width / info.height) : 16 / 9
     readonly property real step: Sums.stride(Math.max(24, tall * shape), speed / line.zoom)
@@ -46,7 +47,8 @@ Item {
                 readonly property real second: n * root.step
                 visible: !!root.clip && second < root.clip.end
                 x: root.clip ? (second - root.clip.start) / root.speed * root.line.zoom : 0; width: Math.ceil(root.cell); height: root.tall
-                source: visible && root.clip ? Cut.shot(root.clip.key, Math.max(0, Math.min(second, (root.info?.duration ?? 1e9) - 0.1)), root.step >= 6) : ""
+                source: !visible || !root.clip ? "" : root.clip.photo ? Cut.address(root.clip.key) : root.clip.hold !== undefined ? Cut.shot(root.clip.key, Math.round(root.clip.hold * 100) / 100, false) : Cut.shot(root.clip.key, Math.max(0, Math.min(second, (root.info?.duration ?? 1e9) - 0.1)), root.step >= 6)
+                sourceSize.height: root.clip?.photo ? 160 : 0; autoTransform: true
                 fillMode: Image.PreserveAspectCrop; asynchronous: true; retainWhileLoading: true
             }
         }
@@ -57,7 +59,7 @@ Item {
         Rectangle { visible: (root.spot?.over ?? 0) > 0; width: (root.spot?.over ?? 0) * root.line.zoom; height: parent.height; gradient: Gradient { orientation: Gradient.Horizontal; GradientStop { position: 0; color: Ui.glow(0.75) } GradientStop { position: 1; color: Ui.glow(0) } } }
         Rectangle { visible: root.width > 74 && !root.lost; x: 8 + root.from; y: 7; width: name.width + 14; height: 19; radius: 6; color: "#99000000"
             Text { id: name; x: 7; anchors.verticalCenter: parent.verticalCenter; width: Math.min(implicitWidth, Math.max(0, root.till - root.from - 40)); elide: Text.ElideRight; color: "white"; font.pixelSize: 12; textFormat: Text.PlainText
-                text: root.clip ? (root.speed !== 1 ? root.speed + "×  " : "") + (root.clip.look.caption.trim() ? "«" + root.clip.look.caption.trim() + "»" : Cut.name(root.clip.key)) : "" } }
+                text: root.clip ? (root.speed !== 1 ? root.speed + "×  " : "") + (root.clip.hold !== undefined ? qsTr("Стоп-кадр") : Cut.name(root.clip.key)) : "" } }
         Rectangle { visible: root.lost; anchors.fill: parent; color: "#b0301010"; Text { anchors.centerIn: parent; visible: root.width > 150; text: qsTr("Файла нет на месте"); color: "white"; font.pixelSize: 12 } Icon { anchors.centerIn: parent; visible: root.width <= 150 && root.width > 40; name: "hide"; side: 16; ink: "white" } }
     }
     Rectangle { anchors.fill: parent; radius: 10; color: "transparent"; border.width: root.on ? 2.5 : 1; border.color: root.on ? Ui.red : over.hovered ? Ui.edge : Ui.wash(0.14); Behavior on border.color { ColorAnimation { duration: 120 } } }

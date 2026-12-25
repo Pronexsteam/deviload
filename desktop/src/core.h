@@ -60,6 +60,7 @@ public:
     auto environment = QProcessEnvironment::systemEnvironment();
     environment.insert("DEVILMUSIC_CACHE", data + "/music");
     environment.insert("DEVILMUSIC_PHONE", belongings() + "/phone");
+    environment.insert("DEVILMUSIC_PAINTER", QCoreApplication::applicationFilePath());      // it draws the videos of Devil Cut (painter.h)
     process.setProcessEnvironment(environment);
     process.setStandardErrorFile(data + "/core.log");
 #ifdef Q_OS_WIN

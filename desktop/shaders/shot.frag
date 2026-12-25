@@ -3,7 +3,7 @@
 layout(location = 0) in vec2 qt_TexCoord0;
 layout(location = 0) out vec4 fragColor;
 layout(std140, binding = 0) uniform buf {
-  mat4 qt_Matrix; float qt_Opacity; float fit; vec2 box; vec2 film; float turn; float mirror; float brightness; float contrast; float saturation; float warmth; float shade;
+  mat4 qt_Matrix; float qt_Opacity; float fit; vec2 box; vec2 film; float turn; float mirror; float brightness; float contrast; float saturation; float warmth; float shade; float zoom; vec2 shift;
 };
 layout(binding = 1) uniform sampler2D src;
 layout(binding = 2) uniform sampler2D tiny;
@@ -26,7 +26,8 @@ void main() {
   vec2 p = (qt_TexCoord0 - 0.5) * box, shape = mod(turn, 2.) > 0.5 ? film.yx : film;
   vec2 many = box / shape;
   float inside_ = min(many.x, many.y), over = max(many.x, many.y);
-  vec2 uv = back(p, shape * (fit > 0.5 && fit < 1.5 ? over : inside_));
+  // The camera: nearer and aside. The blurred edges behind the film stay where they are.
+  vec2 uv = back(p / max(zoom, 0.01) + shift * box, shape * (fit > 0.5 && fit < 1.5 ? over : inside_));
   vec3 c = vec3(0.);
   if (all(greaterThanEqual(uv, vec2(0.))) && all(lessThanEqual(uv, vec2(1.)))) c = colour(texture(src, uv).rgb);
   else if (fit > 1.5) {

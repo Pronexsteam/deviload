@@ -11,7 +11,7 @@ Item {
     property var old: ({})                                      // Deviload's own, only looked at
     property string now: ""
     readonly property bool editing: !!now
-    property string shelf: "video"      // what lies beside the picture: "video" or "audio"
+    property string shelf: "video"      // what lies beside the picture: "video", "audio" or "text"
     property var project: Sums.whole(null)
     readonly property var list: Object.keys(all).map(id => ({ id: id, data: all[id], theirs: false })).concat(Object.keys(old).filter(id => !all[id]).map(id => ({ id: id, data: old[id], theirs: true }))).filter(one => one.data?.clips?.length).sort((a, b) => b.data.updated - a.data.updated)
     property bool opened: false
@@ -24,7 +24,7 @@ Item {
     // the video is on the line and has been listened to.
     readonly property var wishes: [
         { id: "beat", sign: "bolt", name: qsTr("В ритм песни"), note: qsTr("Склейки встанут под удары") },
-        { id: "quiet", sign: "mic", name: qsTr("Без пауз"), note: qsTr("Вырежет тишину из рассказа") },
+        { id: "quiet", sign: "mic", name: qsTr("Убрать паузы"), note: qsTr("Вырежет тишину из рассказа") },
         { id: "tall", sign: "phone", name: qsTr("Для сторис"), note: qsTr("Вертикально, края размыты") }]
     property string wish: ""
     property string doing: ""
@@ -40,8 +40,8 @@ Item {
         }
     }
     function load(id, data) {
-        end(); rest(); now = id; project = Sums.whole(data); past = []; ahead = []; before = null; picked = []; pickedSound = ""; pickedMusic = false; head = 0; made = ""; title = ""; sync()
-        for (const one of project.clips.concat(project.sounds)) know(one.key)
+        end(); rest(); now = id; project = Sums.whole(data); past = []; ahead = []; before = null; none(); head = 0; made = ""; title = ""; sync()
+        for (const one of project.clips.concat(project.sounds, project.layers.filter(one => one.key))) know(one.key)
         if (project.music) { know(project.music.key); hear(project.music.key) }
         fitted(); sought(true)
     }
@@ -68,6 +68,12 @@ Item {
     readonly property var pieces: new Map(project.sounds.map(one => [one.id, one]))
     readonly property alias rows: rows
     readonly property alias tones: tones
+    // ---- Words, photos and videos over the clips
+    readonly property var pile: Sums.piled(project.layers)
+    readonly property var boards: new Map(project.layers.map(one => [one.id, one]))
+    readonly property alias leaves: leaves
+    property var laidLeaves: []
+    ListModel { id: leaves }
     ListModel { id: rows }
     ListModel { id: tones }
     property var laidRows: []
@@ -82,7 +88,7 @@ Item {
         })
         return now
     }
-    function sync() { laidRows = settle(rows, laidRows, project.clips.map(one => one.id)); laidTones = settle(tones, laidTones, project.sounds.map(one => one.id)) }
+    function sync() { laidRows = settle(rows, laidRows, project.clips.map(one => one.id)); laidTones = settle(tones, laidTones, project.sounds.map(one => one.id)); laidLeaves = settle(leaves, laidLeaves, project.layers.map(one => one.id)) }
 
     // ---- Changing it
     property var past: []
@@ -90,7 +96,11 @@ Item {
     property var before: null                                   // the project before a movement that goes on now
     readonly property bool moving: before !== null
     signal sought(bool jump)                                    // the picture has to be placed anew
-    function set_(change) { project = Object.assign({}, project, change); sync() }
+    function set_(change) {
+        // Layers go where the clips under them go.
+        if (change.clips && !change.layers && project.layers.length) { const from = before ?? project; change = Object.assign({ layers: Sums.followed(from.layers, from.clips, Sums.layout(from.clips), change.clips, Sums.layout(change.clips)) }, change) }
+        project = Object.assign({}, project, change); sync()
+    }
     function change(change) { past = past.concat([project]).slice(-100); ahead = []; set_(change); finish() }
     function begin() { if (!before) before = project }
     function end() { if (!before) return; if (before !== project) { past = past.concat([before]).slice(-100); ahead = [] } before = null; finish() }
@@ -98,12 +108,13 @@ Item {
     function typed() { resting.restart() }
     Timer { id: resting; interval: 900; onTriggered: root.end() }
     function finish() { project.updated = Date.now(); later.restart(); made = ""; head = Math.min(head, lasts); choose_(); sought(true) }
-    function choose_() { picked = picked.filter(id => spots.has(id)); if (pickedSound && !pieces.has(pickedSound)) pickedSound = ""; if (!project.music) pickedMusic = false }
+    function choose_() { picked = picked.filter(id => spots.has(id)); if (pickedSound && !pieces.has(pickedSound)) pickedSound = ""; if (!project.music) pickedMusic = false; if (pickedLayer && !boards.has(pickedLayer)) pickedLayer = "" }
     function undo() { if (!past.length || moving) return; ahead = ahead.concat([project]); project = past[past.length - 1]; past = past.slice(0, -1); sync(); finish() }
     function redo() { if (!ahead.length || moving) return; past = past.concat([project]); project = ahead[ahead.length - 1]; ahead = ahead.slice(0, -1); sync(); finish() }
 
     // ---- How it is looked at
     property real desk: Store.get("cutDesk") ?? 296             // how tall the line is
+    property Item scene: null           // the picture of the project, for what is carried onto it
     property bool full: false                                   // only the picture
     property int tab: 0                                         // of the clip's own panel: look, sound, words, joint
     property var carry: null                                    // a file on its way from the shelf: { key, x, y }
@@ -113,17 +124,20 @@ Item {
     property var picked: []
     property string pickedSound: ""
     property bool pickedMusic: false
+    property string pickedLayer: ""
+    readonly property var leaf: boards.get(pickedLayer) ?? null
     readonly property var clip: spots.get(picked[picked.length - 1])?.clip ?? null
     readonly property var sound: pieces.get(pickedSound) ?? null
     function pick(id, more, range) {
-        pickedSound = ""; pickedMusic = false
+        pickedSound = ""; pickedMusic = false; pickedLayer = ""
         if (range && picked.length) { const a = spots.get(picked[picked.length - 1]).n, b = spots.get(id).n, some = project.clips.slice(Math.min(a, b), Math.max(a, b) + 1).map(one => one.id); picked = picked.filter(one => !some.includes(one)).concat(some.filter(one => one !== id), [id]) }
         else if (more) picked = picked.includes(id) ? picked.filter(one => one !== id) : picked.concat([id])
         else if (picked.length !== 1 || picked[0] !== id) picked = [id]
     }
-    function pickSound(id) { picked = []; pickedMusic = false; pickedSound = id }
-    function pickMusic() { picked = []; pickedSound = ""; pickedMusic = true }
-    function none() { picked = []; pickedSound = ""; pickedMusic = false }
+    function pickSound(id) { none(); pickedSound = id }
+    function pickLayer(id) { none(); pickedLayer = id }
+    function pickMusic() { none(); pickedMusic = true }
+    function none() { picked = []; pickedSound = ""; pickedMusic = false; pickedLayer = "" }
 
     // ---- Files: how long, how big, how they sound
     property var infos: ({})
@@ -132,7 +146,10 @@ Item {
     function name(key) { return item(key)?.title ?? qsTr("Файла нет на месте") }
     function address(key) { const one = item(key); return one && !one.gone ? String(System.address(one.file)) : "" }
     readonly property bool ready: Vault.items.length > 0 || Vault.opened && !Vault.loading
-    readonly property int lost: { Vault.map; return ready ? project.clips.concat(project.sounds, project.music ? [project.music] : []).filter(one => !address(one.key)).length : 0 }
+    readonly property int lost: { Vault.map; return ready ? project.clips.concat(project.sounds, project.layers.filter(one => one.key), project.music ? [project.music] : []).filter(one => !address(one.key)).length : 0 }
+    /// The last second of a clip's own file; what stands still has none.
+    function reach(clip) { return clip.photo || clip.hold !== undefined ? Sums.ENDLESS : infos[clip.key]?.duration ?? clip.end }
+    function mute(clip) { return !!clip.photo || clip.hold !== undefined || infos[clip.key]?.audio === false }
     property var asked: new Set()
     function know(key, reply) {
         if (infos[key]) return reply?.(infos[key])
@@ -147,7 +164,7 @@ Item {
         Core.call("cutWave", { key: key }, data => { const next = Object.assign({}, waves); next[key] = data ?? { bins: 0, beats: [], quiet: [] }; waves = next })
     }
     // A file that was put back is asked about again.
-    Connections { target: Vault; function onItemsChanged() { if (!root.editing) return; for (const one of root.project.clips) if (!root.infos[one.key] && root.address(one.key)) root.know(one.key); root.come() ; root.sought(true) } }
+    Connections { target: Vault; function onItemsChanged() { if (!root.editing) return; for (const one of root.project.clips.concat(root.project.layers.filter(one => one.key))) if (!root.infos[one.key] && root.address(one.key)) root.know(one.key); root.come() ; root.sought(true) } }
 
     // Small pictures for the line; the ones asked for last come first.
     property var shots: ({})
@@ -180,21 +197,21 @@ Item {
     // ---- Putting things in
     /// Videos after each other, from the place "at" among the clips; sounds go to the head.
     function put(keys, at) {
-        let left = keys.filter(key => item(key)?.kind === "video"), fresh = []
+        let left = keys.filter(key => ["video", "photo"].includes(item(key)?.kind)), fresh = []
         const tunes = keys.filter(key => item(key)?.kind === "audio"), mine = now
         if (tunes.length && !left.length) return setMusic(tunes[0])
-        if (!left.length) return Music.said(qsTr("Сюда можно положить видео и музыку"))
+        if (!left.length) return Music.said(qsTr("Сюда можно положить видео, фото и музыку"))
         const room = Sums.MOST - project.clips.length
         if (left.length > room) { Music.said(qsTr("В проекте помещается 60 клипов")); left = left.slice(0, Math.max(0, room)) }
         let waits = left.length
         const done = () => {
-            const good = left.map(key => infos[key] ? Sums.clip(key, 0, infos[key].duration) : null).filter(one => one)
+            const good = left.map(key => !infos[key] ? null : infos[key].photo ? Object.assign(Sums.clip(key, 0, 4), { photo: true }) : Sums.clip(key, 0, infos[key].duration)).filter(one => one)
             if (!good.length || now !== mine) return good.length || Music.said(qsTr("Это видео не читается"))
             const place = Math.min(at ?? project.clips.length, project.clips.length), clips = project.clips.slice(), first = !clips.length
             clips.splice(place, 0, ...good)
             const next = { clips: clips }; if (!project.name) next.name = name(good[0].key).slice(0, 60)
             change(next); pick(good[good.length - 1].id)
-            for (const one of good) hear(one.key)
+            for (const one of good) if (!one.photo) hear(one.key)
             if (first) { fitted(); seek(0) } else seek(spots.get(good[0].id).at)
             if (tunes.length) setMusic(tunes[0])
             carry_()
@@ -230,7 +247,7 @@ Item {
         if (!guests) return
         const keys = guests.spots.map(spot => Vault.items.find(one => one.spot === spot || one.spot.startsWith(spot + "/"))?.key).filter(key => key), how = guests.how
         guests = null
-        if (!keys.length) return Music.said(qsTr("Видео и музыки там нет"))
+        if (!keys.length) return Music.said(qsTr("Видео, фото и музыки там нет"))
         if (how === "music") return setMusic(keys[0])
         if (!editing) fresh(keys); else put(keys)
     }
@@ -251,8 +268,56 @@ Item {
         })
     }
 
+    // ---- Layers
+    /// A layer begins at the head. At the very end of the film it would not be seen, so it steps back.
+    function lay(kind, part, lasts_) {
+        if (!project.clips.length) return Music.said(qsTr("Сначала положите на линию видео или фото"))
+        if (project.layers.length >= Sums.LAYERS) return Music.said(qsTr("В проекте помещается 40 слоёв"))
+        const span = Math.max(0.3, Math.min(lasts_, Math.max(1, lasts))), at = Math.max(0, Math.min(head, lasts - Math.min(span, 1)))
+        const one = Sums.layer(kind, Object.assign({ at: at, lasts: Math.min(span, Math.max(0.3, lasts - at)) }, part))
+        change({ layers: project.layers.concat([one]) }); pickLayer(one.id); if (kind !== "text") know(one.key)
+        // What has just come is seen at once, not in the middle of coming.
+        seek(Math.min(at + 0.75, at + one.lasts * 0.5)); return one
+    }
+    function putText(style) { leafTab = 0; return lay("text", { words: qsTr("Ваш текст"), style: style, come: "rise", go: "fade", size: 1.2 }, 3) }
+    function putSticker(sign) { return lay("text", { words: sign, style: "plain", come: "pop", go: "fade", size: 2.6 }, 3) }
+    function putLayer(key, where) {
+        const one = item(key)
+        if (!one || !["video", "photo"].includes(one.kind)) return
+        know(key, info => { if (!info) return Music.said(qsTr("Этот файл не читается")); if (editing) lay(one.kind, Object.assign({ key: key, size: 0.42, come: "grow", go: "fade" }, where ?? { x: 0.74, y: 0.28 }), one.kind === "photo" ? 4 : info.duration) })
+    }
+    property int leafTab: 0                                     // of the layer's own panel
+    function tuneLayer(part, live) { const id = pickedLayer, next = { layers: project.layers.map(one => one.id === id ? Object.assign({}, one, part) : one) }; if (live) { begin(); set_(next) } else change(next) }
+    function raise(way) {
+        const list = project.layers.slice(), n = list.findIndex(one => one.id === pickedLayer), mine = list[n]
+        if (n < 0) return
+        // Past the next one that is seen at the same time; the others would change nothing.
+        let to = n + way
+        while (list[to] && !(list[to].at < mine.at + mine.lasts && mine.at < list[to].at + list[to].lasts)) to += way
+        if (!list[to]) return Music.said(way > 0 ? qsTr("Этот слой уже выше всех") : qsTr("Этот слой уже ниже всех"))
+        list.splice(to, 0, list.splice(n, 1)[0]); change({ layers: list })
+    }
+    function called(one) { return one.kind === "text" ? one.words.replace(/\s+/g, " ").trim() || qsTr("Пустой текст") : name(one.key) }
+    /// The moment under the head stays on the screen for two seconds, and the film goes on after it.
+    function freeze() {
+        const n = Sums.under(laid, Math.min(head, lasts - 0.001)), one = project.clips[n]
+        if (!one || one.photo || one.hold !== undefined) return Music.said(qsTr("Поставьте головку на видео"))
+        if (project.clips.length + 2 > Sums.MOST) return Music.said(qsTr("В проекте помещается 60 клипов"))
+        const second = one.start + (head - laid[n].at) * one.look.speed, got = Sums.split(project.clips, laid, Math.min(head, lasts - 0.001)), clips = (got?.clips ?? project.clips).slice()
+        const still = Object.assign(Sums.clip(one.key, 0, 2, Object.assign({}, one.look, { speed: 1, volume: 0, fadeIn: false, fadeOut: false, transition: "none" })), { hold: Math.min(second, Math.max(0, reach(one) - 0.1)) })
+        clips.splice(got ? n + 1 : second - one.start < one.end - second ? n : n + 1, 0, still)
+        change({ clips: clips }); pick(still.id); seek(spots.get(still.id).at + 0.05); Music.said(qsTr("Стоп-кадр на две секунды. Потяните его край, если нужно дольше"))
+    }
+
     // ---- Tools
     function split() {
+        if (leaf) {
+            const one = leaf, part = head - one.at
+            if (part < 0.1 || one.lasts - part < 0.1) return Music.said(qsTr("Поставьте головку внутрь слоя"))
+            if (project.layers.length >= Sums.LAYERS) return Music.said(qsTr("В проекте помещается 40 слоёв"))
+            const next = Object.assign({}, one, { id: Sums.id(), at: head, lasts: one.lasts - part, start: one.start + (one.kind === "video" ? part : 0), come: "none" }), list = project.layers.slice(), n = list.indexOf(one)
+            list.splice(n, 1, Object.assign({}, one, { lasts: part, go: "none" }), next); change({ layers: list }); return pickLayer(next.id)
+        }
         if (sound) {
             const point = sound.start + (head - sound.at) * sound.speed
             if (point - sound.start < 0.1 || sound.end - point < 0.1) return Music.said(qsTr("Поставьте головку внутрь звука"))
@@ -268,6 +333,7 @@ Item {
     }
     function remove() {
         if (pickedMusic) return dropMusic()
+        if (leaf) { const id = pickedLayer; change({ layers: project.layers.filter(one => one.id !== id) }); return }
         if (sound) { const id = sound.id; change({ sounds: project.sounds.filter(one => one.id !== id) }); return }
         if (!picked.length) return
         const gone = new Set(picked), first = Math.min(...picked.map(id => spots.get(id).n))
@@ -275,6 +341,7 @@ Item {
         const next = project.clips[Math.min(first, project.clips.length - 1)]; if (next) pick(next.id)
     }
     function copy() {
+        if (leaf) { if (project.layers.length >= Sums.LAYERS) return Music.said(qsTr("В проекте помещается 40 слоёв")); const one = leaf, next = Object.assign({}, one, { id: Sums.id() }); if (one.at + one.lasts * 1.5 < lasts) next.at = one.at + one.lasts; else { next.x = Math.min(0.95, one.x + 0.05); next.y = Math.min(0.95, one.y + 0.05) } change({ layers: project.layers.concat([next]) }); return pickLayer(next.id) }
         if (sound) { if (project.sounds.length >= Sums.SOUNDS) return; const next = Object.assign({}, sound, { id: Sums.id(), at: sound.at + Sums.soundLength(sound) }); change({ sounds: project.sounds.concat([next]) }); return pickSound(next.id) }
         const some = project.clips.filter(one => picked.includes(one.id))
         if (!some.length) return
@@ -286,7 +353,7 @@ Item {
     function detach() {
         const one = clip
         if (!one) return
-        if (infos[one.key]?.audio === false || one.look.volume === 0) return Music.said(qsTr("У этого клипа нет звука"))
+        if (mute(one) || one.look.volume === 0) return Music.said(qsTr("У этого клипа нет звука"))
         if (project.sounds.length >= Sums.SOUNDS) return Music.said(qsTr("В проекте помещается 40 отдельных звуков"))
         const next = { id: Sums.id(), key: one.key, start: one.start, end: one.end, at: spots.get(one.id).at, speed: one.look.speed, volume: one.look.volume, fadeIn: one.look.fadeIn, fadeOut: one.look.fadeOut }
         change({ clips: project.clips.map(it => it.id === one.id ? Object.assign({}, it, { look: Object.assign({}, it.look, { volume: 0 }) }) : it), sounds: project.sounds.concat([next]) }); pickSound(next.id)
@@ -304,7 +371,7 @@ Item {
         if (!one) return Music.said(qsTr("Сначала выберите клип"))
         const second = one.start + (head - spots.get(one.id).at) * one.look.speed
         if (second < one.start || second > one.end) return Music.said(qsTr("Поставьте головку внутрь клипа"))
-        const id = one.id, part = Sums.trimmed(one, edge, second, infos[one.key]?.duration ?? one.end)
+        const id = one.id, part = Sums.trimmed(one, edge, second, reach(one))
         change({ clips: project.clips.map(it => it.id === id ? Object.assign({}, it, part) : it) })
         if (edge === "start") seek(spots.get(id).at)
     }
@@ -322,6 +389,7 @@ Item {
     function hush() {
         const one = clip
         if (!one) return Music.said(qsTr("Сначала выберите клип"))
+        if (mute(one)) return Music.said(qsTr("У этого клипа нет звука"))
         const wave = waves[one.key]
         if (!wave) { hear(one.key); return Music.said(qsTr("Ещё слушаю этот клип, секунду")) }
         const next = Sums.without(one, wave.quiet, Sums.MOST - project.clips.length + 1)
@@ -330,7 +398,7 @@ Item {
         clips.splice(n, 1, ...next); change({ clips: clips }); picked = next.map(it => it.id)
         Music.undo(qsTr("Вырезано пауз: ") + Math.max(1, next.length - 1) + qsTr(", стало короче на ") + Sums.clock(saved, true), () => undo())
     }
-    function picture() { const n = Sums.under(laid, Math.min(head, lasts - 0.001)), one = project.clips[n]; if (!one) return; Core.call("cutPicture", { key: one.key, second: one.start + (head - laid[n].at) * one.look.speed }, (file, error) => { if (!file) return Music.said(qsTr("Не получилось сохранить кадр: ") + error); Music.offer(qsTr("Кадр сохранён рядом с видео"), qsTr("Показать"), () => System.reveal(file)) }) }
+    function picture() { const n = Sums.under(laid, Math.min(head, lasts - 0.001)), one = project.clips[n]; if (!one) return; if (one.photo) return Music.said(qsTr("Это и есть фото")); Core.call("cutPicture", { key: one.key, second: one.hold ?? one.start + (head - laid[n].at) * one.look.speed }, (file, error) => { if (!file) return Music.said(qsTr("Не получилось сохранить кадр: ") + error); Music.offer(qsTr("Кадр сохранён рядом с видео"), qsTr("Показать"), () => System.reveal(file)) }) }
 
     // ---- Playing
     property real head: 0
@@ -370,8 +438,17 @@ Item {
             made = file; Music.said(qsTr("Готово: ") + file.split(/[\\/]/).pop())
             Core.call("shelfAdd", { paths: [file] }, () => Vault.read())
         }
-        Core.call("cutRender", { project: Object.assign({}, project, choice, { name: title.trim() || project.name }) }, done)
+        // FFmpeg alone saves what it can; with layers, effects and the camera the program draws every frame itself.
+        const drawn = !Sums.plainly(project) && Sums.FORMATS[choice.format].length + (choice.format === "gif" ? 1 : 0) > 0
+        Core.call("cutRender", { project: Object.assign({}, project, choice, { name: title.trim() || project.name, drawn: drawn, beats: drawn ? beats.filter(at => at < lasts) : [] }) }, done)
     }
     onPartChanged: if (saving) System.progress(part)
     function stop() { Core.call("cutStop", {}) }
+    /// For the checks from outside ("cut:<what>=<value>").
+    function trial(what, about) {
+        if (what === "text") putText(about); else if (what === "words") tuneLayer({ words: about.replace(/\\n/g, "\n") }); else if (what === "sign") putSticker(about); else if (what === "tune") tuneLayer(JSON.parse(about)); else if (what === "leaf") pickLayer(project.layers[Number(about)].id)
+        else if (what === "over" || what === "photo") { const all = Vault.items.filter(one => one.kind === (what === "over" ? "video" : "photo") && !one.gone).sort((a, b) => a.title < b.title ? -1 : 1); putLayer(all[Number(about)].key) }
+        else if (what === "still") put([Vault.items.filter(one => one.kind === "photo" && !one.gone)[Number(about)].key])
+        else if (what === "raise") raise(Number(about)); else if (what === "grab") scene.grabToImage(got => got.saveToFile(about), Qt.size(scene.width * 2, scene.height * 2)); else if (what === "leafTab") leafTab = Number(about); else if (what === "shelf") shelf = about; else if (what === "say") console.warn("LAYERS", about, JSON.stringify(project.layers.map(one => [one.kind, +one.at.toFixed(2), +one.lasts.toFixed(2), one.words || one.key, pile.of.get(one.id), +one.x.toFixed(3), +one.y.toFixed(3), +one.size.toFixed(2), Math.round(one.turn)])))
+    }
 }

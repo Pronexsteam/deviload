@@ -529,7 +529,7 @@ impl Engine {
         };
         if !file.is_file() { return Err("The downloaded clip for the GIF was not found".into()); }
         let source = probe_source(&file)?;
-        let project = ProjectExport { clips: vec![ProjectClip { job_id: job.id, start: 0.0, end: source.duration, look: ClipLook::default() }],
+        let project = ProjectExport { clips: vec![ProjectClip { job_id: job.id, start: 0.0, end: source.duration, look: ClipLook::default(), photo: false, hold: None }],
             canvas: "source".into(), format: "gif".into(), quality: 480, ..ProjectExport::default() };
         let output = new_output_path(&file, "GIF", "gif")?;
         render_project(&[source], &project, None, &[], &output, &|_| {})?;
@@ -2110,9 +2110,12 @@ fn filter_path(path: &Path) -> String {
 
 // Runs FFmpeg with -progress on stdout and reports the finished share of `seconds`.
 // `started` hears the process id, so another command can stop it.
-fn run_ffmpeg_tracked(mut cmd: Command, seconds: f64, progress: &dyn Fn(f64), started: &dyn Fn(u32)) -> Result<(), String> {
-    cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+fn run_ffmpeg_tracked(mut cmd: Command, seconds: f64, fed: bool, progress: &dyn Fn(f64), started: &dyn Fn(u32)) -> Result<(), String> {
+    if !fed { cmd.stdin(Stdio::null()); }
+    cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = cmd.spawn().map_err(|e| e.to_string())?;crate::child_job::bind(&child);
+    // Our copy of the drawing's pipe goes away with the command: otherwise nobody would learn that FFmpeg is gone.
+    drop(cmd);
     started(child.id());
     let stderr = child.stderr.take().unwrap();
     let errors = thread::spawn(move || {
@@ -2164,15 +2167,21 @@ struct ClipLook {
     caption_size: f64,
     // How this clip enters from the previous one; ignored on the first clip.
     transition: String,
+    // How long that takes, in seconds.
+    joint: f64,
+    // Speech without the hum and the noise of the room.
+    clean: bool,
 }
 
 const TRANSITIONS: [&str; 8] = ["none", "fade", "fadeblack", "slideleft", "wipeleft", "circleopen", "fadewhite", "slideup"];
+// These have no twin in FFmpeg: the player draws them itself.
+const DRAWN_TRANSITIONS: [&str; 8] = ["zoom", "whip", "spin", "blur", "glitch", "pixel", "diag", "burn"];
 
 impl Default for ClipLook {
     fn default() -> Self {
         Self { speed: 1.0, volume: 1.0, fade_in: false, fade_out: false, rotate: 0, flip: false,
             brightness: 0.0, contrast: 1.0, saturation: 1.0, warmth: 0.0, caption: String::new(),
-            caption_position: "bottom".into(), caption_style: "outline".into(), caption_size: 1.0, transition: "none".into() }
+            caption_position: "bottom".into(), caption_style: "outline".into(), caption_size: 1.0, transition: "none".into(), joint: 0.5, clean: false }
     }
 }
 
@@ -2181,7 +2190,7 @@ impl ClipLook {
         if ![0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0].contains(&self.speed) { return Err("Unknown playback speed".into()); }
         if !self.volume.is_finite() || !(0.0..=2.0).contains(&self.volume) { return Err("Volume must be between 0 and 200%".into()); }
         if ![0, 90, 180, 270].contains(&self.rotate) { return Err("Rotation must be 0, 90, 180 or 270 degrees".into()); }
-        let color = [(self.brightness, -0.5, 0.5), (self.contrast, 0.5, 2.0), (self.saturation, 0.0, 3.0), (self.warmth, -1.0, 1.0), (self.caption_size, 0.5, 2.0)];
+        let color = [(self.brightness, -0.5, 0.5), (self.contrast, 0.5, 2.0), (self.saturation, 0.0, 3.0), (self.warmth, -1.0, 1.0), (self.caption_size, 0.5, 2.0), (self.joint, 0.1, 3.0)];
         if color.iter().any(|(value, low, high)| !value.is_finite() || value < low || value > high) {
             return Err("Color settings are out of range".into());
         }
@@ -2190,18 +2199,23 @@ impl ClipLook {
         }
         if !["top", "center", "bottom"].contains(&self.caption_position.as_str()) { return Err("Unknown caption position".into()); }
         if !["outline", "box"].contains(&self.caption_style.as_str()) { return Err("Unknown caption style".into()); }
-        if !TRANSITIONS.contains(&self.transition.as_str()) { return Err("Unknown transition".into()); }
+        if !TRANSITIONS.contains(&self.transition.as_str()) && !DRAWN_TRANSITIONS.contains(&self.transition.as_str()) { return Err("Unknown transition".into()); }
         Ok(())
     }
 }
 
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct ProjectClip { job_id: u64, start: f64, end: f64, #[serde(default)] look: ClipLook }
+struct ProjectClip { job_id: u64, start: f64, end: f64, #[serde(default)] look: ClipLook,
+    // A photo, or one moment of a video that stands still: no sound, and only the player can draw them.
+    #[serde(default)] photo: bool, #[serde(default)] hold: Option<f64> }
+impl ProjectClip { fn still(&self) -> bool { self.photo || self.hold.is_some() } }
 
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct ProjectMusic { job_id: u64, #[serde(default = "default_music_volume")] volume: f64, #[serde(default)] start: f64 }
+struct ProjectMusic { job_id: u64, #[serde(default = "default_music_volume")] volume: f64, #[serde(default)] start: f64,
+    // Quieter while somebody speaks in the clips.
+    #[serde(default)] under: bool }
 fn default_music_volume() -> f64 { 0.35 }
 
 // Sound taken off a clip: a part of a file that plays from `at` seconds of the project.
@@ -2218,7 +2232,7 @@ struct ProjectAudio {
     #[serde(default)] fade_out: bool,
 }
 fn unit() -> f64 { 1.0 }
-const MAX_AUDIO_PIECES: usize = 40;
+const MAX_AUDIO_PIECES: usize = 80;
 
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -2352,16 +2366,22 @@ fn tempo(speed: f64) -> String {
 
 // `pieces` are the files of `project.audio`, in the same order.
 fn render_project(sources: &[Source], project: &ProjectExport, music: Option<&Source>, pieces: &[Source], output: &Path, progress: &dyn Fn(f64)) -> Result<(), String> {
-    render_project_tracked(sources, project, music, pieces, output, progress, &|_| {})
+    render_project_tracked(sources, project, music, pieces, None, output, progress, &|_| {})
 }
 
+/// Frames that somebody else has drawn, one after another as they come: RGBA of this size. FFmpeg only packs them.
+struct Drawn { input: Stdio, width: u32, height: u32,
+    /// Asked when FFmpeg is ready: a drawing that broke off would look like a short video.
+    whole: Box<dyn FnOnce() -> Result<(), String>> }
+
 // The same, telling `started` the process id so another command can stop it.
-fn render_project_tracked(sources: &[Source], project: &ProjectExport, music: Option<&Source>, pieces: &[Source], output: &Path, progress: &dyn Fn(f64), started: &dyn Fn(u32)) -> Result<(), String> {
+#[allow(clippy::too_many_arguments)]
+fn render_project_tracked(sources: &[Source], project: &ProjectExport, music: Option<&Source>, pieces: &[Source], drawn: Option<Drawn>, output: &Path, progress: &dyn Fn(f64), started: &dyn Fn(u32)) -> Result<(), String> {
     if sources.is_empty() || sources.len() > 60 || sources.len() != project.clips.len() {
         return Err("A project needs from 1 to 60 clips".into());
     }
     if project.audio.len() > MAX_AUDIO_PIECES || pieces.len() != project.audio.len() {
-        return Err("A project holds up to 40 separate sounds".into());
+        return Err("The project holds too many separate sounds".into());
     }
     let format = project.format.as_str();
     let codecs: &[&str] = match format {
@@ -2380,6 +2400,7 @@ fn render_project_tracked(sources: &[Source], project: &ProjectExport, music: Op
     let (width, height) = canvas_size(&project.canvas, project.quality, &sources[0])?;
     let with_video = !codecs.is_empty() || format == "gif";
     let with_audio = project.format != "gif";
+    let by_graph = with_video && drawn.is_none();
     let lengths: Vec<f64> = project.clips.iter().map(|clip| (clip.end - clip.start) / clip.look.speed).collect();
     let overlaps = transition_overlaps(project, &lengths);
     let mut total = 0.0;
@@ -2387,19 +2408,27 @@ fn render_project_tracked(sources: &[Source], project: &ProjectExport, music: Op
     let mut joined = String::new();
     let mut captions = Vec::new();
     let mut cmd = ffmpeg_command()?;
+    let mut input = 0;
     for (index, (clip, source)) in project.clips.iter().zip(sources).enumerate() {
         clip.look.validate()?;
         let look = &clip.look;
         if !clip.start.is_finite() || !clip.end.is_finite() || clip.start < 0.0 ||
-            clip.end - clip.start < 0.1 || clip.end > source.duration + 0.05 {
+            clip.end - clip.start < 0.1 || clip.end > if clip.still() { 3600.0 } else { source.duration + 0.05 } {
             return Err("A clip is outside its source video".into());
         }
         let length = (clip.end - clip.start) / look.speed;
         total += length;
         if total > 7200.0 { return Err("The project is longer than two hours".into()); }
-        cmd.args(["-ss", &clip.start.to_string(), "-t", &(clip.end - clip.start).to_string(), "-i"]).arg(&source.path);
+        let heard = with_audio && source.has_audio && look.volume > 0.0 && !clip.still();
+        // A file is opened only for what is taken from it.
+        let place = input;
+        if by_graph || heard {
+            cmd.args(["-ss", &clip.start.to_string(), "-t", &(clip.end - clip.start).to_string(), "-i"]).arg(&source.path);
+            input += 1;
+        }
         let fade = (length / 4.0).min(0.5);
-        if with_video {
+        if by_graph {
+            if clip.still() || DRAWN_TRANSITIONS.contains(&look.transition.as_str()) { return Err("Only the player can draw this project".into()); }
             let mut chain = vec!["setpts=PTS-STARTPTS".to_owned()];
             match look.rotate { 90 => chain.push("transpose=1".into()), 180 => chain.push("hflip,vflip".into()),
                 270 => chain.push("transpose=2".into()), _ => {} }
@@ -2411,9 +2440,9 @@ fn render_project_tracked(sources: &[Source], project: &ProjectExport, music: Op
             if look.speed != 1.0 { chain.push(format!("setpts=PTS/{}", look.speed)); }
             let base = chain.join(",");
             let fitted = match project.fit.as_str() {
-                "fill" => format!("[{index}:v]{base},scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height}"),
-                "blur" => format!("[{index}:v]{base},split=2[bg{index}][fg{index}];[bg{index}]scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},boxblur=24:2[bb{index}];[fg{index}]scale={width}:{height}:force_original_aspect_ratio=decrease[fs{index}];[bb{index}][fs{index}]overlay=(W-w)/2:(H-h)/2"),
-                _ => format!("[{index}:v]{base},scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=black"),
+                "fill" => format!("[{place}:v]{base},scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height}"),
+                "blur" => format!("[{place}:v]{base},split=2[bg{index}][fg{index}];[bg{index}]scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},boxblur=24:2[bb{index}];[fg{index}]scale={width}:{height}:force_original_aspect_ratio=decrease[fs{index}];[bb{index}][fs{index}]overlay=(W-w)/2:(H-h)/2"),
+                _ => format!("[{place}:v]{base},scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=black"),
             };
             let mut finish = vec!["setsar=1".to_owned(), format!("fps={}", project.fps), "format=yuv420p".into()];
             if look.fade_in { finish.push(format!("fade=t=in:st=0:d={fade:.3}")); }
@@ -2436,15 +2465,16 @@ fn render_project_tracked(sources: &[Source], project: &ProjectExport, music: Op
             joined.push_str(&format!("[v{index}]"));
         }
         if with_audio {
-            if source.has_audio && look.volume > 0.0 {
+            if heard {
                 let mut chain = vec!["asetpts=PTS-STARTPTS".to_owned()];
+                if look.clean { chain.push(CLEAN_VOICE.into()); }
                 if look.speed != 1.0 { chain.push(tempo(look.speed)); }
                 if look.volume != 1.0 { chain.push(format!("volume={}", look.volume)); }
                 if look.fade_in { chain.push(format!("afade=t=in:st=0:d={fade:.3}")); }
                 if look.fade_out { chain.push(format!("afade=t=out:st={:.3}:d={fade:.3}", length - fade)); }
                 chain.push("aresample=48000".into());
                 chain.push("aformat=sample_fmts=fltp:channel_layouts=stereo".into());
-                graph.push_str(&format!("[{index}:a]{}[a{index}];", chain.join(",")));
+                graph.push_str(&format!("[{place}:a]{}[a{index}];", chain.join(",")));
             } else {
                 graph.push_str(&format!("anullsrc=r=48000:cl=stereo,atrim=duration={length:.3}[a{index}];"));
             }
@@ -2453,21 +2483,21 @@ fn render_project_tracked(sources: &[Source], project: &ProjectExport, music: Op
     }
     let count = sources.len();
     if overlaps.iter().all(|overlap| *overlap == 0.0) {
-        let (v, a) = (u8::from(with_video), u8::from(with_audio));
-        let video_out = if with_video { "[vcat]" } else { "" };
+        let (v, a) = (u8::from(by_graph), u8::from(with_audio));
+        let video_out = if by_graph { "[vcat]" } else { "" };
         let audio_out = if with_audio { "[acat]" } else { "" };
-        graph.push_str(&format!("{joined}concat=n={count}:v={v}:a={a}{video_out}{audio_out}"));
+        if by_graph || with_audio { graph.push_str(&format!("{joined}concat=n={count}:v={v}:a={a}{video_out}{audio_out}")); }
     } else {
         // Clips with a transition start before the previous one ends, so the result is shorter.
         let mut chains = vec![];
-        if with_video { chains.push(join_with_transitions(project, &lengths, &overlaps, 'v', "vcat")); }
+        if by_graph { chains.push(join_with_transitions(project, &lengths, &overlaps, 'v', "vcat")); }
         if with_audio { chains.push(join_with_transitions(project, &lengths, &overlaps, 'a', "acat")); }
         graph.push_str(&chains.join(";"));
     }
     let total = total - overlaps.iter().sum::<f64>();
     let mut audio_label = "[acat]".to_owned();
     let mut layers = vec![];
-    let mut input = count;
+    let mut clips_label = "[acat]";
     for (index, (piece, source)) in project.audio.iter().zip(pieces).enumerate() {
         if !source.has_audio { return Err("The selected file has no audio track".into()); }
         if ![0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0].contains(&piece.speed) { return Err("Unknown playback speed".into()); }
@@ -2498,13 +2528,27 @@ fn render_project_tracked(sources: &[Source], project: &ProjectExport, music: Op
         if !settings.start.is_finite() || settings.start < 0.0 { return Err("A sound is outside its source file".into()); }
         if !settings.volume.is_finite() || !(0.0..=2.0).contains(&settings.volume) { return Err("Volume must be between 0 and 200%".into()); }
         cmd.args(["-stream_loop", "-1", "-i"]).arg(&track.path);
-        graph.push_str(&format!(";[{input}:a]atrim=start={:.3}:duration={total:.3},asetpts=PTS-STARTPTS,volume={},afade=t=out:st={:.3}:d=1.5,aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[music]",
+        let name = if settings.under { "full" } else { "music" };
+        graph.push_str(&format!(";[{input}:a]atrim=start={:.3}:duration={total:.3},asetpts=PTS-STARTPTS,volume={},afade=t=out:st={:.3}:d=1.5,aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[{name}]",
             settings.start, settings.volume, (total - 1.5).max(0.0)));
+        input += 1;
+        if settings.under {
+            // The clips' own sound presses the music down while something is said in them.
+            graph.push_str(";[acat]asplit[said][key];[full][key]sidechaincompress=threshold=0.015:ratio=6:attack=60:release=700:knee=4[music]");
+            clips_label = "[said]";
+        }
         layers.push("[music]".into());
+    }
+    let mut whole = None;
+    if let Some(drawn) = drawn {
+        cmd.args(["-f", "rawvideo", "-pix_fmt", "rgba", "-s", &format!("{}x{}", drawn.width, drawn.height), "-r", &project.fps.to_string(), "-i", "pipe:0"]).stdin(drawn.input);
+        if !graph.is_empty() { graph.push(';'); }
+        graph.push_str(&format!("[{input}:v]scale=out_color_matrix=bt709:out_range=tv,format={},setsar=1[vcat]", if project.codec == "prores" { "yuv422p10le" } else { "yuv420p" }));
+        whole = Some(drawn.whole);
     }
     if !layers.is_empty() {
         // The joined clips come first, so the mix ends with the video.
-        graph.push_str(&format!(";[acat]{}amix=inputs={}:duration=first:dropout_transition=0:normalize=0[amix]", layers.concat(), layers.len() + 1));
+        graph.push_str(&format!(";{clips_label}{}amix=inputs={}:duration=first:dropout_transition=0:normalize=0[amix]", layers.concat(), layers.len() + 1));
         audio_label = "[amix]".into();
     }
     match project.format.as_str() {
@@ -2540,8 +2584,12 @@ fn render_project_tracked(sources: &[Source], project: &ProjectExport, music: Op
             cmd.args(["-filter_complex", &graph, "-map", "[vcat]", "-map", &audio_label]).args(video);
         }
     }
+    if whole.is_some() && !codecs.is_empty() { cmd.args(["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"]); }
     let part = write_to(&mut cmd, output);
-    let result = run_ffmpeg_tracked(cmd, total, progress, started);
+    let drawn = whole.is_some();
+    let mut result = run_ffmpeg_tracked(cmd, total, drawn, progress, started);
+    // When both have failed, the one that broke off first tells more.
+    if let Some(Err(why)) = whole.map(|whole| whole()) { result = Err(why); }
     drop(captions);
     if let Err(detail) = result {
         let _ = fs::remove_file(&part);
@@ -2550,11 +2598,14 @@ fn render_project_tracked(sources: &[Source], project: &ProjectExport, music: Op
     finish_part(&part, output)
 }
 
-// A transition takes half a second, or less when a neighbouring clip is short.
+// The low hum goes, then the even noise; the speech is made evenly loud, but what is nearly silence stays so.
+const CLEAN_VOICE: &str = "highpass=f=80,afftdn=nr=24:nf=-32:tn=1,dynaudnorm=f=300:g=15:p=0.85:m=5:t=0.02";
+
+// A transition takes half a second unless another length was chosen, or less when a neighbouring clip is short.
 fn transition_overlaps(project: &ProjectExport, lengths: &[f64]) -> Vec<f64> {
     project.clips.iter().enumerate().map(|(index, clip)| {
         if index == 0 || clip.look.transition == "none" { return 0.0; }
-        (0.5f64).min(lengths[index - 1] / 2.0).min(lengths[index] / 2.0)
+        clip.look.joint.min(lengths[index - 1] / 2.0).min(lengths[index] / 2.0)
     }).collect()
 }
 
@@ -4122,7 +4173,7 @@ mod engine_tests {
         let still = save_frame(&source, 0.5).unwrap();
         assert_eq!(still.extension().and_then(|value| value.to_str()), Some("png"));
         let probed = || probe_source(&source).unwrap();
-        let clip = |start: f64, end: f64, look: ClipLook| ProjectClip { job_id: 1, start, end, look };
+        let clip = |start: f64, end: f64, look: ClipLook| ProjectClip { job_id: 1, start, end, look, photo: false, hold: None };
         let render = |project: &ProjectExport, name: &str, music: Option<&Source>| {
             let output = dir.path().join(name);
             let sources: Vec<Source> = project.clips.iter().map(|_| probed()).collect();
@@ -4171,7 +4222,7 @@ mod engine_tests {
         assert!(tone.status.success());
         let music = Source { path: music_file, duration: 1.0, has_audio: true, width: 0, height: 0 };
         let with_music = ProjectExport { clips: vec![clip(0.0, 2.0, ClipLook { volume: 0.0, ..ClipLook::default() })],
-            music: Some(ProjectMusic { job_id: 3, volume: 0.5, start: 0.0 }), quality: 480, ..ProjectExport::default() };
+            music: Some(ProjectMusic { job_id: 3, volume: 0.5, start: 0.0, under: false }), quality: 480, ..ProjectExport::default() };
         let mixed = render(&with_music, "music.mp4", Some(&music)).unwrap();
         assert!(media_has_audio(&mixed).unwrap());
         assert!((video_duration(&mixed).unwrap() - 2.0).abs() < 0.25);
@@ -4184,7 +4235,7 @@ mod engine_tests {
         // Sound taken off a muted clip plays half a second later over the music; the result keeps the video length.
         let piece = |at: f64| ProjectAudio { job_id: 1, start: 0.0, end: 1.0, at, speed: 1.0, volume: 0.8, fade_in: true, fade_out: false };
         let detached = ProjectExport { clips: vec![clip(0.0, 2.0, ClipLook { volume: 0.0, ..ClipLook::default() })],
-            audio: vec![piece(0.5), piece(5.0)], music: Some(ProjectMusic { job_id: 3, volume: 0.5, start: 0.0 }), quality: 480, ..ProjectExport::default() };
+            audio: vec![piece(0.5), piece(5.0)], music: Some(ProjectMusic { job_id: 3, volume: 0.5, start: 0.0, under: false }), quality: 480, ..ProjectExport::default() };
         let moved = render(&detached, "detached.mp4", Some(&music)).unwrap();
         assert!(media_has_audio(&moved).unwrap());
         assert!((video_duration(&moved).unwrap() - 2.0).abs() < 0.25, "{}", video_duration(&moved).unwrap());

@@ -1,4 +1,12 @@
 set(ICONS
+  icons/s-text-0.svg
+  icons/s-text-1.svg
+  icons/text.svg
+  icons/layers.svg
+  icons/front.svg
+  icons/under.svg
+  icons/freeze.svg
+  icons/wand.svg
   icons/s-dots-0.svg
   icons/s-dots-1.svg
   icons/s-home-0.svg

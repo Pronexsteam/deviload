@@ -12,7 +12,7 @@ const AUDIO: &[&str] = &["mp3", "m4a", "opus", "ogg", "flac", "wav", "aac", "wma
 const PHOTO: &[&str] = &["jpg", "jpeg", "png", "webp", "gif", "bmp"];
 const MOST_ADDED: usize = 5000;
 
-fn kind(file: &Path) -> Option<&'static str> {
+pub(crate) fn kind(file: &Path) -> Option<&'static str> {
     let ext = file.extension()?.to_str()?.to_ascii_lowercase();
     [("video", VIDEO), ("audio", AUDIO), ("photo", PHOTO)].iter().find(|(_, all)| all.contains(&ext.as_str())).map(|(name, _)| *name)
 }

@@ -178,7 +178,7 @@ fn card_args(name: &'static str, codec: &str, grade: usize) -> Vec<&'static str>
     args
 }
 
-const FLAT: &str = "zscale=t=linear:npl=203,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=mobius:desat=0,zscale=t=bt709:m=bt709:r=tv";
+pub(crate) const FLAT: &str = "zscale=t=linear:npl=203,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=mobius:desat=0,zscale=t=bt709:m=bt709:r=tv";
 /// The way from the source's picture to the new one. HDR stays itself where the format can hold it, and is brought to usual colours where not.
 fn picture(job: &Job, file: &MediaFile, automatic: Option<u32>) -> Result<(String, &'static str), String> {
     let mut chain = vec![];

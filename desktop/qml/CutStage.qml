@@ -33,21 +33,23 @@ Item {
         property real goal: -1              // where it was last sent, in milliseconds
         property real part: 1               // how much of it is heard in a transition
         readonly property alias player: player
-        readonly property alias paper: paper
+        readonly property alias paper: shot.paper
+        readonly property bool photo: !!clip && clip.photo === true
+        readonly property bool stands: photo || !!clip && clip.hold !== undefined      // nothing moves in it
         readonly property real inside: spot ? Cut.head - spot.at : 0
-        readonly property real fade: spot ? Math.min(0.5, spot.lasts / 4) : 0.5
-        // The fades of the clip, for the picture and for the sound alike.
-        readonly property real light: !spot ? 1 : Math.max(0, Math.min(1, look.fadeIn ? inside / fade : 1, look.fadeOut ? (spot.lasts - inside) / fade : 1))
+        readonly property real light: spot ? shot.light : 1        // the fades of the clip, for the picture and for the sound alike
         width: root.wide; height: root.tall
         function show(id) {
             clipId = id
             const address = key ? Cut.address(key) : ""
             if (opened === address) return
             opened = address
-            ready = false; broken = !address; goal = -1; player.stop(); player.source = address
+            ready = false; broken = !address; goal = -1; player.stop(); player.source = photo ? "" : address
+            if (photo && picture.status === Image.Ready && String(picture.source) === address) ready = true
         }
         function send(second, now) {
-            const to = Math.max(0, Math.round(second * 1000))
+            if (photo) return
+            const to = Math.max(0, Math.round((clip?.hold ?? second) * 1000))
             if (to === goal && !now) return
             goal = to
             if (!ready) return
@@ -56,8 +58,9 @@ Item {
         }
         Timer { id: calm; property bool owed: false; interval: 45; onTriggered: if (owed) { owed = false; player.position = deck.goal; restart() } }
         function run(on) {
+            on = on && !stands
             going = on
-            if (!ready) return
+            if (!ready || photo) return
             if (on) { if (player.playbackState !== MediaPlayer.PlayingState) player.play() } else if (player.playbackState !== MediaPlayer.PausedState) player.pause()
         }
         MediaPlayer {
@@ -74,38 +77,14 @@ Item {
             onErrorOccurred: deck.broken = true
         }
         // The film in its own shape; the shader puts it into the frame.
-        VideoOutput { id: screen; readonly property real side: Math.max(root.wide, root.tall, 320) / Math.max(deck.film.width, deck.film.height); width: deck.film.width * side; height: deck.film.height * side; fillMode: VideoOutput.Stretch }
-        ShaderEffectSource { id: sheet; sourceItem: screen; hideSource: true; visible: false; smooth: true }
-        ShaderEffectSource { id: little; sourceItem: screen; textureSize: Qt.size(64, 64); visible: false; smooth: true; live: Cut.project.fit === "blur" }
-        Item {
-            id: scene
-            width: root.wide; height: root.tall
-            ShaderEffect {
-                anchors.fill: parent
-                property var src: sheet
-                property var tiny: little
-                property real fit: Cut.project.fit === "fill" ? 1 : Cut.project.fit === "blur" ? 2 : 0
-                property size box: Qt.size(width, height)
-                property size film: deck.film
-                property real turn: deck.look.rotate / 90
-                property real mirror: deck.look.flip ? 1 : 0
-                property real brightness: deck.look.brightness
-                property real contrast: deck.look.contrast
-                property real saturation: deck.look.saturation
-                property real warmth: deck.look.warmth
-                property real shade: 1 - deck.light
-                fragmentShader: "/shaders/shot.frag.qsb"
-            }
-            Item {
-                id: said
-                readonly property real unit: Math.min(root.wide, root.tall)
-                visible: !!deck.look.caption.trim(); width: words.width; height: words.height
-                x: (parent.width - width) / 2; y: deck.look.captionPosition === "top" ? root.tall / 14 : deck.look.captionPosition === "center" ? (root.tall - height) / 2 : root.tall - height - root.tall / 14
-                Rectangle { visible: deck.look.captionStyle === "box"; anchors.fill: parent; anchors.margins: -18 * said.unit / Math.max(480, Cut.choice.quality || 1080); color: "#99000000" }
-                Text { id: words; text: deck.look.caption.trim(); textFormat: Text.PlainText; color: "white"; font.family: "Segoe UI"; font.weight: Font.Bold; font.pixelSize: Math.max(5, said.unit / 13 * deck.look.captionSize); style: deck.look.captionStyle === "box" ? Text.Normal : Text.Outline; styleColor: "#d9000000" }
-            }
-        }
-        ShaderEffectSource { id: paper; sourceItem: scene; hideSource: true; visible: false; smooth: true }
+        // A layer with an effect is seen only from outside, so the film stands in an item of its own.
+        Item { id: lit; width: screen.width; height: screen.height; VideoOutput { id: screen; readonly property real side: Math.max(root.wide, root.tall, 320) / Math.max(deck.film.width, deck.film.height); width: deck.film.width * side; height: deck.film.height * side; fillMode: VideoOutput.Stretch; layer.enabled: Cut.infos[deck.clip?.key]?.bright === "hlg"; layer.effect: Component { ShaderEffect { fragmentShader: "/shaders/lift.frag.qsb" } } } }
+        Image { id: picture; visible: false; source: deck.photo ? deck.opened : ""; asynchronous: true; autoTransform: true; mipmap: true; fillMode: Image.PreserveAspectFit; sourceSize: Qt.size(3000, 3000); retainWhileLoading: true; onStatusChanged: { if (deck.photo && status === Image.Ready) { deck.ready = true; deck.broken = false } else if (deck.photo && status === Image.Error) deck.broken = true } }
+        ShaderEffectSource { id: sheet; sourceItem: lit; hideSource: true; visible: false; smooth: true }
+        ShaderEffect { id: small; width: 64; height: 64; visible: deck.photo; property var source: picture }
+        ShaderEffectSource { id: little; sourceItem: deck.photo ? small : lit; hideSource: deck.photo; textureSize: Qt.size(64, 64); visible: false; smooth: true; live: Cut.project.fit === "blur" }
+        CutShot { id: shot; width: root.wide; height: root.tall; look: deck.look; film: deck.photo ? picture : sheet; tiny: little; shape: deck.photo && picture.implicitWidth > 0 ? Qt.size(picture.implicitWidth, picture.implicitHeight) : deck.film; fit: Cut.project.fit
+            time: Cut.head; inside: deck.inside; lasts: deck.spot?.lasts ?? 1; beats: Cut.beats }
     }
     Deck { id: a }
     Deck { id: b }
@@ -133,7 +112,7 @@ Item {
         } else mate.run(false)
     }
     function guide(deck, second, forward, jump) {
-        if (!forward) { deck.run(false); deck.send(second); return }
+        if (!forward || deck.stands) { deck.run(false); deck.send(second); return }
         // A running player keeps its own time; it is only put right when it is far off.
         const off = Math.abs(deck.player.position / 1000 - second)
         if (jump || !deck.going && off > 0.06) deck.send(second, true)
@@ -153,7 +132,7 @@ Item {
         if (!deck.ready && !deck.broken && stuck < 4) { stuck += dt; return }
         stuck = 0
         let next = Cut.head + dt * pace
-        if (deck.spot && deck.player.playbackState === MediaPlayer.PlayingState && deck.player.mediaStatus !== MediaPlayer.EndOfMedia && Cut.head - deck.spot.at > 0.15) {
+        if (deck.spot && !deck.stands && deck.player.playbackState === MediaPlayer.PlayingState && deck.player.mediaStatus !== MediaPlayer.EndOfMedia && Cut.head - deck.spot.at > 0.15) {
             const off = deck.spot.at + (deck.player.position / 1000 - deck.clip.start) / deck.look.speed - next
             if (Math.abs(off) < 0.6) next = Math.max(Cut.head, next + off * 0.08)
         }
@@ -174,6 +153,7 @@ Item {
         property bool fall: false
         property real tail: Math.min(0.5, lasts / 4)
         property bool endless: false
+        property real yields: 1                // quieter while somebody speaks
         readonly property real inside: Cut.head - at
         property real settled: 0
         function follow(jump) {
@@ -186,12 +166,13 @@ Item {
             if (!running) song.play()
         }
         MediaPlayer { id: song; source: Cut.address(voice.key); playbackRate: voice.rate * Math.max(1, Cut.pace_); loops: voice.endless ? MediaPlayer.Infinite : 1
-            audioOutput: AudioOutput { device: Music.outlet; muted: Music.muted; volume: Music.volume * Music.volume * Math.min(1, voice.loud * Math.max(0, Math.min(1, voice.rise ? voice.inside / voice.tail : 1, voice.fall ? (voice.lasts - voice.inside) / voice.tail : 1))) } }
+            audioOutput: AudioOutput { device: Music.outlet; muted: Music.muted; volume: Music.volume * Music.volume * Math.min(1, voice.loud * voice.yields * Math.max(0, Math.min(1, voice.rise ? voice.inside / voice.tail : 1, voice.fall ? (voice.lasts - voice.inside) / voice.tail : 1))) } }
         Component.onCompleted: follow(true)
     }
-    function follow(jump) { for (let n = 0; n < voices.count; n++) voices.itemAt(n)?.follow(jump); tune.item?.follow(jump) }
-    Connections { target: Cut; function onSought(jump) { if (Cut.playing) root.follow(jump) } function onPace_Changed() { root.place(true); root.follow(true) } }
+    function follow(jump) { for (let n = 0; n < voices.count; n++) voices.itemAt(n)?.follow(jump); for (let n = 0; n < guests.count; n++) guests.itemAt(n)?.follow(jump); tune.item?.follow(jump) }
+    Connections { target: Cut; function onSought(jump) { if (Cut.playing) root.follow(jump); else later.restart() } function onPace_Changed() { root.place(true); root.follow(true) } }
     Timer { running: Cut.playing && root.here; interval: 80; repeat: true; onTriggered: root.follow(false) }
+    Timer { id: later; interval: 40; onTriggered: root.follow(false) }
     Repeater {
         id: voices
         model: Cut.tones
@@ -204,7 +185,49 @@ Item {
             Loader { id: loader; active: seat.near && !!seat.sound && root.here; sourceComponent: Voice { key: seat.sound?.key ?? ""; from: seat.sound?.start ?? 0; at: seat.sound?.at ?? 0; lasts: seat.sound ? Sums.soundLength(seat.sound) : 0; rate: seat.sound?.speed ?? 1; loud: seat.sound?.volume ?? 0; rise: seat.sound?.fadeIn ?? false; fall: seat.sound?.fadeOut ?? false } }
         }
     }
-    Loader { id: tune; active: !!Cut.project.music && root.here; sourceComponent: Voice { key: Cut.project.music?.key ?? ""; from: Cut.project.music?.start ?? 0; lasts: Cut.lasts; loud: Cut.project.music?.volume ?? 0; fall: true; tail: 1.5; endless: true } }
+    Loader { id: tune; active: !!Cut.project.music && root.here; sourceComponent: Voice { key: Cut.project.music?.key ?? ""; from: Cut.project.music?.start ?? 0; lasts: Cut.lasts; loud: Cut.project.music?.volume ?? 0; fall: true; tail: 1.5; endless: true; yields: Cut.project.music?.under ? 1 - 0.74 * root.speaks : 1 } }
+    /// How much is said in the film at this moment, 0 to 1: the pauses of the speech are known since the file was listened to.
+    readonly property real speaks: {
+        const one = lead.clip
+        if (!Cut.project.music?.under || !one || !lead.spot || Cut.mute(one) || !one.look.volume) return 0
+        const second = one.start + (Cut.head - lead.spot.at) * one.look.speed
+        for (const gap of Cut.waves[one.key]?.quiet ?? []) if (second > gap[0] && second < gap[1]) return Math.max(0, 1 - Math.min(second - gap[0], gap[1] - second) / 0.3)
+        return Cut.waves[one.key]?.bins ? 1 : 0
+    }
+    // ---- What lies over the clips: photos, videos with their sound, words
+    component Guest: Item {
+        id: guest
+        required property string one
+        readonly property var leaf: Cut.boards.get(one) ?? null
+        readonly property Item made: piece
+        readonly property bool near: !!leaf && root.here && Cut.head > leaf.at - 1.5 && Cut.head < leaf.at + leaf.lasts + 0.3
+        width: over.width; height: over.height
+        function follow(jump) { film.item?.follow(jump) }
+        Loader { id: film; active: guest.near && guest.leaf?.kind === "video" && !!Cut.address(guest.leaf.key); sourceComponent: Item {
+            id: own
+            readonly property Item sheet: own_
+            readonly property size size: { const info = Cut.infos[guest.leaf?.key]; return info ? Qt.size(info.width, info.height) : Qt.size(16, 9) }
+            property real settled: 0
+            property bool warm: false
+            function follow(jump) {
+                const leaf = guest.leaf
+                if (!leaf || !warm) return
+                const inside = Cut.head - leaf.at, on = Cut.playing && Cut.pace_ > 0 && inside >= 0 && inside < leaf.lasts, goal = Math.max(0, Math.min(leaf.lasts - 0.05, inside) + leaf.start) * 1000
+                if (!on) { if (reel.playbackState !== MediaPlayer.PausedState) reel.pause(); if (Math.abs(reel.position - goal) > 25) reel.position = goal; return }
+                const running = reel.playbackState === MediaPlayer.PlayingState, off = Math.abs(reel.position - goal)
+                if (jump || !running || off > 250 && Date.now() - settled > 2000) { settled = Date.now(); if (off > 30) reel.position = goal }
+                if (!running) reel.play()
+            }
+            MediaPlayer { id: reel; source: Cut.address(guest.leaf?.key ?? ""); videoOutput: look; playbackRate: Math.max(1, Cut.pace_)
+                audioOutput: AudioOutput { device: Music.outlet; muted: Music.muted; volume: Cut.playing ? Math.min(1, guest.leaf?.volume ?? 0) * Music.volume * Music.volume : 0 }
+                onMediaStatusChanged: if (!own.warm && (mediaStatus === MediaPlayer.LoadedMedia || mediaStatus === MediaPlayer.BufferedMedia)) { own.warm = true; pause(); own.follow(true) } }
+            Item { id: lit_; width: look.width; height: look.height; VideoOutput { layer.enabled: Cut.infos[guest.leaf?.key]?.bright === "hlg"; layer.effect: Component { ShaderEffect { fragmentShader: "/shaders/lift.frag.qsb" } }
+                id: look; readonly property real side: Math.min(1, 960 / Math.max(own.size.width, own.size.height)); width: own.size.width * side; height: own.size.height * side; fillMode: VideoOutput.Stretch } }
+            ShaderEffectSource { id: own_; sourceItem: lit_; hideSource: true; visible: false; smooth: true }
+        } }
+        CutPiece { id: piece; leaf: guest.leaf ?? Sums.LAYER; time: Cut.head; beats: Cut.beats; sharp: over.k * Screen.devicePixelRatio; still: Cut.pickedLayer === guest.one && hands.held; lost: !guest.leaf
+            photo: guest.near && guest.leaf?.kind === "photo" ? Cut.address(guest.leaf.key) : ""; film: film.item?.sheet ?? null; shape: film.item?.size ?? Qt.size(16, 9) }
+    }
 
     // ---- What is seen
     Rectangle { anchors.fill: parent; color: "black"; opacity: Cut.full ? 1 : 0; visible: opacity > 0; Behavior on opacity { NumberAnimation { duration: 240 } } }
@@ -227,11 +250,22 @@ Item {
             property real radius: Cut.full ? 0 : 12
             fragmentShader: "/shaders/cutmix.frag.qsb"
         }
+        Item {
+            id: over
+            readonly property real k: Math.max(0.01, Math.min(root.wide, root.tall) / 1080)
+            width: root.wide / k; height: root.tall / k; scale: k; transformOrigin: Item.TopLeft; clip: true
+            Repeater { id: guests; model: Cut.leaves; Guest {} }
+        }
         Text { visible: root.lead.broken; anchors.centerIn: parent; text: root.lead.key && Cut.address(root.lead.key) ? qsTr("Это видео здесь не открывается") : qsTr("Файла нет на месте"); color: "white"; font.pixelSize: 18; font.weight: Font.DemiBold }
-        HoverHandler { id: over }
-        TapHandler { onTapped: Cut.toggle(); onDoubleTapped: Cut.full = !Cut.full }
-        Rectangle { anchors.centerIn: parent; width: 74; height: 74; radius: 37; color: "#8c000000"; opacity: !Cut.playing && over.hovered && !Cut.full && !root.lead.broken ? 1 : 0; visible: opacity > 0; Behavior on opacity { NumberAnimation { duration: 160 } } Icon { anchors.centerIn: parent; name: "play"; ink: "white"; side: 34 } }
+        HoverHandler { id: above }
+        TapHandler { onTapped: point => { const id = Cut.full ? "" : hands.under(point.position); if (id) { Cut.rest(); Cut.pickLayer(id) } else if (Cut.leaf && !Cut.full) Cut.none(); else Cut.toggle() } onDoubleTapped: if (!hands.under(point.position)) Cut.full = !Cut.full }
+        Rectangle { anchors.centerIn: parent; width: 74; height: 74; radius: 37; color: "#8c000000"; opacity: !Cut.playing && above.hovered && !Cut.leaf && !Cut.full && !root.lead.broken && !hands.busy ? 1 : 0; visible: opacity > 0; Behavior on opacity { NumberAnimation { duration: 160 } } Icon { anchors.centerIn: parent; name: "play"; ink: "white"; side: 34 } }
+        CutHands { id: hands; anchors.fill: parent; visible: !Cut.full; k: over.k; pointed: above.hovered ? above.point.position : Qt.point(-1, -1); piece: { for (let n = 0; n < guests.count; n++) if (guests.itemAt(n)?.one === Cut.pickedLayer) return guests.itemAt(n).made; return null }
+            function under(at) { for (let n = guests.count - 1; n >= 0; n--) { const one = guests.itemAt(n)?.made; if (!one || !one.visible) continue; const spot = one.mapFromItem(frame, at.x, at.y); if (spot.x >= 0 && spot.y >= 0 && spot.x <= one.width && spot.y <= one.height) return guests.itemAt(n).one } return "" } }
     }
+    readonly property alias frame: frame
+    Component.onCompleted: Cut.scene = frame
+    Component.onDestruction: if (Cut.scene === frame) Cut.scene = null
     // Over the whole screen the tools come only when the mouse moves.
     Item {
         id: sheet_
