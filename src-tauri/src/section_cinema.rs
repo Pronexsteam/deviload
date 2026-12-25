@@ -137,6 +137,15 @@ fn channel(item: &Value) -> Option<Value> {
     let (one, two) = (text(&item["videoCountText"]), text(&item["subscriberCountText"]));
     Some(json!({"kind": "channel", "id": id, "title": text(&item["title"]), "about": text(&item["descriptionSnippet"]), "followers": if two.starts_with('@') { one } else { two }, "image": picture(&item["thumbnail"])}))
 }
+// The search inside a channel still tells its playlists in the old shape.
+fn playlist(item: &Value) -> Option<Value> {
+    let id = item["playlistId"].as_str().filter(|id| plain(id) && !id.starts_with("RD"))?;
+    let title = text(&item["title"]);
+    if title.is_empty() { return None; }
+    let by = &item["longBylineText"];
+    let count = Some(text(&item["videoCountText"])).filter(|count| !count.is_empty()).or_else(|| item["videoCount"].as_str().map(str::to_owned)).unwrap_or_default();
+    Some(json!({"kind": "list", "id": id, "title": title, "channel": text(by), "channelId": channel_of(by), "count": count, "image": picture(item["thumbnails"].get(0).unwrap_or(&item["thumbnail"]))}))
+}
 fn items(value: &Value, out: &mut Vec<Value>) {
     match value {
         Value::Object(map) => for (name, inner) in map {
@@ -144,6 +153,7 @@ fn items(value: &Value, out: &mut Vec<Value>) {
                 "videoRenderer" | "compactVideoRenderer" | "gridVideoRenderer" | "playlistVideoRenderer" => out.extend(video(inner)),
                 "lockupViewModel" => out.extend(lockup(inner)),
                 "channelRenderer" => out.extend(channel(inner)),
+                "playlistRenderer" => out.extend(playlist(inner)),
                 // Shorts and paid places are not for a cinema.
                 "reelShelfRenderer" | "gridShelfViewModel" | "shortsLockupViewModel" | "adSlotRenderer" | "movieRenderer" => {}
                 _ => items(inner, out),
@@ -196,9 +206,16 @@ fn listed(value: &Value) -> Value {
     }
     data
 }
+/// The orders a channel offers for its videos (new, popular, old), named in YouTube's own words; each opens by its token.
+fn orders(body: &Value) -> Vec<Value> {
+    let mut chips = Vec::new();
+    each(body, "chipViewModel", &mut chips);
+    chips.iter().filter_map(|chip| Some(json!({"name": Some(text(&chip["text"])).filter(|name| !name.is_empty())?, "more": find(&chip["tapCommand"], "token")?.as_str()?}))).take(4).collect()
+}
 fn station(value: &Value) -> Value {
     let body = body(value);
     let mut data = page(body);
+    data["orders"] = json!(orders(body));
     if let Some(about) = find(value, "channelMetadataRenderer") {
         let name = text(&about["title"]);
         let face = picture(&about["avatar"]);
@@ -415,8 +432,24 @@ pub fn call(name: &str, args: &Value, proxy: &str) -> Reply {
                 id = channel_of(&found);
             }
             if !plain(&id) { return Err("This channel was not found.".into()); }
+            // Another order of the same page: its token is known from the page, or the page is read for it first.
+            let order = args["order"].as_u64().unwrap_or(0) as usize;
+            let chip = word("chip");
+            if chip.len() > 20_000 || chip.chars().any(char::is_control) { return Err("Invalid request".into()); }
+            if order > 0 && !chip.is_empty() {
+                let data = ask("browse", json!({"continuation": chip}), &language, proxy).map(|answer| station(&answer));
+                if let Ok(data) = data { if data["items"].as_array().is_some_and(|items| !items.is_empty()) { return Ok(data); } }
+            }
+            let wanted = word("find");
+            if wanted.chars().count() > 200 { return Err("Enter a query of 1 to 200 characters".into()); }
+            if !wanted.is_empty() { return Ok(station(&ask("browse", json!({"browseId": id, "params": "EgZzZWFyY2jyBgQKAloA", "query": wanted}), &language, proxy)?)); }
             let tab = match word("tab").as_str() { "lists" => "EglwbGF5bGlzdHPyBgQKAkIA", "live" => "EgdzdHJlYW1z8gYECgJ6AA==", _ => "EgZ2aWRlb3PyBgQKAjoA" };
-            Ok(station(&ask("browse", json!({"browseId": id, "params": tab}), &language, proxy)?))
+            let mut data = station(&ask("browse", json!({"browseId": id, "params": tab}), &language, proxy)?);
+            if let Some(token) = data["orders"][order]["more"].as_str().filter(|_| order > 0) {
+                let other = station(&ask("browse", json!({"continuation": token}), &language, proxy)?);
+                for key in ["items", "more"] { data[key] = other[key].clone(); }
+            }
+            Ok(data)
         }
         "cinemaAbout" => {
             let id = word("id");
@@ -493,6 +526,13 @@ mod tests {
         assert_eq!((rows[0]["seconds"].as_u64(), rows[0]["channelId"].as_str(), rows[1]["live"].as_bool()), (Some(60), Some("UCabc"), Some(true)));
         assert_eq!((rows[2]["count"].as_str(), rows[2]["channel"].as_str(), rows[3]["followers"].as_str(), data["more"].as_str()), (Some("17 videos"), Some("Owner"), Some("5 fans"), Some("go")));
     }
+    #[test] fn a_channel_offers_its_orders_and_its_search_keeps_playlists() {
+        let chip = |name: &str, token: &str| json!({"chipViewModel": {"text": name, "tapCommand": {"innertubeCommand": {"continuationCommand": {"token": token}}}}});
+        let list = json!({"playlistRenderer": {"playlistId": "PLabc", "title": {"simpleText": "L"}, "videoCount": "12", "longBylineText": {"runs": [{"text": "C", "navigationEndpoint": {"browseEndpoint": {"browseId": "UCabc"}}}]}, "thumbnails": [{"thumbnails": [{"url": "https://i.ytimg.com/vi/a/1.jpg", "width": 100}]}]}});
+        let data = station(&json!({"contents": {"twoColumnBrowseResultsRenderer": {"tabs": [{"header": [chip("Latest", "a"), chip("Popular", "b"), json!({"chipViewModel": {"text": "Broken"}})], "contents": [list]}]}}}));
+        assert_eq!(data["orders"], json!([{"name": "Latest", "more": "a"}, {"name": "Popular", "more": "b"}]));
+        assert_eq!((data["items"][0]["kind"].as_str(), data["items"][0]["count"].as_str(), data["items"][0]["image"].as_str(), data["items"][0]["channelId"].as_str()), (Some("list"), Some("12"), Some("https://i.ytimg.com/vi/a/1.jpg"), Some("UCabc")));
+    }
     #[test] fn a_video_tells_its_chapters_once_and_in_order() {
         let mark = |at: &str| json!({"macroMarkersListItemRenderer": {"title": {"simpleText": "Part"}, "timeDescription": {"simpleText": at}}});
         let data = described("abcdefghijk", &json!({"a": [mark("1:00"), mark("0:00"), mark("1:00")], "macroMarkersListEntity": {"markersList": {"markerType": "MARKER_TYPE_HEATMAP", "markers": [{"intensityScoreNormalized": 2.0}, {"intensityScoreNormalized": 0.5}]}}}));
@@ -503,7 +543,19 @@ mod tests {
         assert_eq!(said, [json!([0.0, 3.0, "one two"]), json!([3.0, 6.0, "three"])]);
     }
     #[test] fn wrong_requests_never_leave_the_computer() {
-        for (name, args) in [("cinemaSearch", json!({"query": " "})), ("cinemaList", json!({"id": "../x"})), ("cinemaList", json!({"id": "RDabc"})), ("cinemaChannel", json!({"id": "https://evil.example/@a"})), ("cinemaFilm", json!({"id": "short"})), ("cinemaWords", json!({"id": "abcdefghijk", "code": "ru&x=1"})), ("cinemaOther", json!({}))] { assert!(call(name, &args, "http://127.0.0.1:9").is_err(), "{name}"); }
+        for (name, args) in [("cinemaSearch", json!({"query": " "})), ("cinemaList", json!({"id": "../x"})), ("cinemaList", json!({"id": "RDabc"})), ("cinemaChannel", json!({"id": "https://evil.example/@a"})), ("cinemaChannel", json!({"id": "UCabc", "find": "x".repeat(201)})), ("cinemaChannel", json!({"id": "UCabc", "order": 1, "chip": "a\u{7}b"})), ("cinemaFilm", json!({"id": "short"})), ("cinemaWords", json!({"id": "abcdefghijk", "code": "ru&x=1"})), ("cinemaOther", json!({}))] { assert!(call(name, &args, "http://127.0.0.1:9").is_err(), "{name}"); }
+    }
+    // Asks YouTube itself, six questions: run by hand.
+    #[test] #[ignore] fn channel_live() {
+        let ask = |args: Value| { let began = std::time::Instant::now(); let data = call("cinemaChannel", &args, "").unwrap_or_else(|error| panic!("{args}: {error}")); println!("{}ms rows={} more={} orders={:?}", began.elapsed().as_millis(), data["items"].as_array().map_or(0, Vec::len), data["more"].as_str().unwrap_or("").len(), data["orders"].as_array().map(|all| all.iter().map(|one| one["name"].as_str().unwrap_or("").to_owned()).collect::<Vec<_>>())); for item in data["items"].as_array().unwrap().iter().take(3) { println!("   {} | {} | {} | {}", item["kind"], item["title"], item["views"], item["when"]); } data };
+        let first = ask(json!({"id": "@NASA", "language": "ru"}));
+        let best = ask(json!({"id": first["id"], "language": "ru", "order": 1, "chip": first["orders"][1]["more"]}));
+        assert!(best["items"].as_array().unwrap().len() > 9 && best["items"][0]["id"] != first["items"][0]["id"]);
+        assert!(ask(json!({"more": best["more"], "language": "ru"}))["items"].as_array().unwrap().len() > 9);
+        // Without its token, or with one that no longer opens, the page is read first.
+        assert!(!ask(json!({"id": first["id"], "language": "en", "order": 2, "chip": "old"}))["items"].as_array().unwrap().is_empty());
+        let found = ask(json!({"id": first["id"], "language": "ru", "find": "moon landing"}));
+        assert!(found["items"].as_array().unwrap().len() > 9 && !ask(json!({"more": found["more"], "language": "ru"}))["items"].as_array().unwrap().is_empty());
     }
     // Asks YouTube itself: run by hand.
     #[test] #[ignore] fn cinema_live() {
