@@ -1,23 +1,23 @@
 {
-  "version": "2.21.0",
-  "notes": "https://github.com/Pronexsteam/deviload/releases/tag/v2.21.0",
-  "pub_date": "2026-12-27T09:33:50Z",
+  "version": "2.21.1",
+  "notes": "https://github.com/Pronexsteam/deviload/releases/tag/v2.21.1",
+  "pub_date": "2026-12-27T18:44:44Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSV1QzWkRhOGwyOFhzRkZVUkpSUHZSakhocEc5UXBlWFVhQUQySC9Vd0I0aHVsbUwxbHltQmpTN2FUNmVoSjlxaFRmdFdqVldJM2hQUkhxOWpEYmRyTHk1bURrVkdrY0FzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MzY0MDI4CWZpbGU6RGV2aWxvYWQtMi4yMS4wLXNldHVwLmV4ZQoybXliQytoWWp3S21CUEZiYW45ckQvdVVBZjcyVEcvQkVRQXNlUkIrakpVSG1yVkJVVm4zNnErd1dWancvQUUxbVovc2VTS29pYTYycWFGT2s2RFNCUT09Cg==",
-      "url": "https://github.com/Pronexsteam/deviload/releases/download/v2.21.0/Deviload-2.21.0-setup.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSV1QzWkRhOGwyOGVMOWlHckFwQmNUczkwM2d1eXZ3ZnR1eUIrZVRwdDhycVBrdExjTkhLTjVwWmlOdnhMQzlidHVnQTNVRldTWHRyOC9BWXRKMEU0N2kvdEVaQUFCRnc4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4Mzk3MDgxCWZpbGU6RGV2aWxvYWQtMi4yMS4xLXNldHVwLmV4ZQphZ1prNGtmVVdyQkFsd25JQTdRWXc3NFRxYUp4WkJsNmFidEV4TDBMeFZkQUNoazVFMjVkWUEreTJJeFE5S1hSM29TVFVaRGJRcUVTaDBIVzFOU3hEdz09Cg==",
+      "url": "https://github.com/Pronexsteam/deviload/releases/download/v2.21.1/Deviload-2.21.1-setup.exe"
     },
     "darwin-aarch64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSV1QzWkRhOGwyOFVFUWNYS1VEK1gvWDBFaEFRNEN4K0QrdTVQYjlhdVB1RWZXd1ZpVzl1L3VZOVR3SUtOUWZDVlNZQTN5UnZ2VmN3SmRUWDRoWE8rOVk0Z2U4VzY5VHc0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MzY0MDI4CWZpbGU6RGV2aWxvYWQtMi4yMS4wLW1hY29zLmFwcC50YXIuZ3oKVTFTM2REMnZ3QmQ1NzRTTVZGMmRKZTA2a0RRNDdRL2lJeWZ3ZkhwM0dmYVhnbFFpQmZKbUJqUVhxRmpJanRFYzY4TENnQTgzdElRUE5GRlJNNm5MQ2c9PQo=",
-      "url": "https://github.com/Pronexsteam/deviload/releases/download/v2.21.0/Deviload-2.21.0-macos.app.tar.gz"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSV1QzWkRhOGwyOFF5Z3dxTythcHk4ZVZOZTlQTVVVRWhOK0pZbkJUOWhoV2ZYTEtYclZoWWxKRExyeVRGdWsrQXJUS0doWG5LM2ZUNGQ1RFVSWDZsOVZOSzZRRkE1bWdVPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4Mzk3MDgyCWZpbGU6RGV2aWxvYWQtMi4yMS4xLW1hY29zLmFwcC50YXIuZ3oKUyt1NTBJNW9SNGpldmVieWZlUk5IYTBxWFVXYnJlT3dsMHViWmpOVng4UHViV0tTUFU1VWRqRndVQjBlWGxqTGNrMlEyNm5vYkNSWnA1d2xDNnR3Q0E9PQo=",
+      "url": "https://github.com/Pronexsteam/deviload/releases/download/v2.21.1/Deviload-2.21.1-macos.app.tar.gz"
     },
     "darwin-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSV1QzWkRhOGwyOFVFUWNYS1VEK1gvWDBFaEFRNEN4K0QrdTVQYjlhdVB1RWZXd1ZpVzl1L3VZOVR3SUtOUWZDVlNZQTN5UnZ2VmN3SmRUWDRoWE8rOVk0Z2U4VzY5VHc0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MzY0MDI4CWZpbGU6RGV2aWxvYWQtMi4yMS4wLW1hY29zLmFwcC50YXIuZ3oKVTFTM2REMnZ3QmQ1NzRTTVZGMmRKZTA2a0RRNDdRL2lJeWZ3ZkhwM0dmYVhnbFFpQmZKbUJqUVhxRmpJanRFYzY4TENnQTgzdElRUE5GRlJNNm5MQ2c9PQo=",
-      "url": "https://github.com/Pronexsteam/deviload/releases/download/v2.21.0/Deviload-2.21.0-macos.app.tar.gz"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSV1QzWkRhOGwyOFF5Z3dxTythcHk4ZVZOZTlQTVVVRWhOK0pZbkJUOWhoV2ZYTEtYclZoWWxKRExyeVRGdWsrQXJUS0doWG5LM2ZUNGQ1RFVSWDZsOVZOSzZRRkE1bWdVPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4Mzk3MDgyCWZpbGU6RGV2aWxvYWQtMi4yMS4xLW1hY29zLmFwcC50YXIuZ3oKUyt1NTBJNW9SNGpldmVieWZlUk5IYTBxWFVXYnJlT3dsMHViWmpOVng4UHViV0tTUFU1VWRqRndVQjBlWGxqTGNrMlEyNm5vYkNSWnA1d2xDNnR3Q0E9PQo=",
+      "url": "https://github.com/Pronexsteam/deviload/releases/download/v2.21.1/Deviload-2.21.1-macos.app.tar.gz"
     },
     "linux-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSV1QzWkRhOGwyOFREcm03d2VRb1MyN2JLckRUNVpjV3FwVE9VazlBVWJoYzdXaEN3aTFnQldqVzl2dzlyM1FNWFQyWW1aMTF4cjNlQ1g1NUl0UU55Wm13NEdqQzVKUUFzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MzY0MDI5CWZpbGU6RGV2aWxvYWQtMi4yMS4wLXg4Nl82NC5BcHBJbWFnZQpSWW9VOVFGNXYvR1NOR2VjeFUvM0dLd09ZQ3lhcy8xbk5uaUszaTRxb1Fqdk91N2Y4V0tPVXNlcTZPVk5oM3VMTWVIQTBDU1V3UVBHemRUSzd0R1RDdz09Cg==",
-      "url": "https://github.com/Pronexsteam/deviload/releases/download/v2.21.0/Deviload-2.21.0-x86_64.AppImage"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSV1QzWkRhOGwyOFI2ak9GYkdPaHpMKzN3OEl1SzJGT1FkOXdoYXY4YXBscUJwc0ducUd1RVZJWnhqdzU2eHJCTUlXRkljV2xTa05tVWhudHNFY0huajMyRHE3QnV5RGdNPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4Mzk3MDg0CWZpbGU6RGV2aWxvYWQtMi4yMS4xLXg4Nl82NC5BcHBJbWFnZQo5Y1kvWGRMeTFDcytFRzVGMU11em84SzBCV1pxS0ZweDZQRFcrZC85YVZMTVB3RlBlSW8raHVMTFB3aVVXbFNpaWowRG9ONU9QNDJ1QncrK1VlRDdDUT09Cg==",
+      "url": "https://github.com/Pronexsteam/deviload/releases/download/v2.21.1/Deviload-2.21.1-x86_64.AppImage"
     }
   }
 }
