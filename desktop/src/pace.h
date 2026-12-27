@@ -26,6 +26,7 @@ class Pace : public QObject {
   QString card, file;
   std::atomic<qint64> begun{0}, shown{0};
   std::atomic<bool> waits{false};
+  std::atomic<bool> draws{false}, owing{false};     // the card is at work; somebody asked for a picture meanwhile
   std::atomic<int> all{0};
   std::atomic<int> usual{0};                // what one picture takes now
   int level = 0, slow = 0, stands = 0, worst = 0;
@@ -52,6 +53,7 @@ class Pace : public QObject {
   }
   void judge() {
     const qint64 now = clock.elapsed();
+    if (owing && now - begun > 2000) again();
     late.push_back(int(std::max<qint64>(0, now - beat - look.interval()))); beat = now; worst = std::max(worst, late.back());
     if (blind) { late.clear(); return; }
     if (!window || !window->isExposed() || now < 5000) { late.clear(); std::lock_guard guard(lock); took.clear(); return; }
@@ -70,18 +72,34 @@ class Pace : public QObject {
     if (!quick) quick = now;
     else if (now - quick > trust) { trust = std::min<qint64>(trust * 3, 1800000); go(level - 1); }
   }
+protected:
+  /// Hovers, springs and lists ask for pictures too. On a slow card each of them would stop the window until the last picture is
+  /// done, so they are put off until then: the presses go first.
+  bool eventFilter(QObject *who, QEvent *what) override {
+    if (who != window || what->type() != QEvent::UpdateRequest || !level || blind) return false;
+    owing = true;
+    const qint64 past = clock.elapsed() - begun;
+    const bool just = waits && !draws && past < 20;        // the card is about to begin, or there was nothing to draw
+    if ((draws && past < 2000) || just) { if (just) QTimer::singleShot(25, this, [this] { again(); }); return true; }
+    owing = false;
+    return false;
+  }
+private:
+  void again() { if (owing.exchange(false) && window) window->requestUpdate(); }
 public:
   explicit Pace(const QString &kept, int from, QObject *parent) : QObject(parent), file(kept), level(std::clamp(from, 0, 2)) { clock.start(); if (blind) level = 0; }
   int ease() const { return level; }
   void attach(QQuickWindow *to) {
-    window = to;
+    window = to; to->installEventFilter(this);
     connect(to, &QQuickWindow::beforeSynchronizing, this, [this] { begun = clock.elapsed(); waits = true; }, Qt::DirectConnection);
     connect(to, &QQuickWindow::beforeRendering, this, [this] {
+      draws = true;
       if (heavy) QThread::msleep(heavy);
       if (std::lock_guard guard(lock); card.isEmpty() && window->rhi()) card = QString::fromUtf8(window->rhi()->driverInfo().deviceName);
     }, Qt::DirectConnection);
     connect(to, &QQuickWindow::frameSwapped, this, [this] {
-      const qint64 now = clock.elapsed(); shown = now; waits = false; all++;
+      const qint64 now = clock.elapsed(); shown = now; waits = draws = false; all++;
+      if (owing) QMetaObject::invokeMethod(this, [this] { again(); }, Qt::QueuedConnection);
       std::lock_guard guard(lock); if (took.size() < 400) took.push_back(int(now - begun));
     }, Qt::DirectConnection);
     connect(&look, &QTimer::timeout, this, [this] { judge(); });

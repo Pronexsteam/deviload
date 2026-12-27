@@ -116,6 +116,8 @@ int main(int argc, char **argv) {
   chooseCard(root + "/drawing.txt");
   QGuiApplication app(argc, argv);
   app.setApplicationName("DevilMusic");
+  // Nothing here means something else when it is held. Without this a press that lasts 0.8 s is lost, and a slow window makes any press long.
+  app.styleHints()->setMousePressAndHoldInterval(3600000);
   app.setDesktopFileName("deviload");
   app.setApplicationVersion(APP_VERSION);
   // One typeface on Windows, Mac and Linux: made with Cyrillic in mind, and its numbers can keep one width.
