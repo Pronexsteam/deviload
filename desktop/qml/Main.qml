@@ -52,7 +52,7 @@ Window {
     onActiveChanged: { buried = false; tray.pale = System.pale() }
     Timer { interval: 400; repeat: true; running: !home.active && !mini.visible && home.visible && home.visibility !== Window.Minimized && (startArgs.indexOf("--do") < 0 || startArgs.indexOf("--buried") >= 0); onRunningChanged: home.buried = false; onTriggered: home.buried = System.covered(home) }
     readonly property bool leaning: Math.abs(want.x - lean.x) + Math.abs(want.y - lean.y) > 0.0004 || Math.abs(pull.x) + Math.abs(pull.y) > 0.002
-    readonly property bool lively: awake && Ui.eager > 0 || awake && pouring || awake && !clip && Ui.view !== "film" && (leaning && (scenic || Ui.view || !musical || Ui.page.name === "map") || scenic && (Music.playing || front.scene.flying || whirling) || Ui.view === "words" && (Music.playing || whirling) || Ui.view === "story" || Ui.view === "game" || Ui.view === "dive" || !musical && !Ui.view && Loads.running > 0)
+    readonly property bool lively: awake && Ui.eager > 0 || awake && pouring || awake && !clip && Ui.view !== "film" && (leaning && (scenic || Ui.view || !musical || Ui.page.name === "map") || scenic && (Music.playing && Ui.ease < 2 || front.scene.flying || whirling) || Ui.view === "words" && (Music.playing || whirling) || Ui.view === "story" || Ui.view === "game" || Ui.view === "dive" || !musical && !Ui.view && Loads.running > 0)
     // ---- What it costs. The glass shows the page under it, so it draws the page once more: every frame while something is touched
     // or changes, a few times a second otherwise. Nobody can see the difference through a blur.
     property bool stirring: true
@@ -63,6 +63,7 @@ Window {
     Timer { id: hushing; running: true; interval: 1500; onTriggered: home.stirring = false }
     Timer { id: empty; interval: 40000; running: !Music.playing && !home.asleep && !Loads.running && !Ui.view; onTriggered: home.asleep = true }
     Connections { target: Ui; function onPageChanged() { home.stir() } function onSectionChanged() { home.stir() } function onViewChanged() { home.stir() } function onSideChanged() { home.stir() } function onThemeChanged() { home.stir() } function onCoveredChanged() { home.stir() } }
+    Connections { target: Pace; function onEaseChanged() { Store.set("ease", Pace.ease) } }
     Connections { target: Music; function onSongChanged() { home.stir() } function onPlayingChanged() { home.stir() } }
     // How many pictures a second does what is seen now need? What a hand moves, what flies and what turns gets all the display can
     // show. A light that breathes with the song and words that fill get about 72: on a display of 144 every second picture is as smooth.
@@ -72,33 +73,37 @@ Window {
     function meter() { hertz = System.hertz(home) }
     // The record at its own pace moves the edge of its label less than a dot between two pictures of 72: only a song played faster needs more.
     readonly property bool swift: lively && (leaning || front.scene.flying || whirl > 0.75 || Ui.view === "dive" || Ui.view === "game" || Ui.view === "story") || spun && mini.reach * whirl > 0.6 * 72
-    readonly property bool spun: mini.visible && (Music.playing || beat > 0 || whirl > 0)       // the small window has the record too
-    readonly property real wish: swift ? 1000 : spun || lively && (scenic || pouring || Ui.view || !musical) ? 72 : lively ? 48 : clip ? overlay.words ? 30 : 4 : 20
+    readonly property bool spun: mini.visible && (Music.playing && Ui.ease < 2 || beat > 0 || whirl > 0)       // the small window has the record too
+    // A computer that cannot keep up is asked for less: see pace.h.
+    readonly property real wish: Ui.ease > 1 ? swift ? 30 : stirring || Ui.view ? 20 : 4 : Ui.ease ? Math.min(fully, swift ? 60 : 30) : fully
+    readonly property real fully: swift ? 1000 : spun || lively && (scenic || pouring || Ui.view || !musical) ? 72 : lively ? 48 : clip ? overlay.words ? 30 : 4 : 20
     readonly property int each: Math.max(1, Math.round(hertz / wish))       // every which picture of the display it is
     // The cover's light listens to the whole song, not only to its bass. Whoever else hears the bands moves them itself.
-    readonly property bool pouring: (canvas || Ui.theme.id === "magnet" || !!Ui.theme.own && Ui.ownHalo === "magnet") && Music.playing && (mini.visible || awake && !clip && Ui.view !== "film")
+    readonly property bool pouring: (canvas || Ui.theme.id === "magnet" || !!Ui.theme.own && Ui.ownHalo === "magnet") && Music.playing && Ui.ease < 2 && (mini.visible || awake && !clip && Ui.view !== "film")
     property vector3d bands: Qt.vector3d(0, 0, 0)
     Binding { target: Ui; property: "whole"; value: home.visibility === Window.FullScreen }
     Binding { target: Beat; property: "wide"; value: home.pouring || Ui.hears > 0 }
     function step(dt) {
         if (pouring) { if (!Ui.hears) Beat.spread(now, dt); bands = Beat.three() }
         else if (bands.x + bands.y + bands.z > 0) bands = bands.x + bands.y + bands.z < 0.01 ? Qt.vector3d(0, 0, 0) : bands.times(Math.exp(-dt * 3))
+        Ui.time += Math.min(dt, 0.5)          // the bars and the line of the song go on also over a sky that stands
         dt = Math.min(dt, 0.1); steps++
-        if (asleep || drift < 1) drift = asleep ? Math.max(0, drift - dt * 0.7) : Math.min(1, drift + dt * 1.5)
-        time += dt * drift; Ui.time = time
-        if (!stirring && ++since >= (lively ? 3 : 5)) { since = 0; if (Ui.glass !== "off") blurred.scheduleUpdate() }
+        if (asleep || Ui.ease > 1 || drift < 1) drift = asleep || Ui.ease > 1 ? Math.max(0, drift - dt * 0.7) : Math.min(1, drift + dt * 1.5)
+        time += dt * drift
+        if (!stirring && Ui.ease < 2 && ++since >= (lively ? 3 : 5)) { since = 0; if (Ui.glass !== "off") blurred.scheduleUpdate() }
+        else if (stirring && Ui.ease && Ui.glass !== "off") blurred.scheduleUpdate()
         const h = dt / 8
         if (leaning) sway(h); else if (lean.x !== want.x || lean.y !== want.y) { lean = want; pull = Qt.point(0, 0) }
         if (front.scene.flying) front.scene.step(h, 8)
         // One turn in ten seconds: at a record's true 33 a minute the picture on it only flickers.
-        whirl += ((Music.playing ? 0.63 * Music.pace : 0) - whirl) * Math.min(1, dt * (Music.playing ? 1.6 : 2.6))
+        whirl += ((Music.playing && Ui.ease < 2 ? 0.63 * Music.pace : 0) - whirl) * Math.min(1, dt * (Music.playing ? 1.6 : 2.6))
         if (whirl < 0.004) whirl = 0
         spin = (spin + dt * whirl) % (2 * Math.PI)
         if (Music.playing) {
             const real = Music.deck.position / 1000, next = now + dt
             now = Math.abs(real - next) > 0.2 ? real : next + (real - next) * 0.08
             // The corona jumps with the kick and falls back slowly.
-            beat = Math.max(Beat.level(now), beat * Math.exp(-dt * 6.5))
+            beat = Math.max(Ui.ease > 1 ? 0 : Beat.level(now), beat * Math.exp(-dt * 6.5))
         } else { beat = beat < 0.002 ? 0 : beat * Math.exp(-dt * 9); now = Music.position }
         Ui.beat = beat
     }
@@ -112,12 +117,14 @@ Window {
     }
     // What needs every picture asks for the display's own frames, the rest goes by a clock.
     readonly property bool goes: awake && !(asleep && drift === 0) || spun
-    FrameAnimation { running: home.goes && home.each === 1; onTriggered: home.step(frameTime) }
-    Timer { running: home.goes && home.each > 1; interval: Math.round(1000 * home.each / home.hertz); repeat: true; onTriggered: home.step(interval / 1000) }
+    property real owed: 0              // the time that passed while the last picture was still on its way
+    function tick(dt) { owed += dt; if (!Pace.ready()) return; dt = owed; owed = 0; step(dt) }
+    FrameAnimation { running: home.goes && home.each === 1; onTriggered: home.tick(frameTime) }
+    Timer { running: home.goes && home.each > 1; interval: Math.round(1000 * home.each / home.hertz); repeat: true; onTriggered: home.tick(interval / 1000) }
 
     HoverHandler {
         // The measurements must not depend on where the real pointer is.
-        enabled: !home.measured
+        enabled: !home.measured && Ui.ease < 2; onEnabledChanged: if (!enabled) home.want = Qt.point(0, 0)
         onPointChanged: if (hovered) home.want = Qt.point(point.position.x / home.width - 0.5, point.position.y / home.height - 0.5)
         onHoveredChanged: if (!hovered) home.want = Qt.point(0, 0)
     }
@@ -218,7 +225,7 @@ Window {
     ShaderEffectSource {
         id: blurred
         width: stage.width; height: stage.height; textureSize: Qt.size(Math.ceil(stage.width / 2), Math.ceil(stage.height / 2))
-        sourceItem: stage; visible: false; smooth: true; mipmap: true; live: Ui.glass !== "off" && home.stirring
+        sourceItem: stage; visible: false; smooth: true; mipmap: true; live: Ui.glass !== "off" && home.stirring && !Ui.ease
         Component.onCompleted: { Ui.pane = blurred; System.calm(blurred) }
     }
 
@@ -925,7 +932,7 @@ Window {
             else if (name === "type") { field.forceActiveFocus(); field.text = value; field.textEdited() }
             else if (name === "scroll") (at ?? front).contentY = Number(value)
             else if (name === "open") Ui.go(at.entries.map(entry => entry.section?.items ?? [entry.item]).reduce((all, items) => all.concat(items), []).filter(item => item && item.kind !== "song")[Number(value)])
-            else if (name === "say") console.warn("STATE", JSON.stringify({ song: Music.song?.title, at: Music.position, playing: Music.playing, loading: Music.loading, trouble: Music.trouble, queue: Music.queue.length, index: Music.index, spare: Music.spareId, level: Music.deck.loud, beat: home.beat, waiting: Beat.waiting(), lively: home.lively, flying: front.scene.flying, gap: screen.gap, clip: screen.height_, heights: screen.heights, bar: overlay.up, order: Music.queue.slice(0, 5).map(one => one.title), theme: Ui.themeId, made: cards.item?.made, red: String(Ui.red), shade: Ui.shade, hand: Ui.ownHand, seen: Ui.seen, barMenu: overlay.menu, full: home.visibility === Window.FullScreen, volume: Music.volume, rate: Music.rate, view: Ui.view, dj: Dj.last, duck: Music.duck, skips: Music.skips.length, sleeping: Perks.sleeping, today: Perks.todayName, saved: Perks.saved, ear: ear?.state_, heard: ear?.found?.title, tvs: Cast.devices.length, one: Music.fading ? "blend" : "", russian: Object.keys(Verse.russian).length, lists: Music.lists.map(list => list.title + list.songs.length), stars: at?.stars?.length, page: Ui.page.name, entries: at?.entries?.length, liked: Music.liked.length, history: Music.history.length, now: home.now }))
+            else if (name === "say") console.warn("STATE", JSON.stringify({ pace: Pace.told(), song: Music.song?.title, at: Music.position, playing: Music.playing, loading: Music.loading, trouble: Music.trouble, queue: Music.queue.length, index: Music.index, spare: Music.spareId, level: Music.deck.loud, beat: home.beat, waiting: Beat.waiting(), lively: home.lively, flying: front.scene.flying, gap: screen.gap, clip: screen.height_, heights: screen.heights, bar: overlay.up, order: Music.queue.slice(0, 5).map(one => one.title), theme: Ui.themeId, made: cards.item?.made, red: String(Ui.red), shade: Ui.shade, hand: Ui.ownHand, seen: Ui.seen, barMenu: overlay.menu, full: home.visibility === Window.FullScreen, volume: Music.volume, rate: Music.rate, view: Ui.view, dj: Dj.last, duck: Music.duck, skips: Music.skips.length, sleeping: Perks.sleeping, today: Perks.todayName, saved: Perks.saved, ear: ear?.state_, heard: ear?.found?.title, tvs: Cast.devices.length, one: Music.fading ? "blend" : "", russian: Object.keys(Verse.russian).length, lists: Music.lists.map(list => list.title + list.songs.length), stars: at?.stars?.length, page: Ui.page.name, entries: at?.entries?.length, liked: Music.liked.length, history: Music.history.length, now: home.now }))
         }
     }
 }

@@ -294,3 +294,27 @@ void System::reveal(const QString &file) const {
   process.setNativeArguments("/select,\"" + QDir::toNativeSeparators(file) + "\"");
   process.startDetached();
 }
+
+#include <dxgi.h>
+#include <wrl/client.h>
+// When the usual card was too slow last time and there is another one, that one is taken: see pace.h.
+void chooseCard(const QString &file) {
+  // Windows slows down a program whose window is small or covered; music needs its clock there too.
+  PROCESS_POWER_THROTTLING_STATE power{PROCESS_POWER_THROTTLING_CURRENT_VERSION, PROCESS_POWER_THROTTLING_EXECUTION_SPEED | PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION, 0};
+  SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &power, sizeof power);
+  if (qEnvironmentVariableIsSet("QT_D3D_ADAPTER_INDEX")) return;
+  QFile kept(file);
+  if (!kept.open(QIODevice::ReadOnly)) return;
+  const QStringList lines = QString::fromUtf8(kept.readAll()).split('\n', Qt::SkipEmptyParts);
+  if (lines.size() < 2 || lines[0] != APP_VERSION) return;
+  Microsoft::WRL::ComPtr<IDXGIFactory1> all;
+  if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&all)))) return;
+  int best = -1, least = 0; Microsoft::WRL::ComPtr<IDXGIAdapter1> one;
+  for (UINT n = 0; all->EnumAdapters1(n, one.ReleaseAndGetAddressOf()) == S_OK; n++) {
+    DXGI_ADAPTER_DESC1 about; if (FAILED(one->GetDesc1(&about)) || about.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) continue;
+    int cost = 0;                            // one that was never tried deserves it
+    for (const QString &line : lines) if (line.endsWith('\t' + QString::fromWCharArray(about.Description))) cost = line.section('\t', 0, 0).toInt();
+    if (best < 0 || cost < least) { best = int(n); least = cost; }
+  }
+  if (best > 0) qputenv("QT_D3D_ADAPTER_INDEX", QByteArray::number(best));
+}

@@ -1,4 +1,5 @@
 // DevilMusic: the player's window. Qt draws and plays; music-core.exe finds the music.
+#include "pace.h"
 #include "build.h"
 #include "beat.h"
 #include "core.h"
@@ -112,8 +113,11 @@ int main(int argc, char **argv) {
   const qsizetype place = early.indexOf("--data");
   const QString root = place >= 0 && place + 1 < early.size() ? QDir(early[place + 1]).absolutePath() : QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/DevilMusic";
   Size size(root + "/size");
+  chooseCard(root + "/drawing.txt");
   QGuiApplication app(argc, argv);
   app.setApplicationName("DevilMusic");
+  // Nothing here means something else when it is held. Without this a press that lasts 0.8 s is lost, and a slow window makes any press long.
+  app.styleHints()->setMousePressAndHoldInterval(3600000);
   app.setDesktopFileName("deviload");
   app.setApplicationVersion(APP_VERSION);
   // One typeface on Windows, Mac and Linux: made with Cyrillic in mind, and its numbers can keep one width.
@@ -155,6 +159,8 @@ int main(int argc, char **argv) {
   QCoreApplication::installTranslator(tongue);
   context->setContextProperty("uiLanguage", tongue->name);
   context->setContextProperty("Store", store);
+  auto *pace = new Pace(root + "/drawing.txt", store->get("ease").toInt(), &app);
+  context->setContextProperty("Pace", pace);
   context->setContextProperty("Core", new Core(&engine, data, &engine));
   auto *sound = new Sound(&app);   // outlives the players
   context->setContextProperty("Sound", sound);
@@ -171,6 +177,7 @@ int main(int argc, char **argv) {
   engine.loadFromModule("DevilMusic", "Main");
   if (engine.rootObjects().isEmpty()) return 1;
   auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+  pace->attach(window);
   system->attach(window->winId());
   QObject::connect(&door, &QLocalServer::newConnection, window, [&] {
     delete door.nextPendingConnection();

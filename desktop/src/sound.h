@@ -26,6 +26,11 @@ class Speaker : public QIODevice {
   std::unique_ptr<Direct> direct;
   int buffer = 0;                  // samples of the device that wait between us and the ear
   int deviceRate = dsp::Rate;
+  // How much sound waits at the device, in milliseconds. A busy computer brings the next piece late, and then the music breaks:
+  // after a few such pieces more is kept there.
+  int room = 120, tardy = 0;
+  qint64 before = 0;               // when the last piece was asked for, in nanoseconds
+  QByteArray used;                 // the device that plays now
 public:
   std::atomic<bool> straight{false};     // past the mixer of the system, where that can be done
   std::atomic<bool> passes{false};       // it is so just now
@@ -93,6 +98,11 @@ public:
   }
   qint64 readData(char *to, qint64 size) override {
     const int count = int(size / qint64(sizeof(dsp::Frame)));
+    const qint64 asked = clock.nsecsElapsed(), gap = before ? (asked - before) / 1000000 : 0;
+    before = asked;
+    if (gap > 1000. * buffer / deviceRate * 0.85) {
+      if (!idled && ++tardy >= 3 && room < 480) { tardy = 0; room *= 2; QMetaObject::invokeMethod(this, [this] { if (sink) doze(); }, Qt::QueuedConnection); }
+    }
     render(reinterpret_cast<dsp::Frame *>(to), count, clock.nsecsElapsed() + qint64(1e9 * std::max(buffer, count) / deviceRate));
     return count * qint64(sizeof(dsp::Frame));
   }
@@ -129,7 +139,8 @@ public:
     { std::lock_guard guard(lock); chain.device = double(dsp::Rate) / format.sampleRate(); }
     deviceRate = format.sampleRate();
     sink = std::make_unique<QAudioSink>(device, format);
-    sink->setBufferSize(format.bytesForDuration(60000));
+    sink->setBufferSize(format.bytesForDuration(room * 1000));
+    before = 0; used = device.id();
     buffer = format.framesForBytes(int(sink->bufferSize()));
     awake = true; fed = clock.elapsed();
     sink->start(this);
@@ -180,6 +191,14 @@ public:
   void doze() { stop(); if (busy()) { awake = true; start(); } }
   /// Another device, or the old one came back.
   void again() { refused = false; if (straight) ask(); doze(); }
+  /// Windows says that something about the devices has changed. Some drivers say it all the time; what plays well goes on.
+  void look() {
+    if (sink && !straight && (sink->error() == QAudio::NoError || sink->error() == QAudio::UnderrunError)) {
+      const QAudioDevice device = chosen.isNull() || !QMediaDevices::audioOutputs().contains(chosen) ? QMediaDevices::defaultAudioOutput() : chosen;
+      if (device.id() == used) return;
+    }
+    again();
+  }
   void end() { stop(); rest.reset(); }
 signals:
   void ended(int deck, int turn);
@@ -209,7 +228,7 @@ public:
     for (auto &deck : speaker->chain.decks) deck.held = true;
     speaker->moveToThread(&thread);
     thread.start(QThread::TimeCriticalPriority);
-    connect(&devices, &QMediaDevices::audioOutputsChanged, this, [this] { QMetaObject::invokeMethod(speaker, [this] { speaker->again(); }); });
+    connect(&devices, &QMediaDevices::audioOutputsChanged, this, [this] { QMetaObject::invokeMethod(speaker, [this] { speaker->look(); }); });
     connect(speaker, &Speaker::passed, this, [this](int deck, int turn) { { std::lock_guard guard(speaker->lock); if (speaker->turns[deck] != turn) return; } emit passed(deck); });
     connect(speaker, &Speaker::rerouted, this, &Sound::rerouted);
   }

@@ -24,17 +24,20 @@ Item {
     property real shown: value
     onValueChanged: if (waits && Math.abs(value - drag) < 0.012) waits = false
     onVisibleChanged: shown = aim
+    // On a computer that cannot keep up a glide would ask for pictures without an end, and never arrive: there the line jumps,
+    // on the slowest once a second, in the same picture as the numbers beside it.
+    onAimChanged: if (Ui.ease && !held && (!(rate > 0) || (Ui.ease > 1 ? Math.floor(aim / rate) !== Math.floor(shown / rate) : !creeps))) shown = aim
     Timer { id: patience; interval: 1500; onTriggered: root.waits = false }
     // Between two reports of the player the line creeps a few pixels a second, a little in every picture the window draws anyway:
     // ten steps a second were seen as small jerks. Under the pointer and over a video it takes all the display can show.
     readonly property bool finely: hot || clear
     readonly property bool creeps: rate > 0 && !held && !waits && Math.abs(aim - shown) <= rate * 0.7
-    readonly property real clock: visible && creeps && !finely ? Ui.time : 0
+    readonly property real clock: visible && creeps && Ui.ease < 2 && (!finely || Ui.ease) ? Ui.time : 0
     property real last_: 0
     onClockChanged: { const dt = clock - last_; if (dt < 0 || dt > 0.6) last_ = clock; else if (dt > 0) { last_ = clock; creep(dt) } }
     property var way: null           // the head on its way after the hand
     property real pull: 0            // how fast it is being pulled: the drop is drawn out a little
-    FrameAnimation { running: root.visible && (root.held || Math.abs(root.pull) > 0.05 || (root.creeps ? root.finely : Math.abs(root.aim - root.shown) > 0.00002))
+    FrameAnimation { running: root.visible && (root.held || Math.abs(root.pull) > 0.05 || !Ui.ease && (root.creeps ? root.finely : Math.abs(root.aim - root.shown) > 0.00002))
         onTriggered: { const dt = Math.min(0.1, frameTime), was = root.shown; if (root.held) { if (!root.way) root.way = Hand.begin(root.shown * root.width, root.drag * root.width); root.shown = Hand.follow(root.way, root.drag * root.width, dt) / Math.max(1, root.width) } else { root.way = null; root.creep(dt) }
             const fast = root.held ? (root.shown - was) * root.width / Math.max(0.004, dt) / 160 : 0; root.pull += (Math.max(-5, Math.min(5, fast)) - root.pull) * (1 - Math.exp(-dt * 14)); if (!root.held && Math.abs(root.pull) < 0.06) root.pull = 0 } }
     function creep(dt) {
