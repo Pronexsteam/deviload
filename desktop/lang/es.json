@@ -2108,5 +2108,8 @@
  "Кто помогает Deviload": "Quienes ayudan a Deviload",
  "Сколько файлов качать сразу. Песни из плейлиста тоже идут вместе": "Cuántos archivos descargar a la vez. Las canciones de una lista también van juntas",
  "Где звучит": "Donde suena",
- "Спасибо за поддержку": "Gracias por tu apoyo"
+ "Спасибо за поддержку": "Gracias por tu apoyo",
+ "Сейчас этот файл играет. Включите другую песню и удалите снова": "Este archivo está sonando. Pon otra canción y bórralo de nuevo",
+ "Не получилось удалить файл": "No se pudo borrar el archivo",
+ "Файл теперь в корзине, песню можно скачать снова": "El archivo está en la papelera. Puedes volver a descargar la canción"
 }

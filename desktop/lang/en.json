@@ -2108,5 +2108,8 @@
  "Кто помогает Deviload": "Who helps Deviload",
  "Сколько файлов качать сразу. Песни из плейлиста тоже идут вместе": "How many files to download at once. Songs of a playlist go together too",
  "Где звучит": "Whatever is playing",
- "Спасибо за поддержку": "Thanks for your support"
+ "Спасибо за поддержку": "Thanks for your support",
+ "Сейчас этот файл играет. Включите другую песню и удалите снова": "This file is playing now. Play another song and delete it again",
+ "Не получилось удалить файл": "Could not delete the file",
+ "Файл теперь в корзине, песню можно скачать снова": "The file is in the recycle bin. You can download the song again"
 }

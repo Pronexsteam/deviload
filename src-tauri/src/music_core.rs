@@ -270,6 +270,10 @@ pub fn serve() {
                 "aiArtists" => value(crate::music_ai_artists::download(&proxy)),
                 "saveStop" => { if let Ok(mut off) = CALLED_OFF.lock() { *off = text("id"); } Ok(Value::Null) }
                 "save" => save(&text("id"), &text("name"), &text("folder"), &text("kind"), &proxy),
+                // Which of these files are not where they were.
+                "filesGone" => Ok(json!(args["files"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|file| !std::path::Path::new(file).is_file()).collect::<Vec<_>>())),
+                // Whose this file is, when several songs lay claim to it.
+                "fileOwner" => Ok(json!(args["ids"].as_array().into_iter().flatten().filter_map(Value::as_str).find(|id| says(std::path::Path::new(&text("file")), id)))),
                 "loudness" => { let id = text("id"); wait(Box::pin(async move { value(crate::music_engine::music_loudness(id).await) })) }
                 _ => Err("Unknown command".into()),
             };
