@@ -212,12 +212,28 @@ GridView {
             KinoShelf { id: crew; visible: root.name === "subs" && items.length > 0; y: title_.y + title_.height + 24; people: true; width: parent.width; view: root; title: Kino.subs.length ? qsTr("Вы следите") : qsTr("Каналы с вашей витрины"); items: root.name !== "subs" ? [] : (Kino.subs.length ? Kino.subs : Kino.around).map(one => ({ kind: "channel", id: one.id, title: one.title, image: one.image })) }
             Item {
                 id: below
-                y: title_.y + title_.height + 18 + (crew.visible ? crew.height + 18 : 0); width: parent.width; height: state_.visible ? state_.y + state_.height : chips.visible ? 44 : 0
+                y: title_.y + title_.height + 18 + (crew.visible ? crew.height + 18 : 0); width: parent.width; height: state_.visible ? state_.y + state_.height : chips.visible ? tools.height + 6 : 0
                 Chips { id: chips; visible: root.name === "search" || page.station; side: 38
                     readonly property var all: page.station ? [["", qsTr("Видео")], ["lists", qsTr("Плейлисты")], ["live", qsTr("Эфиры")]] : Sums.KINDS
-                    labels: all.map(one => one[1]); at: Math.max(0, all.findIndex(one => one[0] === (page.station ? Kino.page.tab ?? "" : Kino.page.kind ?? "")))
-                    onPicked: index => { const next = Object.assign({}, Kino.page); if (page.station) next.tab = all[index][0]; else next.kind = all[index][0]; Kino.page = next; Kino.read() } }
-                Column { id: state_; visible: !Kino.items.length; y: chips.visible ? 58 : 0; width: parent.width; spacing: 18
+                    labels: all.map(one => one[1]); at: page.station && Kino.page.find ? -1 : Math.max(0, all.findIndex(one => one[0] === (page.station ? Kino.page.tab ?? "" : Kino.page.kind ?? "")))
+                    onPicked: index => { if (page.station) return Kino.within({ tab: all[index][0] }); Kino.page = Object.assign({}, Kino.page, { kind: all[index][0] }); Kino.read() } }
+                // A channel: in which order its videos stand, and a search among them. In a narrow window the order goes under the parts.
+                Item {
+                    id: tools
+                    readonly property bool low: page.station && orders.visible && chips.width + orders.width + 200 + 24 > width
+                    width: parent.width; height: low ? 84 : 38
+                    Chips { id: orders; side: 38; readonly property var all: page.station && !Kino.page.find ? Array.from(page.head_?.orders ?? []) : []
+                        visible: all.length > 1; labels: all.map(one => one.name); at: Math.min(all.length - 1, Kino.page.order ?? 0)
+                        x: tools.low ? 0 : inside.x - width - 12; y: tools.low ? 46 : 0
+                        onPicked: index => Kino.within({ tab: Kino.page.tab ?? "", order: index }) }
+                    Entry { id: inside; visible: page.station && !!page.head_?.id; anchors.right: parent.right; width: Math.max(150, Math.min(260, tools.width - chips.width - 12)); height: 38; tail: 42; limit: 200; hint: qsTr("Поиск по каналу")
+                        readonly property string now: Kino.page.find ?? ""; onNowChanged: if (!writing) text = now
+                        onAccepted: { if (text.trim()) { leave(); Kino.within({ find: text.trim() }) } else if (now) Kino.within({}) }
+                        Keys.onEscapePressed: { clear(); leave(); if (now) Kino.within({}) }
+                        Icon { visible: !drop.visible; anchors.right: parent.right; anchors.rightMargin: 14; anchors.verticalCenter: parent.verticalCenter; name: "search"; ink: "soft"; side: 17 }
+                        Press { id: drop; visible: !!inside.text; anchors.right: parent.right; anchors.rightMargin: 3; anchors.verticalCenter: parent.verticalCenter; name: "close"; ink: "soft"; side: 15; tip: qsTr("Очистить"); onClicked: { inside.clear(); if (inside.now) Kino.within({}); else inside.focus_() } } }
+                }
+                Column { id: state_; visible: !Kino.items.length; y: chips.visible ? tools.height + 20 : 0; width: parent.width; spacing: 18
                     KinoWait { visible: Kino.busy; width: parent.width; topPadding: 6 }
                     Row { visible: !Kino.busy && !!Kino.trouble; spacing: 16
                         Text { anchors.verticalCenter: parent.verticalCenter; text: Kino.trouble; color: Ui.ink; font.pixelSize: 14; textFormat: Text.PlainText }

@@ -20,6 +20,6 @@ Column {
         Entry { width: 76; height: 36; hint: "21:30"; limit: 5; Component.onCompleted: typed.connect(value => { const clock = /^([01]?\d|2[0-3])[:.]([0-5]\d)$/.exec(value); if (!clock) return; const day = new Date(); day.setHours(Number(clock[1]), Number(clock[2]), 0, 0); if (day.getTime() <= Date.now()) day.setDate(day.getDate() + 1); Loads.later = Math.floor(day.getTime() / 1000) }) } }
     SettingRow { icon: "speed"; label: qsTr("Скорость"); note: Loads.rate ? qsTr("Не быстрее ") + Loads.rate + qsTr(" МБ/с на файл") : qsTr("Без ограничений"); plain: true
         Chips { readonly property var all: [0, 1, 3, 10]; labels: [qsTr("Вся"), "1", "3", qsTr("10 МБ/с")]; at: all.indexOf(Loads.rate); onPicked: index => Loads.choose("rate", all[index]) } }
-    SettingRow { icon: "list"; label: qsTr("Одновременно"); note: qsTr("Сколько файлов качать сразу"); plain: true
+    SettingRow { icon: "list"; label: qsTr("Одновременно"); note: qsTr("Сколько файлов качать сразу. Песни из плейлиста тоже идут вместе"); plain: true
         Chips { labels: ["1", "2", "3", "4"]; at: Loads.together - 1; onPicked: index => { Loads.choose("together", index + 1); Core.call("loadsKeep", { options: {}, parallel: index + 1 }) } } }
 }

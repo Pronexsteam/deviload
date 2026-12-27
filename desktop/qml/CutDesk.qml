@@ -25,7 +25,7 @@ Item {
     }
     Pill { anchors.right: parent.right; anchors.rightMargin: 16; y: Ui.browY - root.gone * 70; height: Ui.brow; main: true; name: "load"; enabled: Cut.project.clips.length > 0; label: Cut.saving ? qsTr("Сохраняю ") + Math.round(Cut.part * 100) + "%" : qsTr("Сохранить видео"); onClicked: Cut.saver() }
     Glass { x: 16 - root.gone * 320; y: Ui.head - 12; width: 250; height: root.height - Cut.desk - 20 - 14 - y; radius: 20; behind: root.behind; dark: 0.5
-        CutShelf { anchors.fill: parent; onDropped: { const got = Cut.carry, at = line.place; Cut.carry = null; if (got && at >= 0) Vault.map.get(got.key)?.kind === "audio" ? Cut.setMusic(got.key) : Cut.put([got.key], at) } } }
+        CutShelf { anchors.fill: parent; onDropped: { const got = Cut.carry, at = line.place, spot = got && Cut.scene ? Cut.scene.mapFromItem(null, got.x, got.y) : null; Cut.carry = null; if (got && at < 0 && spot && Cut.scene.contains(spot) && Vault.map.get(got.key)?.kind !== "audio") { Cut.project.clips.length ? Cut.putLayer(got.key, { x: spot.x / Cut.scene.width, y: spot.y / Cut.scene.height }) : Cut.put([got.key]); return } if (got && at >= 0) Vault.map.get(got.key)?.kind === "audio" ? Cut.setMusic(got.key) : Cut.put([got.key], at) } } }
     Glass { x: root.width - 16 - 310 + root.gone * 380; y: Ui.head - 12; width: 310; height: root.height - Cut.desk - 20 - 14 - y; radius: 20; behind: root.behind; dark: 0.5; CutPanel { anchors.fill: parent } }
     Glass { x: 16; y: root.height - Cut.desk - 20 + root.gone * (Cut.desk + 60); width: root.width - 32; height: Cut.desk; radius: 20; behind: root.behind; dark: 0.7
         CutLine { id: line; anchors.fill: parent }

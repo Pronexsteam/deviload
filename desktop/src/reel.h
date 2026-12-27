@@ -239,7 +239,8 @@ public:
   Reel(const QByteArray &address, int rate, double from, std::function<void(Said)> say) : address(address), rate(rate), far(address.startsWith("http")), say(std::move(say)) { if (from > 0) { target = from; turned = true; } }
   static std::shared_ptr<Reel> begin(const QByteArray &address, int rate, double from, std::function<void(Said)> say) {
     auto reel = std::make_shared<Reel>(address, rate, from, std::move(say));
-    std::thread([reel] { reel->run(); }).detach();
+    // Out of memory or threads: the song is broken, not the program.
+    try { std::thread([reel] { try { reel->run(); } catch (...) { alive--; reel->say(Broken); } }).detach(); } catch (...) { reel->say(Broken); }
     return reel;
   }
   /// Not wanted any more. Nothing waits for it.

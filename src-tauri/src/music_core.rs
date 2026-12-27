@@ -72,6 +72,24 @@ fn part_of(line: &str) -> Option<f64> {
     (whole > 0.0 && done >= 0.0).then(|| (done / whole).min(1.0))
 }
 
+/// Where a song goes: its file when it is there already, else the first free name: "Song.mp3", "Song (2).mp3".
+fn place(folder: &std::path::Path, name: &str, kind: &str, own: impl Fn(&std::path::Path) -> bool) -> (std::path::PathBuf, bool) {
+    for n in 1..1000 {
+        let file = folder.join(if n == 1 { format!("{name}.{kind}") } else { format!("{name} ({n}).{kind}") });
+        if !file.exists() { return (file, false); }
+        if own(&file) { return (file, true); }
+    }
+    (folder.join(format!("{name} {}.{kind}", rand::random::<u32>())), false)
+}
+
+/// Whether a saved file says it is this song: yt-dlp writes the address into it.
+fn says(file: &std::path::Path, id: &str) -> bool {
+    let Ok(ffprobe) = crate::binary("ffprobe") else { return false };
+    let mut command = crate::command(&ffprobe);
+    command.args(["-v", "error", "-show_entries", "format_tags:stream_tags", "-of", "json"]).arg(file);
+    crate::engine_update::json_output_large(&mut command, std::time::Duration::from_secs(20)).is_ok_and(|said| String::from_utf8_lossy(&said.stdout).contains(&format!("watch?v={id}")))
+}
+
 /// Saves a song with its cover and names, and answers with the file: the sound just as it came, or made into an MP3.
 /// On the way it tells how far it is. What is not ready yet lies aside, never in the listener's own folder.
 fn save(id: &str, name: &str, folder: &str, kind: &str, proxy: &str) -> Result<Value, String> {
@@ -85,8 +103,9 @@ fn save(id: &str, name: &str, folder: &str, kind: &str, proxy: &str) -> Result<V
     let clean = clean.split_whitespace().collect::<Vec<_>>().join(" ").trim_matches('.').to_owned();
     let clean = if clean.is_empty() { id.to_owned() } else { clean };
     let kind = if kind == "m4a" { "m4a" } else { "mp3" };
-    let file = folder.join(format!("{clean}.{kind}"));
-    if file.is_file() { return Ok(json!(file)); }
+    // Another song can have the same name: it is told by its own mark inside the file and gets a number.
+    let (file, there) = place(folder, &clean, kind, |file| says(file, id));
+    if there { return Ok(json!(file)); }
     if let Ok(mut off) = CALLED_OFF.lock() { off.clear(); }
     let aside = library()?.join("saving").join(id);
     let _ = std::fs::remove_dir_all(&aside);
@@ -192,7 +211,7 @@ pub fn serve() {
                     // One at a time: a new request, or "hush", ends the one before.
                     let turn = LISTENING.fetch_add(1, Ordering::SeqCst) + 1;
                     let device = text("device");
-                    let ear = if args["from"] == "microphone" { crate::music_recognize::Ear::Microphone(&device) } else { crate::music_recognize::Ear::Computer };
+                    let ear = if args["from"] == "microphone" { crate::music_recognize::Ear::Microphone(&device) } else { crate::music_recognize::Ear::Computer(&device) };
                     crate::music_recognize::capture(ear, 10, |loud| { tell("ear", json!(loud)); LISTENING.load(Ordering::SeqCst) == turn }).map(|(mono, rate)| json!(crate::music_recognize::to_payload(&mono, rate)))
                 }
                 "listenFile" => crate::music_recognize::decode_file(std::path::Path::new(&text("path"))).map(|sound| json!(sound)),
@@ -251,6 +270,10 @@ pub fn serve() {
                 "aiArtists" => value(crate::music_ai_artists::download(&proxy)),
                 "saveStop" => { if let Ok(mut off) = CALLED_OFF.lock() { *off = text("id"); } Ok(Value::Null) }
                 "save" => save(&text("id"), &text("name"), &text("folder"), &text("kind"), &proxy),
+                // Which of these files are not where they were.
+                "filesGone" => Ok(json!(args["files"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|file| !std::path::Path::new(file).is_file()).collect::<Vec<_>>())),
+                // Whose this file is, when several songs lay claim to it.
+                "fileOwner" => Ok(json!(args["ids"].as_array().into_iter().flatten().filter_map(Value::as_str).find(|id| says(std::path::Path::new(&text("file")), id)))),
                 "loudness" => { let id = text("id"); wait(Box::pin(async move { value(crate::music_engine::music_loudness(id).await) })) }
                 _ => Err("Unknown command".into()),
             };
@@ -267,6 +290,20 @@ pub fn serve() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn another_song_of_the_same_name_is_not_taken_for_this_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let put = |name: &str, whose: &str| std::fs::write(dir.path().join(name), whose).unwrap();
+        let of = |id: &'static str| super::place(dir.path(), "Song", "mp3", move |file| std::fs::read_to_string(file).unwrap() == id);
+        assert_eq!(of("a"), (dir.path().join("Song.mp3"), false));
+        put("Song.mp3", "a");
+        assert_eq!(of("a"), (dir.path().join("Song.mp3"), true));
+        assert_eq!(of("b"), (dir.path().join("Song (2).mp3"), false));
+        put("Song (2).mp3", "b");
+        assert_eq!(of("b"), (dir.path().join("Song (2).mp3"), true));
+        assert_eq!(of("c"), (dir.path().join("Song (3).mp3"), false));
+    }
+
     #[test]
     fn the_part_of_a_download_is_read_from_its_line() {
         assert_eq!(super::part_of("DEVI_PART 1024/4096"), Some(0.25));

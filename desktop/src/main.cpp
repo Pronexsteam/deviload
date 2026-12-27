@@ -4,6 +4,7 @@
 #include "core.h"
 #include "look.h"
 #include "lyrics.h"
+#include "painter.h"
 #include "store.h"
 #include "system.h"
 #include "threads.h"
@@ -103,6 +104,11 @@ struct Ending : QObject {
 
 int main(int argc, char **argv) {
   QStringList early; for (int n = 1; n < argc; n++) early << QString::fromLocal8Bit(argv[n]);
+  // The program once more, without a window: it draws a video of Devil Cut and ends.
+  qmlRegisterType<Threads>("DevilMusic.Drawn", 1, 0, "Threads");
+  qmlRegisterType<Player>("DevilMusic.Drawn", 1, 0, "Player");
+  qmlRegisterType<FilmReel>("DevilMusic.Drawn", 1, 0, "FilmReel");
+  if (early.size() == 2 && early[0] == "--draw") return paint(argc, argv, early[1]);
   const qsizetype place = early.indexOf("--data");
   const QString root = place >= 0 && place + 1 < early.size() ? QDir(early[place + 1]).absolutePath() : QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/DevilMusic";
   Size size(root + "/size");
@@ -162,8 +168,6 @@ int main(int argc, char **argv) {
   context->setContextProperty("System", system);
   context->setContextProperty("appDir", QUrl::fromLocalFile(belongings()).toString());
   context->setContextProperty("startArgs", words);
-  qmlRegisterType<Threads>("DevilMusic.Drawn", 1, 0, "Threads");
-  qmlRegisterType<Player>("DevilMusic.Drawn", 1, 0, "Player");
   engine.loadFromModule("DevilMusic", "Main");
   if (engine.rootObjects().isEmpty()) return 1;
   auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());

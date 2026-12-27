@@ -447,6 +447,20 @@ fn browse_artwork(value: &Value, id: &str) -> Option<BrowseArtwork> {
     None
 }
 
+/// Whose the album is. Its page names the singer once, above the songs, and not beside each of them.
+fn album_singers(value: &Value) -> Vec<String> {
+    let Some(runs) = value.pointer("/contents/twoColumnBrowseResultsRenderer/tabs/0/tabRenderer/content/sectionListRenderer/contents/0/musicResponsiveHeaderRenderer/straplineTextOne/runs").and_then(Value::as_array) else { return vec![] };
+    runs.iter().filter(|run| run.pointer("/navigationEndpoint/browseEndpoint/browseId").and_then(Value::as_str).is_some_and(|id| id.starts_with("UC")))
+        .filter_map(|run| run["text"].as_str()).map(str::trim).filter(|name| !name.is_empty()).map(str::to_owned).take(4).collect()
+}
+
+/// Without a singer two songs of one name could not be told apart, neither in the library nor on the disk.
+fn sign_songs(catalog: &mut Catalog, singers: &[String]) {
+    for item in catalog.sections.iter_mut().flat_map(|section| &mut section.items) {
+        if item.kind == "song" && item.artists.is_empty() { item.artists = singers.to_vec(); }
+    }
+}
+
 fn mix_body(value: &str) -> Result<Value, String> {
     if value.len() > 256 { return Err("Invalid music request".into()); }
     let data: Value = serde_json::from_str(value).map_err(|_| "Invalid music request")?;
@@ -494,6 +508,7 @@ fn catalog_page_as(kind:&str,value:&str,language:&str,proxy:&str,filter:&str,con
     if kind == "browse" && feed_page(value) { return Ok(parse_feed(&response_value)); }
     let mut catalog = parse(&response_value, kind == "home" || kind == "browse");
     if kind == "browse" && continuation.is_empty() { catalog.artwork = browse_artwork(&response_value, value); }
+    if kind == "browse" && value.starts_with("MPREb") { sign_songs(&mut catalog, &album_singers(&response_value)); }
     Ok(catalog)
 }
 
@@ -1123,6 +1138,17 @@ mod tests {
     fn pictures_come_only_from_youtube_music_picture_hosts() {
         for ok in ["https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg", "https://yt3.ggpht.com/a=s576", "https://music.youtube.com/image/mixart?r=abc", "https://www.gstatic.com/youtube/media/ytm/images/recap.png", "https://www.gstatic.com/music/listening_review/SUMMER_2026_544x544.png", "https://lh3.googleusercontent.com/x=w544-h544"] { assert!(image_url(ok), "{ok}"); }
         for bad in ["https://music.youtube.com/watch?v=abcdefghijk", "https://www.gstatic.com/other.png", "http://yt3.ggpht.com/a", "https://user@yt3.ggpht.com/a", "https://evil.test/image/x", "https://yt3.ggpht.com:444/a"] { assert!(!image_url(bad), "{bad}"); }
+    }
+    #[test]
+    fn songs_of_an_album_take_its_singer() {
+        let run = |text: &str, id: &str| json!({"text": text, "navigationEndpoint": {"browseEndpoint": {"browseId": id}}});
+        let page = |runs: Value| json!({"contents":{"twoColumnBrowseResultsRenderer":{"tabs":[{"tabRenderer":{"content":{"sectionListRenderer":{"contents":[{"musicResponsiveHeaderRenderer":{"straplineTextOne":{"runs":runs}}}]}}}}]}}});
+        assert_eq!(album_singers(&page(json!([run("OMC", "UCa"), {"text": " & "}, run("Gasoline", "UCb")]))), ["OMC", "Gasoline"]);
+        assert!(album_singers(&page(json!([{"text": "Various Artists"}]))).is_empty());
+        let song = |artists: Vec<&str>| Item { kind: "song".into(), id: "e1ixE1ntZj4".into(), title: "On The Run".into(), subtitle: String::new(), artists: artists.into_iter().map(str::to_owned).collect(), image: String::new(), duration: None, video: None };
+        let mut catalog = Catalog { sections: vec![Section { title: String::new(), items: vec![song(vec![]), song(vec!["Lucy"])], more: None, strapline: None }], continuation: None, artwork: None };
+        sign_songs(&mut catalog, &["OMC".into()]);
+        assert_eq!(catalog.sections[0].items.iter().map(|one| one.artists.join(",")).collect::<Vec<_>>(), ["OMC", "Lucy"]);
     }
     #[test]
     fn artwork_comes_only_from_primary_header_and_valid_thumbnail() {

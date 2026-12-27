@@ -150,6 +150,7 @@ void System::calm(QObject *object) const {
 QString System::folder() const { if (!base.isEmpty()) return QDir::toNativeSeparators(base); return QDir::toNativeSeparators(QStandardPaths::writableLocation(QStandardPaths::MusicLocation) + "/DevilMusic"); }
 QString System::address(const QString &file) const { return !file.isEmpty() && QFile::exists(file) ? QUrl::fromLocalFile(file).toString(QUrl::FullyEncoded) : QString(); }
 QString System::path(const QString &address) const { const QUrl url(address); return url.isLocalFile() ? QDir::toNativeSeparators(url.toLocalFile()) : QFile::exists(address) ? address : QString(); }
+bool System::trash(const QString &file) const { return QFileInfo(file).isFile() && QFile::moveToTrash(file); }
 bool System::isFolder(const QString &file) const { return QFileInfo(path(file)).isDir(); }
 bool System::write(const QString &address, const QString &text) const {
   QSaveFile file(QUrl(address).toLocalFile());

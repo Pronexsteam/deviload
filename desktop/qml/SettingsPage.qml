@@ -87,6 +87,7 @@ Flickable {
                         Entry { id: proxy; width: 250; hint: qsTr("Адрес прокси"); limit: 200; onAccepted: set.clicked() }
                         Pick { id: set; anchors.verticalCenter: parent.verticalCenter; label: qsTr("Сохранить"); onClicked: Core.call("proxy", { proxy: proxy.text.trim() }, (data, error) => { if (error) return Music.said(qsTr("Такой адрес прокси не подходит")); way.now = proxy.text = data; System.way(data); Music.said(data ? qsTr("Прокси включён") : qsTr("Прокси выключен")) }) } }
                     SettingRow { icon: "bolt"; label: qsTr("Обновления"); note: Fresh.line; plain: true; Pick { visible: !Fresh.bringing && !Fresh.asking; label: Fresh.file ? qsTr("Перезапустить") : Fresh.version ? (Fresh.can ? qsTr("Обновить") : qsTr("Открыть страницу")) : qsTr("Проверить"); onClicked: Fresh.go() } } }
+                Group { title: qsTr("Кто помогает Deviload"); Thanks { bare: true; width: parent.width } }
                 Item {
                     width: parent.width; height: 64
                     HoverHandler { onHoveredChanged: if (hovered && !sign.busy) sign.play() }

@@ -111,6 +111,15 @@ public:
     const QAudioDevice device = chosen.isNull() || !QMediaDevices::audioOutputs().contains(chosen) ? QMediaDevices::defaultAudioOutput() : chosen;
     if (device.isNull()) { awake = false; return; }
     if (straight && !refused && begin(device)) { rest->start(1000); return; }
+    // For checks: DEVILMUSIC_REFUSE stands for a device that lets nobody in.
+    const bool shut = qEnvironmentVariableIsSet("DEVILMUSIC_REFUSE");
+    if (shut || !Direct::safe(QString::fromUtf8(device.id()).toStdWString())) {
+      qWarning("The output refuses a stream");
+      // Past the mixer it may still play; if not, it is asked again in a few seconds.
+      if (!shut && !refused && begin(device)) { rest->start(1000); return; }
+      awake = true; fed = clock.elapsed(); rest->start(1000);
+      return;
+    }
     { std::lock_guard guard(lock); if (int(chain.rate) != dsp::Rate) chain.tuneTo(dsp::Rate); }
     QAudioFormat format;
     format.setChannelCount(2);

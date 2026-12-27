@@ -66,6 +66,8 @@ public:
   Q_INVOKABLE bool write(const QString &address, const QString &text) const;
   Q_INVOKABLE QString read(const QString &address) const;
   Q_INVOKABLE void reveal(const QString &file) const;
+  /// Into the bin of the system, from where it can be taken back.
+  Q_INVOKABLE bool trash(const QString &file) const;
   /// Keeps a drawn picture in the Pictures folder and says where.
   Q_INVOKABLE QString keepPicture(const QVariant &image, const QString &name) const;
   Q_INVOKABLE bool copyPicture(const QVariant &image) const;

@@ -18,7 +18,7 @@ Item {
         : app === "cinema" ? [["home", "home", qsTr("Главная")], ["subs", "subs", qsTr("Каналы")], ["later", "later", qsTr("Позже")], ["past", "clock", qsTr("История")]]
         : app === "loads" ? [["new", "add", qsTr("Скачать")], ["now", "run", qsTr("В работе")], ["done", "done", qsTr("Готово")]].concat(failed ? [["bad", "bad", qsTr("Не вышло")]] : [], [["follow", "bell", qsTr("Слежу")]])
         : app === "files" ? [["all", "files", qsTr("Все")], ["video", "film", qsTr("Видео")], ["audio", "note", qsTr("Музыка")], ["photo", "photo", qsTr("Фото")], ["fav", "heart", qsTr("Избранное")]]
-        : app === "cut" ? [["list", "reel", qsTr("Проекты")], ["new", "add", qsTr("Новый")]].concat(editing ? [["video", "film", qsTr("Видео")], ["audio", "note", qsTr("Музыка")]] : [])
+        : app === "cut" ? [["list", "reel", qsTr("Проекты")], ["new", "add", qsTr("Новый")]].concat(editing ? [["video", "film", qsTr("Видео")], ["audio", "note", qsTr("Музыка")], ["text", "text", qsTr("Текст")]] : [])
         : [["all", "convert", qsTr("Все")], ["video", "film", qsTr("Видео")], ["audio", "note", qsTr("Музыка")], ["photo", "photo", qsTr("Фото")]]
     readonly property string here: aside ? "" : app === "music" ? ({ stats: "more", map: "more", hidden: "more" })[Ui.page.name] ?? Ui.page.name
         : app === "cinema" ? Kino.big && Kino.film ? "" : Kino.page.name : app === "loads" ? Loads.page
@@ -42,7 +42,7 @@ Item {
         Rectangle { x: 4; anchors.verticalCenter: parent.verticalCenter; width: 4; height: 48; radius: 2; color: root.overFilm ? "white" : Ui.ink; opacity: root.peek ? 0 : edge.hovered ? 0.7 : 0.28; Behavior on opacity { NumberAnimation { duration: 180 } } } }
     /// What can be done with a page of the menu, or with the menu itself.
     function about(id, where) {
-        const page = menu.find(one => one[0] === id), fixed = !page || page === menu[0] || ["more", "bad", "video", "audio"].includes(id) && app === "cut" || id === "more" || id === "bad"
+        const page = menu.find(one => one[0] === id), fixed = !page || page === menu[0] || ["more", "bad", "video", "audio", "text"].includes(id) && app === "cut" || id === "more" || id === "bad"
         Ui.menu(null, { choices: () => (fixed ? [] : [["hide", qsTr("Убрать из меню: ") + page[2], () => Ui.stow(app + ":" + id, true)]]).concat(back(), [["panel", Ui.tucked ? qsTr("Закрепить меню") : qsTr("Прятать меню слева"), () => root.tuck()]]) }, where)
     }
     function back() { const mine = app; return away.map(one => ["plus", qsTr("Вернуть в меню: ") + one[2], () => Ui.stow(mine + ":" + one[0], false)]) }

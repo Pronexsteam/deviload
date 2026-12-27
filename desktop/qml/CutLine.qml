@@ -13,7 +13,9 @@ Item {
     readonly property real least: Math.min(4, (view.width - 60) / Math.max(1, Cut.lasts))
     readonly property int lanes: Cut.layers.count
     readonly property real song: Cut.project.music ? 46 : 0
-    readonly property real films: Math.max(58, Math.min(132, view.height - 26 - lanes * 38 - (song ? song + 8 : 0) - 16))
+    readonly property real films: Math.max(58, Math.min(132, view.height - 26 - lanes * 38 - (song ? song + 8 : 0) - tops - 16))
+    readonly property real rung: Cut.pile.count > 3 ? 25 : 32
+    readonly property real tops: Cut.pile.count ? Cut.pile.count * rung + 4 : 0       // rows of what lies over the clips
     function fit() { glides = false; zoom = Math.max(0.05, Math.min(160, (view.width - pad * 2 - 30) / Math.max(0.5, Cut.lasts))); view.contentX = 0 }
     function closer(by, at) {
         const second = (view.contentX + at - pad) / zoom, next = Math.max(least, Math.min(most, zoom * by))
@@ -49,38 +51,47 @@ Item {
     Behavior on shove { id: back; enabled: false; NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
     function marks() { return Cut.beats.filter(at => at <= Cut.lasts + 30) }
     function pull(id, edge, from, by) {
-        const spot = Cut.spots.get(id), one = spot.clip, speed = one.look.speed, lasts = Cut.infos[one.key]?.duration ?? one.end
+        const spot = Cut.spots.get(id), one = spot.clip, speed = one.look.speed, lasts = Cut.reach(one), was = Cut.before?.clips.find(it => it.id === id) ?? one
         let second = from + by
         if (edge === "end") { const got = Sums.snap(spot.at + (second - one.start) / speed, marks(), 7 / zoom); if (got.hit) second = one.start + (got.at - spot.at) * speed }
-        const part = Sums.trimmed(one, edge, second, lasts)
+        // What stands still has no beginning to come back to: its length alone changes.
+        const part = edge === "start" && (one.photo || one.hold !== undefined) ? { start: 0, end: Math.max(0.1, Math.min(lasts, was.end - was.start - by)) } : Sums.trimmed(one, edge, second, lasts)
         Cut.set_({ clips: Cut.project.clips.map(it => it.id === id ? Object.assign({}, it, part) : it) })
         const now = Cut.spots.get(id)
-        if (edge === "start") { back.enabled = false; shove = (part.start - from) / speed * zoom }
+        if (edge === "start") { back.enabled = false; shove = (part.start === 0 && part.end !== undefined ? was.end - was.start - part.end : part.start - from) / speed * zoom }
         Cut.head = edge === "start" ? now.at + now.over : Math.max(now.at, now.at + now.lasts - 0.04); Cut.sought(false)
     }
     function let_() { back.enabled = true; shove = 0 }
     function ask(where) {
         const several = Cut.picked.length > 1
-        Ui.menu(null, { choices: () => [["cut", qsTr("Разрезать здесь"), () => Cut.split()], ["twins", qsTr("Повторить"), () => Cut.copy()], ["wave", qsTr("Отделить звук"), () => Cut.detach()], ["ear", qsTr("Вырезать паузы"), () => Cut.hush()], ["photo", qsTr("Сохранить кадр"), () => Cut.picture()], ["trash", several ? qsTr("Убрать: ") + Cut.picked.length : qsTr("Убрать клип"), () => Cut.remove()]].filter((one, n) => !several || [1, 5].includes(n)) }, where)
+        Ui.menu(null, { choices: () => [["cut", qsTr("Разрезать здесь"), () => Cut.split()], ["twins", qsTr("Повторить"), () => Cut.copy()], ["wave", qsTr("Отделить звук"), () => Cut.detach()], ["ear", qsTr("Вырезать паузы"), () => Cut.hush()], ["photo", qsTr("Сохранить кадр"), () => Cut.picture()], ["freeze", qsTr("Стоп-кадр"), () => Cut.freeze()], ["trash", several ? qsTr("Убрать: ") + Cut.picked.length : qsTr("Убрать клип"), () => Cut.remove()]].filter(one => !several || ["twins", "trash"].includes(one[0])) }, where)
     }
     /// Where a file carried from the shelf would land.
     readonly property var carry: Cut.carry
     onCarryChanged: { if (!carry) { slot = -1; return } const at = view.mapFromItem(null, carry.x, carry.y); if (at.x < 0 || at.y < 0 || at.y > view.height) { slot = -1; return } const second = (view.contentX + at.x - pad) / zoom; slot = Cut.laid.filter(one => one.at + one.lasts / 2 < second).length }
     readonly property int place: slot
 
+    function about(where) {
+        Ui.menu(null, { choices: () => [["cut", qsTr("Разрезать здесь"), () => Cut.split()], ["twins", qsTr("Повторить"), () => Cut.copy()], ["front", qsTr("Выше"), () => Cut.raise(1)], ["under", qsTr("Ниже"), () => Cut.raise(-1)], ["trash", qsTr("Убрать слой"), () => Cut.remove()]] }, where)
+    }
     // ---- Tools
     Item {
         id: tools
         x: 14; width: parent.width - 28; height: 50
+        readonly property bool tight: width < 1180          // the words would run into the clock in the middle
+        function beat(from) { Cut.project.music ? Ui.menu(null, { choices: () => [[1, qsTr("Каждый удар")], [2, qsTr("Каждые два удара")], [4, qsTr("Каждый такт")], [8, qsTr("Каждые два такта")]].map(one => ["bolt", one[1], () => Cut.dance(one[0])]) }, from.mapToItem(null, 0, -180)) : Music.said(qsTr("Добавьте музыку, и склейки встанут под её удары")) }
         Row {
             anchors.verticalCenter: parent.verticalCenter; spacing: 2
             Press { name: "cut"; tip: qsTr("Разрезать (S)"); onClicked: Cut.split() }
-            Press { name: "twins"; tip: qsTr("Повторить (Ctrl+D)"); enabled: Cut.picked.length > 0 || !!Cut.sound; opacity: enabled || Ui.covered ? 1 : 0.4; onClicked: Cut.copy() }
-            Press { name: "trash"; tip: qsTr("Убрать (Delete)"); enabled: Cut.picked.length > 0 || !!Cut.sound || Cut.pickedMusic; opacity: enabled || Ui.covered ? 1 : 0.4; onClicked: Cut.remove() }
+            Press { name: "twins"; tip: qsTr("Повторить (Ctrl+D)"); enabled: Cut.picked.length > 0 || !!Cut.sound || !!Cut.leaf; opacity: enabled || Ui.covered ? 1 : 0.4; onClicked: Cut.copy() }
+            Press { name: "freeze"; tip: qsTr("Стоп-кадр"); enabled: Cut.project.clips.length > 0; opacity: enabled || Ui.covered ? 1 : 0.4; onClicked: Cut.freeze() }
+            Press { name: "trash"; tip: qsTr("Убрать (Delete)"); enabled: Cut.picked.length > 0 || !!Cut.sound || !!Cut.leaf || Cut.pickedMusic; opacity: enabled || Ui.covered ? 1 : 0.4; onClicked: Cut.remove() }
             Item { width: 10; height: 1 }
-            Pill { id: dance; implicitHeight: 34; name: "bolt"; label: Cut.project.music && Cut.pace ? qsTr("В ритм · ") + Cut.pace : qsTr("В ритм"); main: false; onClicked: Cut.project.music ? Ui.menu(null, { choices: () => [[1, qsTr("Каждый удар")], [2, qsTr("Каждые два удара")], [4, qsTr("Каждый такт")], [8, qsTr("Каждые два такта")]].map(one => ["bolt", one[1], () => Cut.dance(one[0])]) }, dance.mapToItem(null, 0, -180)) : Music.said(qsTr("Добавьте музыку, и склейки встанут под её удары")) }
-            Item { width: 6; height: 1 }
-            Pill { implicitHeight: 34; name: "ear"; label: qsTr("Без пауз"); enabled: !!Cut.clip; onClicked: Cut.hush() }
+            Pill { id: dance; visible: !tools.tight; implicitHeight: 34; name: "bolt"; label: Cut.project.music && Cut.pace ? qsTr("В ритм · ") + Cut.pace : qsTr("В ритм"); onClicked: tools.beat(dance) }
+            Press { id: dance_; visible: tools.tight; name: "bolt"; tip: qsTr("В ритм"); onClicked: tools.beat(dance_) }
+            Item { visible: !tools.tight; width: 6; height: 1 }
+            Pill { visible: !tools.tight; implicitHeight: 34; name: "ear"; label: qsTr("Убрать паузы"); enabled: !!Cut.clip; onClicked: Cut.hush() }
+            Press { visible: tools.tight; name: "ear"; tip: qsTr("Убрать паузы"); enabled: !!Cut.clip; opacity: enabled || Ui.covered ? 1 : 0.4; onClicked: Cut.hush() }
         }
         Row {
             anchors.centerIn: parent; spacing: 6
@@ -112,6 +123,7 @@ Item {
         x: 0; y: 50; width: parent.width; height: parent.height - 58; clip: true; interactive: false; boundsBehavior: Flickable.StopAtBounds
         contentWidth: Math.max(width, root.pad * 2 + Math.max(Cut.lasts, ...Cut.project.sounds.map(one => one.at + Sums.soundLength(one))) * root.zoom + width * 0.4); contentHeight: Math.max(height, sheet.y + sheet.height)
         ScrollBar.horizontal: ScrollBar { policy: size < 1 ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff; minimumSize: 0.05; contentItem: Rectangle { implicitHeight: 6; radius: 3; color: parent.pressed ? Ui.red : Ui.wash(0.3) } }
+        ScrollBar.vertical: ScrollBar { policy: size < 1 ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff; minimumSize: 0.1; contentItem: Rectangle { implicitWidth: 6; radius: 3; color: parent.pressed ? Ui.red : Ui.wash(0.3) } }
         WheelHandler { acceptedModifiers: Qt.ControlModifier; onWheel: event => root.closer(Math.pow(1.0016, event.angleDelta.y), event.x) }
         WheelHandler { acceptedModifiers: Qt.NoModifier; onWheel: event => { const by = event.angleDelta.x || event.angleDelta.y; view.contentX = root.hold(view.contentX - by) } }
         WheelHandler { acceptedModifiers: Qt.ShiftModifier; onWheel: event => view.contentY = Math.max(0, Math.min(view.contentHeight - view.height, view.contentY - (event.angleDelta.y || event.angleDelta.x))) }
@@ -142,7 +154,7 @@ Item {
         }
         Item {
             id: sheet
-            x: root.pad; y: 28; width: view.contentWidth - root.pad; height: root.films + 8 + root.lanes * 38 + (root.song ? root.song + 6 : 0)
+            x: root.pad; y: 28 + root.tops; width: view.contentWidth - root.pad; height: root.films + 8 + root.lanes * 38 + (root.song ? root.song + 6 : 0)
             transform: Translate { x: root.shove }
             Repeater { model: Cut.rows; CutClip { line: root; height: root.films } }
             // Where the carried clip will stand.
@@ -151,6 +163,44 @@ Item {
                 visible: root.place >= 0; z: 25; width: 4; radius: 2; height: root.films + 12; y: -6; color: Ui.high
                 x: { const next = list[root.place], last = list[root.place - 1]; return (next ? next.at : last ? last.at + last.lasts : 0) * root.zoom - 3 }
                 Behavior on x { NumberAnimation { duration: 130; easing.type: Easing.OutCubic } }
+            }
+            // ---- Words, photos and videos over the clips. The upper row lies over the lower one.
+            Repeater {
+                model: Cut.leaves
+                Item {
+                    id: bar
+                    required property string one
+                    readonly property var leaf: Cut.boards.get(one) ?? null
+                    readonly property bool on: Cut.pickedLayer === one
+                    readonly property bool still: !leaf || leaf.kind !== "video"
+                    visible: !!leaf; x: leaf ? leaf.at * root.zoom : 0; width: leaf ? Math.max(6, leaf.lasts * root.zoom) : 0; height: root.rung - 4; y: -4 - root.rung * ((Cut.pile.of.get(one) ?? 0) + 1); z: on ? 3 : 1
+                    Behavior on y { enabled: !Cut.moving; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                    Rectangle { anchors.fill: parent; radius: 9; color: bar.leaf?.kind === "text" ? Ui.glow(bar.on ? 0.4 : 0.26) : Qt.alpha(Ui.deep, 0.62); border.width: bar.on ? 2 : 1; border.color: bar.on ? Ui.red : bar.leaf?.kind === "text" ? Ui.glow(0.55) : Ui.wash(0.24) }
+                    Row { x: 8 + Math.max(0, Math.min(root.near + 40 - bar.x, bar.width - 40)); height: parent.height; spacing: 6; visible: bar.width > 26
+                        Icon { anchors.verticalCenter: parent.verticalCenter; side: 15; name: bar.leaf?.kind === "text" ? "text" : bar.leaf?.kind === "photo" ? "photo" : "film"; ink: "ink" }
+                        Text { anchors.verticalCenter: parent.verticalCenter; width: Math.max(0, Math.min(implicitWidth, bar.width - 42)); elide: Text.ElideRight; text: bar.leaf ? Cut.called(bar.leaf) : ""; color: Ui.ink; font.pixelSize: 12; textFormat: Text.PlainText; maximumLineCount: 1 } }
+                    // The points everything sticks to: the joints, the head, the beats and the other layers.
+                    function points() { const out = [0, Cut.lasts, Cut.head]; for (const spot of Cut.laid) out.push(spot.at); for (const other of Cut.project.layers) if (other.id !== one) out.push(other.at, other.at + other.lasts); return out.concat(root.marks()) }
+                    MouseArea { anchors.fill: parent; preventStealing: true; acceptedButtons: Qt.LeftButton | Qt.RightButton; property real from; property real at; property var near: []; property bool moved: false
+                        onPressed: mouse => { Cut.pickLayer(bar.one); from = mapToItem(null, mouse.x, 0).x; at = bar.leaf.at; near = bar.points(); moved = false; if (mouse.button === Qt.RightButton) root.about(mapToItem(null, mouse.x, mouse.y - 200)) }
+                        onPositionChanged: mouse => { if (!(pressedButtons & Qt.LeftButton)) return; const by = mapToItem(null, mouse.x, 0).x - from; if (!moved && Math.abs(by) < 4) return; moved = true; Cut.begin()
+                            const span = bar.leaf.lasts, goal = at + by / root.zoom, a = Sums.snap(goal, near, 7 / root.zoom), b = Sums.snap(goal + span, near, 7 / root.zoom)
+                            Cut.tuneLayer({ at: Math.max(0, a.hit ? a.at : b.hit ? b.at - span : goal) }, true) }
+                        onReleased: { if (moved) Cut.end(); else if (bar.leaf && (Cut.head < bar.leaf.at || Cut.head > bar.leaf.at + bar.leaf.lasts)) { Cut.rest(); Cut.seek(bar.leaf.at + bar.leaf.lasts * 0.5) } }
+                        onCanceled: if (moved) Cut.end() }
+                    component End: MouseArea { property bool head: true; property real from; property var was; property var near: []; x: head ? 0 : bar.width - width; width: Math.min(10, bar.width / 3); height: parent.height; cursorShape: Qt.SizeHorCursor; preventStealing: true
+                        onPressed: mouse => { Cut.pickLayer(bar.one); from = mapToItem(null, mouse.x, 0).x; was = bar.leaf; near = bar.points(); Cut.begin() }
+                        onPositionChanged: mouse => {
+                            if (!pressed || !was) return
+                            const by = (mapToItem(null, mouse.x, 0).x - from) / root.zoom, end = was.at + was.lasts, whole = bar.still ? 1e6 : Cut.infos[was.key]?.duration ?? was.start + was.lasts
+                            if (head) { let at = Sums.snap(was.at + by, near, 7 / root.zoom).at; at = Math.max(0, bar.still ? 0 : was.at - was.start, Math.min(end - 0.2, at)); Cut.tuneLayer({ at: at, lasts: end - at, start: bar.still ? 0 : was.start + at - was.at }, true) }
+                            else Cut.tuneLayer({ lasts: Math.max(0.2, Math.min(whole - was.start, Sums.snap(end + by, near, 7 / root.zoom).at - was.at)) }, true)
+                        }
+                        onReleased: Cut.end()
+                        onCanceled: Cut.end() }
+                    End { head: true }
+                    End { head: false }
+                }
             }
             // ---- Sounds of their own
             Repeater {

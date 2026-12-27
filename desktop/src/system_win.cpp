@@ -8,6 +8,9 @@
 #include <winrt/Windows.Media.h>
 #include <winrt/Windows.Storage.Streams.h>
 #include "system.h"
+#include "errand.h"
+#include <array>
+#include <QFileInfo>
 #include <QAbstractNativeEventFilter>
 #include <QCoreApplication>
 #include <QFile>
@@ -78,7 +81,8 @@ struct BareFrame : QAbstractNativeEventFilter {
 struct TaskKeys : QAbstractNativeEventFilter {
   enum { Back = 0x4d10, Toggle, Next };
   const UINT born = RegisterWindowMessageW(L"TaskbarButtonCreated");
-  winrt::com_ptr<ITaskbarList3> bar;
+  Errands *errands = nullptr;
+  std::shared_ptr<winrt::com_ptr<ITaskbarList3>> bar = std::make_shared<winrt::com_ptr<ITaskbarList3>>();      // made and used only by the errands
   QSet<HWND> windows;
   std::function<void(const char *)> pressed;
   HICON back = nullptr, play = nullptr, pause = nullptr, next = nullptr;
@@ -109,12 +113,12 @@ struct TaskKeys : QAbstractNativeEventFilter {
   }
   void draw(bool ink) {
     if (back && ink == light) return;
-    for (HICON one : {back, play, pause, next}) if (one) DestroyIcon(one);
+    // The old ones stay: an errand on its way may still carry them, and the taskbar changes its colour seldom.
     light = ink; back = drawn("back", ink); play = drawn("play", ink); pause = drawn("pause", ink); next = drawn("next", ink);
   }
   void give(HWND window, bool first) {
-    if (!bar && (FAILED(CoCreateInstance(CLSID_TaskbarList, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(bar.put()))) || FAILED(bar->HrInit()))) { bar = nullptr; return; }
-    THUMBBUTTON keys[3]{};
+    if (!errands) return;
+    std::array<THUMBBUTTON, 3> keys{};
     const HICON signs[]{back, playing ? pause : play, next};
     const int words[]{0, playing ? 2 : 1, 3};
     for (int n = 0; n < 3; n++) {
@@ -122,8 +126,15 @@ struct TaskKeys : QAbstractNativeEventFilter {
       keys[n].dwFlags = has ? THBF_ENABLED : THBF_DISABLED;
       names.value(words[n]).left(259).toWCharArray(keys[n].szTip);
     }
-    if (first) { if (SUCCEEDED(bar->ThumbBarAddButtons(window, 3, keys))) windows.insert(window); }
-    else bar->ThumbBarUpdateButtons(window, 3, keys);
+    if (first) windows.insert(window);
+    errands->ask(0, [bar = bar, window, keys, first]() mutable {
+      if (!made(*bar)) return;
+      if (first) (*bar)->ThumbBarAddButtons(window, 3, keys.data()); else (*bar)->ThumbBarUpdateButtons(window, 3, keys.data());
+    });
+  }
+  static bool made(winrt::com_ptr<ITaskbarList3> &bar) {
+    if (!bar && (FAILED(CoCreateInstance(CLSID_TaskbarList, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(bar.put()))) || FAILED(bar->HrInit()))) bar = nullptr;
+    return bool(bar);
   }
   void tell(bool sounds) {
     if (sounds == playing) return;
@@ -135,9 +146,9 @@ struct System::Media {
   BareFrame frame;
   TaskKeys keys;
   HWND window = nullptr;
-  winrt::com_ptr<ITaskbarList3> bar;
   SystemMediaTransportControls controls{nullptr};
   winrt::event_token token{};
+  Errands errands;                 // ends first
 };
 
 System::System(QObject *parent) : QObject(parent), media(std::make_unique<Media>()) {
@@ -145,7 +156,7 @@ System::System(QObject *parent) : QObject(parent), media(std::make_unique<Media>
 }
 System::~System() {
   if (!media->controls) return;
-  try { media->controls.ButtonPressed(media->token); media->controls.IsEnabled(false); } catch (...) {}
+  media->errands.ask(1, [controls = media->controls, token = media->token] { controls.ButtonPressed(token); controls.IsEnabled(false); });
 }
 
 // Windows remembers a shortcut's picture by the file and the number in it, and after an update went on showing the old one.
@@ -178,7 +189,11 @@ static void freshIcons() {
 void System::attach(quintptr window) {
   media->window = reinterpret_cast<HWND>(window);
   media->frame.window = media->window;
+  media->keys.errands = &media->errands;
+  watchFreeze(media->window, QDir::toNativeSeparators(QFileInfo(sizes).absolutePath() + "/frozen.txt").toStdWString());
   qApp->installNativeEventFilter(&media->frame);
+  // For checks: DEVILMUSIC_FREEZE stops the window for that many milliseconds.
+  if (const int stop = qEnvironmentVariableIntValue("DEVILMUSIC_FREEZE")) QTimer::singleShot(8000, this, [stop] { Sleep(DWORD(stop)); });
   media->keys.pressed = [this](const char *what) { QMetaObject::invokeMethod(this, [this, what] { emit pressed(QString::fromLatin1(what)); }, Qt::QueuedConnection); };
   media->keys.draw(pale());
   qApp->installNativeEventFilter(&media->keys);
@@ -232,9 +247,12 @@ bool System::covered(QObject *object) const {
   DeleteObject(left); return hidden;
 }
 void System::progress(double part) const {
-  if (!media->window || (!media->bar && FAILED(CoCreateInstance(CLSID_TaskbarList, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(media->bar.put()))))) return;
-  media->bar->SetProgressState(media->window, part < 0 ? TBPF_NOPROGRESS : TBPF_NORMAL);
-  if (part >= 0) media->bar->SetProgressValue(media->window, ULONGLONG(part * 1000), 1000);
+  if (!media->window) return;
+  media->errands.ask(2, [bar = media->keys.bar, window = media->window, part] {
+    if (!TaskKeys::made(*bar)) return;
+    (*bar)->SetProgressState(window, part < 0 ? TBPF_NOPROGRESS : TBPF_NORMAL);
+    if (part >= 0) (*bar)->SetProgressValue(window, ULONGLONG(part * 1000), 1000);
+  });
 }
 int System::keys(const QStringList &names, bool song) {
   media->keys.names = names; media->keys.has = song; media->keys.draw(pale());
@@ -244,19 +262,20 @@ int System::keys(const QStringList &names, bool song) {
 void System::show(const QString &title, const QString &artist, const QString &image, bool playing) {
   media->keys.tell(playing);
   if (!media->controls) return;
-  try {
-    auto &controls = media->controls;
-    controls.IsEnabled(true);
-    const auto card = controls.DisplayUpdater();
-    card.Type(MediaPlaybackType::Music);
-    card.MusicProperties().Title(winrt::hstring(title.toStdWString()));
-    card.MusicProperties().Artist(winrt::hstring(artist.toStdWString()));
-    if (image.startsWith("https://")) card.Thumbnail(winrt::Windows::Storage::Streams::RandomAccessStreamReference::CreateFromUri(winrt::Windows::Foundation::Uri(winrt::hstring(image.toStdWString()))));
-    card.Update();
-    controls.PlaybackStatus(playing ? MediaPlaybackStatus::Playing : MediaPlaybackStatus::Paused);
-  } catch (const winrt::hresult_error &error) { qWarning("Media card: %s", winrt::to_string(error.message()).c_str()); }
+  media->errands.ask(1, [controls = media->controls, title, artist, image, playing] {
+    try {
+      controls.IsEnabled(true);
+      const auto card = controls.DisplayUpdater();
+      card.Type(MediaPlaybackType::Music);
+      card.MusicProperties().Title(winrt::hstring(title.toStdWString()));
+      card.MusicProperties().Artist(winrt::hstring(artist.toStdWString()));
+      if (image.startsWith("https://")) card.Thumbnail(winrt::Windows::Storage::Streams::RandomAccessStreamReference::CreateFromUri(winrt::Windows::Foundation::Uri(winrt::hstring(image.toStdWString()))));
+      card.Update();
+      controls.PlaybackStatus(playing ? MediaPlaybackStatus::Playing : MediaPlaybackStatus::Paused);
+    } catch (const winrt::hresult_error &error) { qWarning("Media card: %s", winrt::to_string(error.message()).c_str()); }
+  });
 }
-void System::silent() { media->keys.tell(false); if (media->controls) try { media->controls.IsEnabled(false); } catch (...) {} }
+void System::silent() { media->keys.tell(false); if (media->controls) media->errands.ask(1, [controls = media->controls] { controls.IsEnabled(false); }); }
 static QSettings starts() { return QSettings("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Run", QSettings::NativeFormat); }
 bool System::early() const { return starts().contains(base.isEmpty() ? "Deviload" : "Deviload Trial"); }
 void System::setEarly(bool on) const {

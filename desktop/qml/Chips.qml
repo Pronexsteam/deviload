@@ -5,6 +5,7 @@ Item {
     property var labels: []
     property int at: -1
     property real side: 34
+    property real pad: 28              // the air of a button, both sides together
     property bool dark: false          // over a picture: white on black, whatever the theme is
     readonly property real round_: side / 2
     signal picked(int index)
@@ -27,7 +28,7 @@ Item {
                     required property string modelData
                     required property int index
                     readonly property bool on: root.at === index
-                    width: word.implicitWidth + 28; height: row.height
+                    width: word.implicitWidth + root.pad; height: row.height
                     Accessible.role: Accessible.RadioButton; Accessible.name: modelData; Accessible.checked: on; Accessible.onPressAction: root.picked(index)
                     Gem { anchors.fill: parent; radius: root.round_ - 2; body: 0; hand: hover; lit: false; press: tap; main: false }
                     Text { id: word; anchors.centerIn: parent; text: chip.modelData; color: root.dark ? (chip.on ? "white" : "#b8ffffff") : chip.on || hover.hovered ? Ui.ink : Ui.soft; font.pixelSize: 13; font.weight: Font.Medium; Behavior on color { ColorAnimation { duration: 180 } } }

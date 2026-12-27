@@ -192,8 +192,10 @@ Item {
     property var head: null           // what is known about a channel or a list
     property int step: 0
     signal turned()
-    function fill(list, token) { items = Array.from(list); rows.clear(); if (items.length) rows.append(items.map((one, n) => ({ n: n }))); more = token }
-    function append(list) { const from = items.length, known = new Fast.Set(items.map(one => one.kind + one.id)), add = Array.from(list).filter(one => !known.has(one.kind + one.id)); if (!add.length) return; items = items.concat(add); rows.append(add.map((one, n) => ({ n: from + n }))) }
+    /// On a channel's own page its videos come without the channel's name.
+    function owned(list) { return page.name !== "channel" || !head?.id ? Array.from(list) : Array.from(list).map(one => one.kind === "channel" || one.channelId ? one : Object.assign({}, one, { channel: one.channel || head.title, channelId: head.id, face: one.face || head.face })) }
+    function fill(list, token) { items = owned(list); rows.clear(); if (items.length) rows.append(items.map((one, n) => ({ n: n }))); more = token }
+    function append(list) { const from = items.length, known = new Fast.Set(items.map(one => one.kind + one.id)), add = owned(list).filter(one => !known.has(one.kind + one.id)); if (!add.length) return; items = items.concat(add); rows.append(add.map((one, n) => ({ n: from + n }))) }
     function go(next, back) {
         if (next.name === "home" && waiting) { settling.stop(); lay() }
         if (!back && page.name !== next.name) trail = trail.concat([page]).slice(-20); else if (!back && page.name === next.name && JSON.stringify(page) !== JSON.stringify(next)) trail = trail.concat([page]).slice(-20)
@@ -202,22 +204,25 @@ Item {
     function back() { if (!trail.length) return page.name === "home" ? undefined : go({ name: "home" }, true); const last = trail[trail.length - 1]; trail = trail.slice(0, -1); go(last, true) }
     function home() { trail = []; go({ name: "home" }, true) }
     function ask() {
-        return page.name === "search" ? ["cinemaSearch", { query: page.text, kind: page.kind ?? "", language: Ui.language }] : page.name === "channel" ? ["cinemaChannel", { id: page.id, tab: page.tab ?? "", language: Ui.language }] : page.name === "list" ? ["cinemaList", { id: page.id, language: Ui.language }] : null
+        return page.name === "search" ? ["cinemaSearch", { query: page.text, kind: page.kind ?? "", language: Ui.language }] : page.name === "channel" ? ["cinemaChannel", { id: page.id, tab: page.tab ?? "", find: page.find ?? "", order: page.order ?? 0, chip: head?.orders?.[page.order ?? 0]?.more ?? "", language: Ui.language }] : page.name === "list" ? ["cinemaList", { id: page.id, language: Ui.language }] : null
     }
+    /// The same channel seen another way: a part of it, an order, or what is looked for inside it.
+    function within(part) { const next = Object.assign({}, page, { tab: "", order: 0, find: "" }, part); if (JSON.stringify(next) === JSON.stringify(page)) return; page = next; read() }
     function read() {
+        if (!(page.name === "channel" && head?.id && head.id === page.id)) head = null
         const mine = ++step, want = ask()
         trouble = ""; busy = false
         if (!want) { head = null; fill(page.name === "later" ? later : page.name === "subs" ? news : page.name === "past" ? past.map(one => one.item) : rest(), page.name === "home" && pool.some(one => one.more) ? "go" : ""); return }
-        if (!(page.name === "channel" && head?.id && head.id === page.id)) head = null
         fill([], ""); busy = true
         Ui.ask(want[0], want[1], (data, error) => {
             if (mine !== step) return
             busy = false
             if (!data) { trouble = /private|empty/i.test(error) ? qsTr("Этот плейлист закрыт или пуст") : /not found/i.test(error) ? qsTr("Такого канала нет") : /limiting/i.test(error) ? qsTr("YouTube просит подождать. Попробуйте позже") : qsTr("YouTube не отвечает. Проверьте интернет"); return }
-            if (page.name !== "search") { head = data; if (page.name === "channel" && data.id) page = Object.assign({}, page, { id: data.id }) }
+            // Another order comes without the page around it: what is known about the channel stays.
+            if (page.name !== "search" && !(page.name === "channel" && !data.id && head)) { head = page.find && head?.orders ? Object.assign({}, data, { orders: head.orders }) : data; if (page.name === "channel" && data.id) page = Object.assign({}, page, { id: data.id }) }
             fill(data.items, data.more)
             if (page.name === "search" && !page.title && !page.kind && keeps && items.length) learn({ items: Sums.near({ title: page.text }, items, followed), worth: 0.9, why: "wish", title: page.text, id: "q:" + page.text, more: data.more ?? "" })
-            if (!items.length) trouble = page.name === "search" ? qsTr("Ничего не нашлось") : qsTr("Здесь пока пусто")
+            if (!items.length) trouble = page.name === "search" ? qsTr("Ничего не нашлось") : page.find ? qsTr("На этом канале такого нет") : qsTr("Здесь пока пусто")
         })
     }
     function next_() {

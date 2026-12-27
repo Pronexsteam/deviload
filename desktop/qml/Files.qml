@@ -11,14 +11,15 @@ Item {
     property var theirs: []                                     // downloaded by Deviload
     property var local: []                                      // from the folders
     property var loose: new Fast.Map()                               // songs of the file library, only by their own marks
+    property var gone: new Fast.Set()                           // files that somebody has deleted or taken away: such a song is not on this computer
     property var roots: []
     property bool scanning: false
     property int scanned: 0
-    readonly property var map: { const all = new Fast.Map(); for (const list of [local, theirs, kept]) for (const item of list) all.set(item.id, item); return all }
+    readonly property var map: { const all = new Fast.Map(); for (const list of [local, theirs, kept]) for (const item of list) if (!gone.has(item.file)) all.set(item.id, item); return all }
     readonly property var names: { const all = new Fast.Map(); for (const item of map.values()) { const name = key(item.title, item.artists[0]); if (name) all.set(name, item) } return all }
     readonly property var all: Array.from(map.values())
     function tidy(text) { return String(text ?? "").toLowerCase().replace(/ё/g, qsTr("е")).replace(/[([].*?[)\]]/g, " ").replace(/[^a-zа-я0-9\u00c0-\u024f\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af]+/g, " ").trim() }
-    function key(title, artist) { const a = tidy(artist), t = tidy(title); return a && t ? a + "|" + t : "" }
+    function key(title, artist) { const a = tidy(artist), t = tidy(title); return a && t ? a + "|" + t + Near.kind(title) : "" }
     /// The song on this computer: the same one, or the same recording by name and length.
     function twin(item) {
         if (!item) return null
@@ -34,6 +35,45 @@ Item {
     function near(text, most) { return Near.near(text, [{ from: Music.liked, worth: 40 }, { from: kept, worth: 20 }, { from: local, worth: 20 }, { from: theirs, worth: 10 }, { from: Music.history, worth: 1 }].concat(Music.lists.map(list => ({ from: list.songs, worth: 10 }))), most) }
     /// Its address, when the file is still there.
     function address(item) { const one = twin(item); return one ? String(System.address(one.file)) : "" }
+    /// Which files are still there. The songs keep their notes, so a disk that comes back brings them back.
+    function check() {
+        const files = []; for (const list of [local, theirs, kept]) for (const item of list) if (item.file) files.push(item.file)
+        if (!files.length || checking) return
+        checking = true
+        Core.call("filesGone", { files: files }, list => { checking = false; if (list && (list.length !== gone.size || list.some(file => !gone.has(file)))) gone = new Fast.Set(list) })
+    }
+    property bool checking: false
+    onKeptChanged: soon.restart()
+    onTheirsChanged: soon.restart()
+    onLocalChanged: soon.restart()
+    Timer { id: soon; interval: 400; onTriggered: root.check() }
+    Connections { target: Qt.application; function onStateChanged() { if (Qt.application.state === Qt.ApplicationActive) soon.restart() } }
+    /// Takes the file of a song off this computer, into the bin. The song stays in the lists and can be downloaded again.
+    function erase(item) {
+        const one = twin(item); if (!one || own(one) || bin.file) return
+        // The player holds the file of its song open, even on pause.
+        const id = Music.song?.id, going = Music.letGo(String(System.address(one.file)))
+        bin.file = one.file; bin.tries = 0; bin.then = done => {
+            if (done) {
+                const next = new Fast.Set(Array.from(gone.values())); next.add(one.file); gone = next
+                kept = kept.filter(song => song.file !== one.file); Store.set("kept", kept)
+            }
+            if (going && Music.song?.id === id && !Music.wanted) Music.open(true, true)
+            Music.said(done ? qsTr("Файл теперь в корзине, песню можно скачать снова") : qsTr("Не получилось удалить файл"))
+        }
+        bin.triggered()
+    }
+    // The thread that read the file closes it a moment later, so it is asked for a few times.
+    Timer {
+        id: bin; interval: 150
+        property string file; property int tries: 0; property var then: null
+        onTriggered: { const done = System.trash(file); if (!done && ++tries < 10) return restart(); file = ""; const end = then; then = null; end(done) }
+    }
+    /// Before 2.21 songs of one name were noted on one file. The file itself knows whose it is.
+    function settle() {
+        const by = new Fast.Map(); for (const one of kept) by.set(one.file, (by.get(one.file) ?? []).concat([one.id]))
+        for (const file of by.keys()) { const ids = by.get(file); if (ids.length > 1) Core.call("fileOwner", { file: file, ids: ids }, id => { if (!id) return; kept = kept.filter(one => one.file !== file || one.id === id); Store.set("kept", kept) }) }
+    }
     function own(item) { return String(item?.id ?? "").startsWith("local:") }
 
     function keep(item, file) {
@@ -66,6 +106,7 @@ Item {
         })
     }
     Component.onCompleted: Qt.callLater(() => {
+        settle()
         if (moving) return move()
         look(); shared()
         // The first players in Deviload's place did not ask whether friends in Discord may see the song: asked once now.
@@ -109,7 +150,7 @@ Item {
     function news(found) {
         const saved = found?.saved, liked = Array.from(saved?.favorites ?? []).filter(item => item?.kind === "song" && item.id && item.title && !Music.likedIds.has(item.id))
         const lists = Array.from(saved?.playlists ?? []).map(list => {
-            const songs = Array.from(list.items ?? []).filter(item => item?.kind === "song" && item.id && item.title), mine = Music.lists.find(one => one.id === list.id || one.title === list.name)
+            const songs = Array.from(list.items ?? []).filter(item => item?.kind === "song" && item.id && item.title), mine = Music.lists.find(one => one.id === list.id) ?? Music.lists.find(one => one.title === list.name)
             const known = new Fast.Set((mine?.songs ?? []).map(item => item.id))
             return { id: list.id, title: String(list.name).slice(0, 160), mine: mine, songs: songs.filter(item => !known.has(item.id)) }
         }).filter(list => list.songs.length || !list.mine)

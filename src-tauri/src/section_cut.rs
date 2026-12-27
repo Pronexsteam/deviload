@@ -1,7 +1,7 @@
 //! Devil Cut for the Qt player: what the editor's timeline shows of a file, and saving the edited video.
 //! Clips name files of the library by key ("o12", "d12"); nothing outside the library is read.
-use crate::section_library::file_of;
-use crate::{binary, command, export_base, hevc_encoder, library_card, media_has_audio, plain_folder, probe_source, render_project_tracked, save_frame, section_downloads, ProjectExport, Source};
+use crate::section_library::{file_of, kind};
+use crate::{binary, canvas_size, command, even, export_base, hevc_encoder, library_card, media_has_audio, plain_folder, probe_source, render_project_tracked, save_frame, section_downloads, transition_overlaps, Drawn, ProjectExport, Source};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::Read;
@@ -259,12 +259,123 @@ fn translated(project: &Value, find: &dyn Fn(&str) -> Result<PathBuf, String>) -
         out[to] = Value::Array(project[from].as_array().into_iter().flatten().map(&mut place).collect::<Result<_, _>>()?);
     }
     out["music"] = if project["music"].is_object() { place(&project["music"])? } else { Value::Null };
+    // A video over the film brings its own sound.
+    let speaking = project["layers"].as_array().into_iter().flatten().filter(|one| one["kind"] == "video" && one["volume"].as_f64().unwrap_or(1.0) > 0.0);
+    for one in speaking {
+        let (start, lasts) = (one["start"].as_f64().unwrap_or(0.0), one["lasts"].as_f64().unwrap_or(0.0));
+        let piece = place(&json!({"key": one["key"], "start": start, "end": start + lasts, "at": one["at"], "volume": one["volume"].as_f64().unwrap_or(1.0), "layer": true}))?;
+        out["audio"].as_array_mut().unwrap().push(piece);
+    }
     Ok((serde_json::from_value(out).map_err(|e| e.to_string())?, files))
+}
+
+/// A photo has no length. Phones write it lying on its side with a note how to turn it.
+fn photo_source(path: &Path) -> Result<Source, String> {
+    let output = command(&binary("ffprobe")?).args(["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height:frame_side_data=rotation", "-read_intervals", "%+#1", "-of", "json"])
+        .arg(path).output().map_err(|e| e.to_string())?;
+    let about: Value = serde_json::from_slice(&output.stdout).map_err(|e| e.to_string())?;
+    let (width, height) = (about["streams"][0]["width"].as_u64().unwrap_or(0) as u32, about["streams"][0]["height"].as_u64().unwrap_or(0) as u32);
+    if width == 0 || height == 0 { return Err("The photo could not be read".into()); }
+    let turned = about["frames"][0]["side_data_list"].as_array().into_iter().flatten().filter_map(|side| side["rotation"].as_f64()).any(|angle| (angle.abs() as u32) % 180 == 90);
+    Ok(Source { path: path.to_path_buf(), duration: 0.0, has_audio: false, width: if turned { height } else { width }, height: if turned { width } else { height } })
+}
+
+/// What a film says about its colours.
+fn told(path: &Path) -> Value {
+    binary("ffprobe").ok().and_then(|tool| command(&tool).args(["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=color_space,color_transfer,pix_fmt", "-of", "json"]).arg(path).output().ok())
+        .and_then(|output| serde_json::from_slice::<Value>(&output.stdout).ok()).and_then(|about| about["streams"].get(0).cloned()).unwrap_or(Value::Null)
+}
+/// The kind of HDR, or nothing for an ordinary film.
+fn bright(about: &Value) -> &'static str { match about["color_transfer"].as_str() { Some("arib-std-b67") => "hlg", Some("smpte2084") => "pq", _ => "" } }
+
+/// How the colours of a film are read, so that the saved video has those of the window. A file often says nothing about them:
+/// the window then takes the table of high definition for anything taller than 576 lines, FFmpeg would take the old one.
+/// A bright film (HDR) of a phone is brought down to an ordinary screen.
+fn colours(path: &Path, height: u32) -> (&'static str, String) {
+    let about = told(path);
+    let said = |name: &str| about[name].as_str().unwrap_or("unknown").to_owned();
+    if !bright(&about).is_empty() { return ("", format!(",{}", crate::section_convert::FLAT)); }
+    let plain = !said("pix_fmt").starts_with("yuv") || said("color_space") != "unknown";
+    (if plain || height <= 576 { "" } else { ":in_color_matrix=bt709" }, String::new())
+}
+
+/// What the player needs to draw a project: the frames of every film as commands for FFmpeg, and the places of the photos.
+fn plan(project: &Value, export: &ProjectExport, clips: &[Source], layers: &[Source], size: (u32, u32), ffmpeg: &Path) -> Value {
+    let (wide, tall) = (size.0 as f64, size.1 as f64);
+    let lengths: Vec<f64> = export.clips.iter().map(|clip| (clip.end - clip.start) / clip.look.speed).collect();
+    let overlaps = transition_overlaps(export, &lengths);
+    let (mut films, mut photos) = (serde_json::Map::new(), serde_json::Map::new());
+    let known = std::cell::RefCell::new(HashMap::<PathBuf, (&str, String)>::new());
+    // Read no larger than it will be seen: this is the slow part of the work.
+    let film = |source: &Source, start: f64, lasts: Option<f64>, speed: f64, from: f64, scale: f64| {
+        let part = scale.min(1.0);
+        let (w, h) = (even(source.width as f64 * part), even(source.height as f64 * part));
+        let (table, bright) = known.borrow_mut().entry(source.path.clone()).or_insert_with(|| colours(&source.path, source.height)).clone();
+        let mut args: Vec<String> = ["-hide_banner", "-loglevel", "error", "-nostdin", "-ss"].map(String::from).into();
+        args.push(start.to_string());
+        if let Some(lasts) = lasts { args.extend(["-t".into(), lasts.to_string()]); }
+        args.extend(["-i".into(), source.path.to_string_lossy().into_owned(), "-map".into(), "0:v:0".into(), "-an".into(), "-sn".into(), "-dn".into()]);
+        if lasts.is_none() { args.extend(["-frames:v".into(), "1".into()]); }
+        args.extend(["-vf".into(), format!("setpts=(PTS-STARTPTS)/{speed},scale={w}:{h}{table}{bright}{}", if lasts.is_some() { format!(",fps={}", export.fps) } else { String::new() }), "-f".into(), "rawvideo".into(), "-pix_fmt".into(), "rgb0".into(), "-".into()]);
+        json!({"args": args, "width": w, "height": h, "from": from})
+    };
+    let mut at = 0.0;
+    for (n, (clip, source)) in export.clips.iter().zip(clips).enumerate() {
+        at -= overlaps[n];
+        let about = &project["clips"][n];
+        let id = about["id"].as_str().unwrap_or("").to_owned();
+        if clip.photo { photos.insert(id, json!(address(&source.path))); } else {
+            let (w, h) = if clip.look.rotate % 180 == 0 { (source.width as f64, source.height as f64) } else { (source.height as f64, source.width as f64) };
+            let closer = about["look"]["zoom"].as_f64().unwrap_or(1.0).max(1.0) * if matches!(about["look"]["move"].as_str(), None | Some("none")) { 1.0 } else { 1.28 };
+            let fitted = if export.fit == "fill" { (wide / w).max(tall / h) } else { (wide / w).min(tall / h) };
+            films.insert(id, match clip.hold {
+                Some(second) => film(source, second.max(0.0), None, 1.0, at, fitted * closer),
+                None => film(source, clip.start, Some(clip.end - clip.start), clip.look.speed, at, fitted * closer),
+            });
+        }
+        at += lengths[n];
+    }
+    let mut next = layers.iter();
+    for one in project["layers"].as_array().into_iter().flatten().filter(|one| one["kind"] != "text") {
+        let Some(source) = next.next() else { break };
+        let (id, number) = (one["id"].as_str().unwrap_or("").to_owned(), |name: &str, other: f64| one[name].as_f64().unwrap_or(other));
+        if one["kind"] == "photo" { photos.insert(id, json!(address(&source.path))); } else {
+            let fitted = (wide / source.width as f64).min(tall / source.height as f64) * number("size", 1.0) * 1.2;
+            films.insert(id, film(source, number("start", 0.0), Some(number("lasts", 1.0)), 1.0, number("at", 0.0), fitted));
+        }
+    }
+    json!({"width": size.0, "height": size.1, "fps": export.fps, "frames": ((at * export.fps as f64).round() as u64).max(1), "ffmpeg": ffmpeg, "films": films, "photos": photos,
+        "beats": project["beats"], "project": {"clips": project["clips"], "layers": project["layers"], "fit": project["fit"]}})
+}
+
+/// A file as the scene names it.
+fn address(path: &Path) -> String { url::Url::from_file_path(path).map(String::from).unwrap_or_default() }
+
+/// The player started once more, only to draw: it takes the plan and gives frames (see desktop/src/painter.cpp).
+fn painter(plan: &Value, width: u32, height: u32) -> Result<Drawn, String> {
+    let tool = std::env::var_os("DEVILMUSIC_PAINTER").ok_or("Only the player can draw this project")?;
+    let mut cmd = command(Path::new(&tool));
+    // On a Mac it must not appear in the Dock.
+    cmd.args(["--draw", "-"]).env("QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM", "1").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = cmd.spawn().map_err(|e| e.to_string())?;
+    crate::child_job::bind(&child);
+    let (mut input, output, mut errors) = (child.stdin.take().unwrap(), child.stdout.take().unwrap(), child.stderr.take().unwrap());
+    let plan = plan.to_string();
+    std::thread::spawn(move || { let _ = std::io::Write::write_all(&mut input, plan.as_bytes()); });
+    let said = std::thread::spawn(move || { let mut text = String::new(); let _ = errors.read_to_string(&mut text); text });
+    Ok(Drawn { input: output.into(), width, height, whole: Box::new(move || {
+        let status = child.wait().map_err(|e| e.to_string())?;
+        let said = said.join().unwrap_or_default();
+        // 2: nobody took the frames any more, and why is known better there.
+        if status.success() || status.code() == Some(2) { return Ok(()); }
+        let tail: Vec<char> = said.trim().chars().collect();
+        Err(format!("The picture could not be drawn: {}", tail[tail.len().saturating_sub(400)..].iter().collect::<String>()))
+    }) })
 }
 
 fn render(project: &Value, find: &dyn Fn(&str) -> Result<PathBuf, String>, progress: &dyn Fn(f64)) -> Result<PathBuf, String> {
     let _working = Working::begin()?;
-    let (export, files) = translated(project, find)?;
+    let (mut export, files) = translated(project, find)?;
     let mut seen: HashMap<u64, Source> = HashMap::new();
     let mut source = |id: u64| -> Result<Source, String> {
         let path = &files[id as usize];
@@ -272,16 +383,32 @@ fn render(project: &Value, find: &dyn Fn(&str) -> Result<PathBuf, String>, progr
         let one = &seen[&id];
         Ok(Source { path: one.path.clone(), duration: one.duration, has_audio: one.has_audio, width: one.width, height: one.height })
     };
-    let clips = export.clips.iter().map(|clip| source(clip.job_id)).collect::<Result<Vec<_>, _>>()?;
+    let clips = export.clips.iter().map(|clip| if clip.photo { photo_source(&files[clip.job_id as usize]) } else { source(clip.job_id) }).collect::<Result<Vec<_>, _>>()?;
     let sound = |id: u64| -> Result<Source, String> {
         let path = files[id as usize].clone();
         Ok(Source { has_audio: media_has_audio(&path)?, duration: crate::video_duration(&path)?, path, width: 0, height: 0 })
     };
-    let sounds = export.audio.iter().map(|piece| sound(piece.job_id)).collect::<Result<Vec<_>, _>>()?;
+    let mut sounds = export.audio.iter().map(|piece| sound(piece.job_id)).collect::<Result<Vec<_>, _>>()?;
+    // A video over the film may well be silent; a sound of its own may not.
+    let own = project["sounds"].as_array().map_or(0, Vec::len);
+    let mut n = 0;
+    export.audio.retain(|_| { n += 1; n <= own || sounds[n - 1].has_audio });
+    let mut n = 0;
+    sounds.retain(|one| { n += 1; n <= own || one.has_audio });
     let music = export.music.as_ref().map(|music| sound(music.job_id)).transpose()?;
     let first = &clips.first().ok_or("A project needs from 1 to 60 clips")?.path;
     let output = output(first, &export.folder, project["name"].as_str().unwrap_or(""), &export.format)?;
-    let result = render_project_tracked(&clips, &export, music.as_ref(), &sounds, &output, progress, &|child| {
+    // A bright film (HDR) comes out grey unless it is brought down to an ordinary screen, and the way with the player does that.
+    let shown = project["drawn"] == true || export.clips.iter().zip(&clips).any(|(clip, one)| !clip.photo && !bright(&told(&one.path)).is_empty());
+    let drawn = if shown && !matches!(export.format.as_str(), "mp3" | "m4a" | "wav" | "flac") {
+        let layers = project["layers"].as_array().into_iter().flatten().filter(|one| one["kind"] != "text").map(|one| {
+            let path = find(one["key"].as_str().unwrap_or(""))?;
+            if one["kind"] == "photo" { photo_source(&path) } else { probe_source(&path) }
+        }).collect::<Result<Vec<_>, _>>()?;
+        let (width, height) = canvas_size(&export.canvas, export.quality, &clips[0])?;
+        Some(painter(&plan(project, &export, &clips, &layers, (width, height), &binary("ffmpeg")?), width, height)?)
+    } else { None };
+    let result = render_project_tracked(&clips, &export, music.as_ref(), &sounds, drawn, &output, progress, &|child| {
         CHILD.store(child, Ordering::Release);
         // "Stop" may have come between the click and the start.
         if STOPPED.load(Ordering::Acquire) { crate::kill_tree(child); }
@@ -299,8 +426,10 @@ pub fn call(name: &str, args: &Value, dir: &Path, deviload: Option<&Path>, say: 
     let share = |event: &'static str| { let last = AtomicU32::new(u32::MAX); move |part: f64| { let now = (part * 500.0) as u32; if last.swap(now, Ordering::Relaxed) != now { say(event, json!(part)); } } };
     match name {
         "cutInfo" => {
-            let source = probe_source(&find(&text("key"))?)?;
-            Ok(json!({"duration": source.duration, "width": source.width, "height": source.height, "audio": source.has_audio}))
+            let path = find(&text("key"))?;
+            let photo = kind(&path) == Some("photo");
+            let source = if photo { photo_source(&path)? } else { probe_source(&path)? };
+            Ok(json!({"photo": photo, "duration": source.duration, "width": source.width, "height": source.height, "audio": source.has_audio, "bright": if photo { "" } else { bright(&told(&path)) }}))
         }
         "cutFrames" => frames(dir, &find(&text("key"))?, &args["times"].as_array().into_iter().flatten().filter_map(Value::as_f64).collect::<Vec<_>>(), args["rough"] == true).map(|all| json!(all)),
         "cutWave" => wave(dir, &find(&text("key"))?),
@@ -316,6 +445,9 @@ pub fn call(name: &str, args: &Value, dir: &Path, deviload: Option<&Path>, say: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Only one video is saved at a time, in the tests as well.
+    static ALONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     /// A drum every `gap` seconds over a quiet hum, as 16-bit sound.
     fn drum(gap: f64, seconds: f64, first: f64) -> Vec<u8> {
@@ -376,8 +508,69 @@ mod tests {
     }
 
     #[test]
+    fn music_the_plan_names_every_film_once_and_in_time() {
+        let project = json!({"canvas": "16:9", "fit": "fit", "fps": 30, "clips": [
+                {"id": "a", "key": "v", "start": 1.0, "end": 5.0, "look": {"speed": 2.0}}, {"id": "b", "key": "v", "start": 0.0, "end": 2.0, "hold": 3.5, "look": {"transition": "burn", "joint": 0.8}},
+                {"id": "c", "key": "p", "start": 0.0, "end": 3.0, "photo": true}],
+            "layers": [{"id": "t", "kind": "text", "words": "Да"}, {"id": "l", "kind": "video", "key": "v", "start": 0.5, "lasts": 2.0, "at": 1.0, "size": 0.5, "volume": 1.0}, {"id": "q", "kind": "photo", "key": "p", "at": 0.0, "lasts": 1.0}], "beats": [0.5]});
+        let (export, files) = translated(&project, &|key| Ok(PathBuf::from(if cfg!(windows) { format!("C:\\Мои фото\\{key} 1.mp4") } else { format!("/Мои фото/{key} 1.mp4") }))).unwrap();
+        assert_eq!((files.len(), export.audio.len(), export.audio[0].at, export.audio[0].end), (2, 1, 1.0, 2.5));
+        let source = |n: usize| Source { path: files[n].clone(), duration: 9.0, has_audio: n == 0, width: 3840, height: 2160 };
+        let made = plan(&project, &export, &[source(0), source(0), source(1)], &[source(0), source(1)], (1920, 1080), Path::new("ffmpeg"));
+        assert_eq!((made["frames"].as_u64(), made["films"].as_object().unwrap().len(), made["photos"].as_object().unwrap().len()), (Some(186), 3, 2), "{made}");
+        assert!((made["films"]["b"]["from"].as_f64().unwrap() - 1.2).abs() < 1e-9 && made["films"]["l"]["from"] == 1.0);
+        assert_eq!((made["films"]["a"]["width"].as_u64(), made["films"]["l"]["width"].as_u64()), (Some(1920), Some(1152)));
+        assert!(made["films"]["b"]["args"].to_string().contains("-frames:v") && made["photos"]["c"].as_str().unwrap().starts_with("file:///"));
+    }
+
+    #[test]
+    #[ignore = "requires FFmpeg, FFprobe and DEVILMUSIC_PAINTER, the player; uses only generated local files"]
+    fn music_cut_saves_what_the_player_draws() {
+        let _alone = ALONE.lock().unwrap_or_else(|broken| broken.into_inner());
+        let root = tempfile::tempdir().unwrap();
+        let (video, photo, song) = (root.path().join("Мой фильм.mp4"), root.path().join("p.jpg"), root.path().join("s.wav"));
+        let make = |args: &[&str], out: &Path| assert!(command(&binary("ffmpeg").unwrap()).args(["-hide_banner", "-loglevel", "error"]).args(args).arg(out).status().unwrap().success());
+        make(&["-f", "lavfi", "-i", "color=red:s=640x360:r=30:d=4", "-f", "lavfi", "-i", "sine=frequency=440:duration=4", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest"], &video);
+        make(&["-f", "lavfi", "-i", "color=0x0000ff:s=400x400", "-frames:v", "1"], &photo);
+        make(&["-f", "lavfi", "-i", "sine=frequency=220:duration=3"], &song);
+        let find = |key: &str| Ok(match key { "s" => song.clone(), "p" => photo.clone(), _ => video.clone() });
+        let mut project = json!({"name": "Проба", "drawn": true, "canvas": "16:9", "fit": "fit", "quality": 360, "format": "mp4", "codec": "h264", "fps": 30, "music": {"key": "s", "volume": 0.5, "start": 0.0, "under": true},
+            "clips": [{"id": "a", "key": "v", "start": 0.0, "end": 2.0, "look": {"clean": true}}, {"id": "b", "key": "p", "start": 0.0, "end": 2.0, "photo": true, "look": {"transition": "zoom", "joint": 1.0}}, {"id": "c", "key": "v", "start": 0.0, "end": 1.0, "hold": 1.0}],
+            "sounds": [{"key": "s", "start": 0.0, "end": 1.0, "at": 0.5}],
+            "layers": [{"id": "l", "kind": "video", "key": "v", "start": 0.0, "at": 2.0, "lasts": 1.0, "x": 0.9, "y": 0.5, "size": 0.2, "turn": 0, "alpha": 1, "flip": false, "come": "none", "go": "none", "loop": "none", "words": "", "round": 0, "keyed": false, "tone": "#00c040", "reach": 0.4, "volume": 1}]});
+        // The looks come whole from the player, as it keeps them.
+        for clip in project["clips"].as_array_mut().unwrap() {
+            let mut look = json!({"speed": 1, "volume": 1, "fadeIn": false, "fadeOut": false, "rotate": 0, "flip": false, "brightness": 0, "contrast": 1, "saturation": 1, "warmth": 0, "transition": "none", "joint": 0.5, "effect": "none", "force": 0.5, "onBeat": false, "move": "none", "zoom": 1, "panX": 0, "panY": 0, "clean": false});
+            for (name, value) in clip["look"].as_object().cloned().unwrap_or_default() { look[name] = value; }
+            clip["look"] = look;
+        }
+        let made = render(&project, &find, &|_| {}).unwrap();
+        let about = probe_source(&made).unwrap();
+        assert!((about.duration - 4.0).abs() < 0.1 && about.has_audio && (about.width, about.height) == (640, 360), "{}", about.duration);
+        let dot = |second: &str, place: &str| { let out = command(&binary("ffmpeg").unwrap()).args(["-loglevel", "error", "-ss", second, "-i"]).arg(&made).args(["-frames:v", "1", "-vf", &format!("crop=2:2:{place}"), "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]).output().unwrap().stdout; (out[0], out[1], out[2]) };
+        let near = |a: (u8, u8, u8), b: (u8, u8, u8)| [(a.0, b.0), (a.1, b.1), (a.2, b.2)].iter().all(|(a, b)| a.abs_diff(*b) < 12);
+        for (second, place, want) in [("0.5", "320:180", (254, 0, 0)), ("2.5", "320:180", (0, 0, 254)), ("2.5", "20:180", (0, 0, 0)), ("2.5", "576:180", (254, 0, 0)), ("3.5", "320:180", (254, 0, 0))] { let got = dot(second, place); assert!(near(got, want), "{second} {place}: {got:?}"); }
+        for (format, codec) in [("gif", "h264"), ("mov", "prores"), ("webm", "vp9")] {
+            project["format"] = json!(format); project["codec"] = json!(codec);
+            assert!((crate::video_duration(&render(&project, &find, &|_| {}).unwrap()).unwrap() - 4.0).abs() < 0.2, "{format}");
+        }
+        // A drawing that breaks off is not a short video, and "Stop" stops both.
+        project["format"] = json!("mp4"); project["codec"] = json!("h264"); project["name"] = json!("Долго");
+        project["clips"][1]["photo"] = json!(false); project["clips"][1]["key"] = json!("v"); project["clips"][1]["end"] = json!(3000.0); project["clips"][1]["hold"] = json!(1.0);
+        std::thread::scope(|scope| {
+            let work = scope.spawn(|| render(&project, &find, &|_| {}));
+            while CHILD.load(Ordering::Acquire) == 0 && !work.is_finished() { std::thread::sleep(std::time::Duration::from_millis(20)); }
+            std::thread::sleep(std::time::Duration::from_millis(1500));
+            stop();
+            assert_eq!(work.join().unwrap().unwrap_err(), "Cancelled");
+        });
+        assert!(!std::fs::read_dir(root.path()).unwrap().flatten().any(|one| one.file_name().to_string_lossy().starts_with("Долго")));
+    }
+
+    #[test]
     #[ignore = "requires FFmpeg and FFprobe; uses only generated local files"]
     fn music_cut_draws_hears_saves_and_stops() {
+        let _alone = ALONE.lock().unwrap_or_else(|broken| broken.into_inner());
         let root = tempfile::tempdir().unwrap();
         let (video, song) = (root.path().join("v.mp4"), root.path().join("s.wav"));
         let make = |args: &[&str], out: &Path| assert!(command(&binary("ffmpeg").unwrap()).args(["-hide_banner", "-loglevel", "error"]).args(args).arg(out).status().unwrap().success());
@@ -412,7 +605,7 @@ mod tests {
         let long = json!({"name": "Долго", "quality": 2160, "clips": vec![json!({"key": "v", "start": 0.0, "end": 4.0, "look": {"speed": 0.5}}); 30]});
         std::thread::scope(|scope| {
             let work = scope.spawn(|| render(&long, &find, &|_| {}));
-            while CHILD.load(Ordering::Acquire) == 0 { std::thread::sleep(std::time::Duration::from_millis(20)); }
+            while CHILD.load(Ordering::Acquire) == 0 && !work.is_finished() { std::thread::sleep(std::time::Duration::from_millis(20)); }
             std::thread::sleep(std::time::Duration::from_millis(500));
             stop();
             assert_eq!(work.join().unwrap().unwrap_err(), "Cancelled");

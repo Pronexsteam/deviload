@@ -138,3 +138,17 @@ bool Direct::takes(const std::wstring &device, int rate) {
   std::thread([&] { Com com; const auto one = find(device); ComPtr<IAudioClient> client; Kind kind; good = one && SUCCEEDED(one->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, &client)) && choose(client.Get(), rate, kind); }).join();
   return good;
 }
+
+bool Direct::safe(const std::wstring &name) {
+  bool good = false;
+  try {
+    std::thread([&] {
+      Com com;
+      const auto device = find(name);
+      ComPtr<IAudioClient2> client;
+      AudioClientProperties wish{}; wish.cbSize = sizeof wish; wish.eCategory = AudioCategory_Media;
+      good = device && SUCCEEDED(device->Activate(__uuidof(IAudioClient2), CLSCTX_ALL, nullptr, &client)) && SUCCEEDED(client->SetClientProperties(&wish));
+    }).join();
+  } catch (...) {}
+  return good;
+}

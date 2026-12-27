@@ -85,6 +85,7 @@ mod app_update;
 #[cfg(feature = "music-core")]
 mod old_storage;
 mod download_recovery;
+mod lanes;
 mod heal;
 mod media_server;
 mod model;
@@ -95,7 +96,7 @@ mod settings_backup;
 use model::{Job, Options};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::{HashMap, HashSet}, fs, io::{BufRead, BufReader, Read, Write}, path::{Path, PathBuf},
+    collections::{HashMap, HashSet, VecDeque}, fs, io::{BufRead, BufReader, Read, Write}, path::{Path, PathBuf},
     process::{Command, Stdio}, sync::{Arc, Mutex, OnceLock, atomic::{AtomicBool, Ordering}, mpsc},
     thread, time::Duration,
 };
@@ -370,6 +371,57 @@ fn run_queue(engine: &Engine, observe: impl Fn(bool)) {
     }
 }
 
+/// What tells one list from another: the site's own mark when the link has it, and the link itself otherwise.
+fn list_mark(link: &str) -> String {
+    url::Url::parse(link).ok().and_then(|url| url.query_pairs().find(|(name, _)| name == "list").map(|(_, id)| id.into_owned())).unwrap_or_else(|| link.trim_end_matches('/').to_owned())
+}
+
+/// The ending the folder's name needs, "" is never answered: None when the plain name is free or already this list's.
+fn own_folder(plain: &Path, taken: &[(bool, PathBuf)]) -> Option<String> {
+    let same = |a: &Path, b: &Path| if cfg!(windows) { a.to_string_lossy().replace('/', "\\").eq_ignore_ascii_case(&b.to_string_lossy().replace('/', "\\")) } else { a == b };
+    let ending = |n: usize| if n == 1 { String::new() } else { format!(" ({n})") };
+    let folder = |n: usize| { let mut name = plain.as_os_str().to_owned(); name.push(ending(n)); PathBuf::from(name) };
+    let whose = |n: usize| { let mut all = taken.iter().filter(|(_, dir)| same(dir, &folder(n))).map(|(mine, _)| *mine).peekable(); all.peek().is_some().then(|| all.any(|mine| mine)) };
+    let n = (1..100).find(|&n| whose(n) == Some(true)).or_else(|| (1..100).find(|&n| whose(n).is_none()))?;
+    (n > 1).then(|| ending(n))
+}
+
+fn rename_list(args: &mut [String], ending: &str) {
+    for arg in args { if arg.contains("%(playlist_title)s/") { *arg = arg.replace("%(playlist_title)s/", &format!("%(playlist_title)s{ending}/")); } }
+}
+
+/// One yt-dlp of a download: a whole link, or a part of a playlist.
+struct Lane { lane: usize, args: Vec<String>, child: std::process::Child, lines: mpsc::Receiver<String>, readers: Vec<thread::JoinHandle<()>> }
+
+impl Lane {
+    fn start(exe: &Path, lane: usize, args: Vec<String>) -> Result<Self, String> {
+        let mut cmd = ytdlp_command(exe);
+        cmd.args(&args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        #[cfg(unix)] {
+            use std::os::unix::process::CommandExt;
+            cmd.process_group(0);
+        }
+        let mut child = cmd.spawn().map_err(|e| e.to_string())?;
+        crate::child_job::bind(&child);
+        let (tx, lines) = mpsc::sync_channel::<String>(256);
+        let tx_err = tx.clone();
+        let (stdout, stderr) = (child.stdout.take().unwrap(), child.stderr.take().unwrap());
+        let readers = vec![
+            thread::spawn(move || for line in BufReader::new(stdout).lines().map_while(Result::ok) { if tx.send(line).is_err() { break; } }),
+            thread::spawn(move || for line in BufReader::new(stderr).lines().map_while(Result::ok) { if tx_err.send(line).is_err() { break; } }),
+        ];
+        Ok(Self { lane, args, child, lines, readers })
+    }
+    fn join(&mut self) { for reader in self.readers.drain(..) { let _ = reader.join(); } }
+    /// Stops it now. What it still says is let go, so that nobody waits for a full pipe.
+    fn end(&mut self) {
+        kill_tree(self.child.id());
+        let _ = self.child.kill(); let _ = self.child.wait();
+        for _ in self.lines.iter() {}
+        self.join();
+    }
+}
+
 impl Engine {
     fn persist(&self, d: &mut Snapshot) {
         if let Err(e) = save(&self.dir, d) { d.warning = format!("Could not save the queue: {e}"); }
@@ -384,7 +436,7 @@ impl Engine {
         let mut d = self.data.lock().unwrap();
         let Snapshot { jobs, rate_limits, .. } = &mut *d;
         if let Some(j) = jobs.iter_mut().find(|j| j.id == id) {
-            j.pid = None;
+            j.pid = None; j.pids.clear();
             if j.status == "pausing" { j.status = "paused".into(); }
             else if j.status == "cancelling" || self.shutdown.load(Ordering::Relaxed) { j.status = "cancelled".into(); }
             else {
@@ -529,7 +581,7 @@ impl Engine {
         };
         if !file.is_file() { return Err("The downloaded clip for the GIF was not found".into()); }
         let source = probe_source(&file)?;
-        let project = ProjectExport { clips: vec![ProjectClip { job_id: job.id, start: 0.0, end: source.duration, look: ClipLook::default() }],
+        let project = ProjectExport { clips: vec![ProjectClip { job_id: job.id, start: 0.0, end: source.duration, look: ClipLook::default(), photo: false, hold: None }],
             canvas: "source".into(), format: "gif".into(), quality: 480, ..ProjectExport::default() };
         let output = new_output_path(&file, "GIF", "gif")?;
         render_project(&[source], &project, None, &[], &output, &|_| {})?;
@@ -558,11 +610,29 @@ impl Engine {
             let _ = fs::write(&path, kept);
         }
     }
+    /// Two different lists can have one name ("Greatest Hits"). The second one gets a folder of its own, "Greatest Hits (2)",
+    /// and keeps it. None while the plain name serves. The site is asked only when there is somebody to be mistaken for.
+    fn list_folder(&self, job: &Job, exe: &Path, args: &[String]) -> Option<String> {
+        if !job.options.playlist || job.options.folder_rule == "server" { return None; }
+        let own = list_mark(&job.url);
+        let taken: Vec<(bool, PathBuf)> = self.data.lock().unwrap().jobs.iter().filter(|j| j.options.playlist && j.options.folder == job.options.folder)
+            .flat_map(|j| { let mine = list_mark(&j.url) == own; j.downloads.iter().filter_map(move |[_, file]| Path::new(file).parent().map(|dir| (mine, dir.to_path_buf()))) })
+            .collect::<HashSet<_>>().into_iter().collect();
+        if !taken.iter().any(|(mine, _)| !mine) { return None; }
+        let name = args.iter().rposition(|arg| arg == "-o").and_then(|at| args.get(at + 1))?;
+        let mut cmd = ytdlp_command(exe);
+        cmd.args(["--ignore-config", "--flat-playlist", "--playlist-items", "1", "--skip-download", "--no-warnings", "-O", "filename", "-P", &job.options.folder, "-o", name]);
+        apply_auth(&mut cmd, job.options.clone(), &job.url, &self.dir);
+        let said = engine_update::json_output_large(cmd.arg("--").arg(&job.url), Duration::from_secs(60)).ok()?;
+        let plain = PathBuf::from(String::from_utf8_lossy(&said.stdout).lines().next()?.trim()).parent()?.to_path_buf();
+        own_folder(&plain, &taken)
+    }
     fn download(&self, job: &Job) -> Result<(), String> {
         if job.options.download_engine == "gallery-dl" { return gallery::download(self, job); }
         if job.options.archive && job.options.clip_start.is_none() { self.forget_deleted(job); }
         let exe = binary("yt-dlp")?;
-        let args = download_args(job, &self.dir)?;
+        let mut args = download_args(job, &self.dir)?;
+        if let Some(folder) = self.list_folder(job, &exe, &args) { rename_list(&mut args, &folder); }
         let auth = resolve_auth(job.options.clone(), &job.url, &self.dir);
         if url::Url::parse(&job.url).ok().and_then(|url| url.host_str().map(str::to_owned)).is_some_and(|host| SITES[1].matches(&host)) && !auth.cookies.is_empty() {
             if let Ok(text) = fs::read_to_string(&auth.cookies) {
@@ -575,61 +645,75 @@ impl Engine {
             }
         }
         fs::create_dir_all(&job.options.folder).map_err(|e| e.to_string())?;
-        let mut cmd = ytdlp_command(&exe);
-        cmd.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
-        #[cfg(unix)] {
-            use std::os::unix::process::CommandExt;
-            cmd.process_group(0);
-        }
-        let mut child = cmd.spawn().map_err(|e| e.to_string())?;crate::child_job::bind(&child);
-        {
+        // A playlist runs in lanes; anything else is one lane with its arguments as they are.
+        let share = || {
+            let d = self.data.lock().unwrap();
+            let clock_now = download_recovery::clock();
+            let busy: Vec<&Job> = d.jobs.iter().filter(|j| j.id != job.id && (["running", "cancelling", "pausing"].contains(&j.status.as_str()) || ready_to_download(j, &d.rate_limits, now_seconds(), clock_now))).collect();
+            let lists = busy.iter().filter(|j| j.options.playlist).count();
+            lanes::allowed(d.parallel, busy.len() - lists, lists + 1)
+        };
+        let of = if job.options.playlist { share() } else { 1 };
+        let mut waiting: VecDeque<(usize, Vec<String>)> = if of == 1 { [(0, args)].into() }
+            else { (0..of).filter_map(|lane| lanes::items(&job.options.playlist_items, lane, of).map(|items| (lane, lanes::narrowed(&args, items)))).collect() };
+        let mut courses = vec![lanes::Course::default(); of];
+        let mut running: Vec<Lane> = vec![];
+        let mut failed: Option<Option<i32>> = None;
+        let hear = |courses: &mut Vec<lanes::Course>, lane: usize, line: &str| {
             let mut d = self.data.lock().unwrap();
-            if let Some(j) = d.jobs.iter_mut().find(|j| j.id == job.id) { j.pid = Some(child.id()); }
-        }
-        let (tx, rx) = mpsc::sync_channel::<String>(256);
-        let tx_err = tx.clone();
-        let stdout = child.stdout.take().unwrap();
-        let stderr = child.stderr.take().unwrap();
-        let out_thread = thread::spawn(move || {
-            for line in BufReader::new(stdout).lines().map_while(Result::ok) { if tx.send(line).is_err() { break; } }
-        });
-        let err_thread = thread::spawn(move || {
-            for line in BufReader::new(stderr).lines().map_while(Result::ok) { if tx_err.send(line).is_err() { break; } }
-        });
+            if let Some(j) = d.jobs.iter_mut().find(|j| j.id == job.id) { if job.options.playlist { lanes::hear(j, courses, lane, line); } else { j.consume(line); } }
+        };
+        let note = |running: &[Lane]| {
+            let mut d = self.data.lock().unwrap();
+            if let Some(j) = d.jobs.iter_mut().find(|j| j.id == job.id) { j.pid = running.first().map(|one| one.child.id()); j.pids = running.iter().skip(1).map(|one| one.child.id()).collect(); }
+        };
         let mut ticked = 0;
-        let status = loop {
-            // Bound each drain so noisy children cannot starve cancellation.
-            for line in rx.try_iter().take(256) {
-                let mut d = self.data.lock().unwrap();
-                if let Some(j) = d.jobs.iter_mut().find(|j| j.id == job.id) { j.consume(&line); }
+        let mut stopping = false;
+        let mut shared = (of, std::time::Instant::now());
+        loop {
+            if of > 1 && shared.1.elapsed() > Duration::from_secs(1) { shared = (share(), std::time::Instant::now()); }
+            while !stopping && running.len() < shared.0 {
+                let Some((lane, args)) = waiting.pop_front() else { break };
+                match Lane::start(&exe, lane, args) {
+                    Ok(one) => { courses[lane].started(); running.push(one); note(&running); }
+                    Err(error) => { for one in &mut running { one.end(); } note(&[]); return Err(error); }
+                }
             }
+            // Another download waits: a lane gives its place up and goes on later from where it was.
+            if !stopping && running.len() > shared.0 {
+                if let Some(mut one) = running.pop() { one.end(); courses[one.lane].ended(false); waiting.push_front((one.lane, one.args)); note(&running); }
+            }
+            // Bound each drain so noisy children cannot starve cancellation.
+            for one in &running { for line in one.lines.try_iter().take(256) { hear(&mut courses, one.lane, &line); } }
             let now = now_seconds();
-            let cancelled = self.shutdown.load(Ordering::Relaxed) || {
+            stopping = self.shutdown.load(Ordering::Relaxed) || {
                 let mut d = self.data.lock().unwrap();
                 d.jobs.iter_mut().find(|j| j.id == job.id).is_some_and(|j| {
                     if j.live && now != ticked { ticked = now; track_recording(j, now); }
                     ["cancelling", "pausing"].contains(&j.status.as_str()) || j.stop_requested
                 })
             };
-            if cancelled { kill_tree(child.id()); let _ = child.kill(); }
-            match child.try_wait() {
-                Ok(Some(status)) => break status,
-                Ok(None) => thread::sleep(Duration::from_millis(100)),
-                Err(e) => {
-                    kill_tree(child.id()); let _ = child.wait();
-                    drop(rx);
-                    let _ = out_thread.join(); let _ = err_thread.join();
-                    return Err(e.to_string());
+            if stopping { waiting.clear(); for one in &mut running { kill_tree(one.child.id()); let _ = one.child.kill(); } }
+            let mut at = 0;
+            while at < running.len() {
+                match running[at].child.try_wait() {
+                    Ok(None) => at += 1,
+                    Ok(Some(status)) => {
+                        let mut one = running.remove(at);
+                        // Read through EOF before deciding success; FFmpeg errors can be the last line.
+                        for line in one.lines.iter() { hear(&mut courses, one.lane, &line); }
+                        one.join();
+                        courses[one.lane].ended(status.success());
+                        if !status.success() { failed = Some(status.code()); }
+                        note(&running);
+                    }
+                    Err(e) => { for one in &mut running { one.end(); } note(&[]); return Err(e.to_string()); }
                 }
             }
-        };
-        // Read through EOF before deciding success; FFmpeg errors can be the last line.
-        for line in rx {
-            let mut d = self.data.lock().unwrap();
-            if let Some(j) = d.jobs.iter_mut().find(|j| j.id == job.id) { j.consume(&line); }
+            if running.is_empty() && waiting.is_empty() { break; }
+            thread::sleep(Duration::from_millis(100));
         }
-        let _ = out_thread.join(); let _ = err_thread.join();
-        if status.success() { return Ok(()); }
+        let Some(code) = failed else { return Ok(()) };
         let stopped = self.data.lock().unwrap().jobs.iter().any(|j| j.id == job.id && j.live && j.stop_requested);
         if let Some(saved) = self.keep_recording(job.id) { return saved; }
         if stopped {
@@ -641,7 +725,7 @@ impl Engine {
             }
             return Err("stopped before anything was recorded".into());
         }
-        let code = status.code().map_or_else(|| "?".to_string(), |code| code.to_string());
+        let code = code.map_or_else(|| "?".to_string(), |code| code.to_string());
         Err(format!("yt-dlp exited with code {code}. See the task log for details."))
     }
     fn stop(&self) {
@@ -650,7 +734,7 @@ impl Engine {
             let mut d = self.data.lock().unwrap();
             let mut pids = vec![];
             for j in &mut d.jobs {
-                if let Some(pid) = j.pid { pids.push(pid); j.status = "interrupted".into(); }
+                if let Some(pid) = j.pid { pids.push(pid); pids.append(&mut j.pids); j.status = "interrupted".into(); }
             }
             self.persist(&mut d);
             pids
@@ -1390,7 +1474,7 @@ fn queue_urls(d: &mut Snapshot, urls: Vec<String>, options: &Options, scheduled_
         if d.jobs.iter().any(|j| j.url == url && same_download(&j.options,options) && ["queued", "running", "cancelling", "pausing", "paused"].contains(&j.status.as_str())) { continue; }
         let next_id = allocate_id(d);
         d.jobs.push(Job { id: next_id, url, options: options.clone(), status: "queued".into(),
-            percent: 0.0, speed: String::new(), file: String::new(), log: vec![], scheduled_at, auto_retry, retry_attempts: 0, archived: 0, healed: vec![], downloads: vec![], bytes: 0, duration: 0.0, channel: String::new(), live: false, live_since: 0, live_limit: 0, recording: String::new(), stop_requested: false, repeat_at: 0, pid: None, hidden_in_queue: false, hidden_in_library: false, library_parent: None, completed_at: 0, eta: 0, stage: String::new() });
+            percent: 0.0, speed: String::new(), file: String::new(), log: vec![], scheduled_at, auto_retry, retry_attempts: 0, archived: 0, healed: vec![], downloads: vec![], bytes: 0, duration: 0.0, channel: String::new(), live: false, live_since: 0, live_limit: 0, recording: String::new(), stop_requested: false, repeat_at: 0, pid: None, pids: vec![], hidden_in_queue: false, hidden_in_library: false, library_parent: None, completed_at: 0, eta: 0, stage: String::new() });
         count += 1;
     }
     count
@@ -1504,7 +1588,7 @@ fn import_legacy_into(legacy: &Path, data: &mut Snapshot, archive_dir: &Path) ->
             let options = Options { quality: legacy_quality(file).into(), archive: false, ..data.options.clone() };
             let next_id = allocate_id(data);
             let mut job = Job { id: next_id, url, options, status: "done".into(), percent: 100.0, speed: String::new(),
-                file: file.into(), log: vec![], scheduled_at: None, auto_retry: false, retry_attempts: 0, archived: 0, healed: vec![], downloads: vec![], bytes: 0, duration: 0.0, channel: String::new(), live: false, live_since: 0, live_limit: 0, recording: String::new(), stop_requested: false, repeat_at: 0, pid: None, hidden_in_queue: false, hidden_in_library: false, library_parent: None, completed_at: 0, eta: 0, stage: String::new() };
+                file: file.into(), log: vec![], scheduled_at: None, auto_retry: false, retry_attempts: 0, archived: 0, healed: vec![], downloads: vec![], bytes: 0, duration: 0.0, channel: String::new(), live: false, live_since: 0, live_limit: 0, recording: String::new(), stop_requested: false, repeat_at: 0, pid: None, pids: vec![], hidden_in_queue: false, hidden_in_library: false, library_parent: None, completed_at: 0, eta: 0, stage: String::new() };
             job.log.push("Moved from Deviload 1.x".into());
             data.jobs.push(job);
 
@@ -1909,7 +1993,7 @@ fn next_recording(job: &Job, id: u64, now: u64) -> Job {
     Job { id, url: job.url.clone(), options: job.options.clone(), status: "queued".into(), percent: 0.0, speed: String::new(),
         file: String::new(), log: vec![], scheduled_at: Some(at), auto_retry: job.auto_retry, retry_attempts: 0, archived: 0, healed: vec![],
         downloads: vec![], bytes: 0, duration: 0.0, channel: String::new(), live: false, live_since: 0, live_limit: job.live_limit,
-        recording: String::new(), stop_requested: false, repeat_at: at, pid: None, hidden_in_queue: false, hidden_in_library: false, library_parent: None, completed_at: 0, eta: 0, stage: String::new() }
+        recording: String::new(), stop_requested: false, repeat_at: at, pid: None, pids: vec![], hidden_in_queue: false, hidden_in_library: false, library_parent: None, completed_at: 0, eta: 0, stage: String::new() }
 }
 
 // Once a second while a live stream records: when it began, how much is on the disk
@@ -2110,9 +2194,12 @@ fn filter_path(path: &Path) -> String {
 
 // Runs FFmpeg with -progress on stdout and reports the finished share of `seconds`.
 // `started` hears the process id, so another command can stop it.
-fn run_ffmpeg_tracked(mut cmd: Command, seconds: f64, progress: &dyn Fn(f64), started: &dyn Fn(u32)) -> Result<(), String> {
-    cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+fn run_ffmpeg_tracked(mut cmd: Command, seconds: f64, fed: bool, progress: &dyn Fn(f64), started: &dyn Fn(u32)) -> Result<(), String> {
+    if !fed { cmd.stdin(Stdio::null()); }
+    cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = cmd.spawn().map_err(|e| e.to_string())?;crate::child_job::bind(&child);
+    // Our copy of the drawing's pipe goes away with the command: otherwise nobody would learn that FFmpeg is gone.
+    drop(cmd);
     started(child.id());
     let stderr = child.stderr.take().unwrap();
     let errors = thread::spawn(move || {
@@ -2164,15 +2251,21 @@ struct ClipLook {
     caption_size: f64,
     // How this clip enters from the previous one; ignored on the first clip.
     transition: String,
+    // How long that takes, in seconds.
+    joint: f64,
+    // Speech without the hum and the noise of the room.
+    clean: bool,
 }
 
 const TRANSITIONS: [&str; 8] = ["none", "fade", "fadeblack", "slideleft", "wipeleft", "circleopen", "fadewhite", "slideup"];
+// These have no twin in FFmpeg: the player draws them itself.
+const DRAWN_TRANSITIONS: [&str; 8] = ["zoom", "whip", "spin", "blur", "glitch", "pixel", "diag", "burn"];
 
 impl Default for ClipLook {
     fn default() -> Self {
         Self { speed: 1.0, volume: 1.0, fade_in: false, fade_out: false, rotate: 0, flip: false,
             brightness: 0.0, contrast: 1.0, saturation: 1.0, warmth: 0.0, caption: String::new(),
-            caption_position: "bottom".into(), caption_style: "outline".into(), caption_size: 1.0, transition: "none".into() }
+            caption_position: "bottom".into(), caption_style: "outline".into(), caption_size: 1.0, transition: "none".into(), joint: 0.5, clean: false }
     }
 }
 
@@ -2181,7 +2274,7 @@ impl ClipLook {
         if ![0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0].contains(&self.speed) { return Err("Unknown playback speed".into()); }
         if !self.volume.is_finite() || !(0.0..=2.0).contains(&self.volume) { return Err("Volume must be between 0 and 200%".into()); }
         if ![0, 90, 180, 270].contains(&self.rotate) { return Err("Rotation must be 0, 90, 180 or 270 degrees".into()); }
-        let color = [(self.brightness, -0.5, 0.5), (self.contrast, 0.5, 2.0), (self.saturation, 0.0, 3.0), (self.warmth, -1.0, 1.0), (self.caption_size, 0.5, 2.0)];
+        let color = [(self.brightness, -0.5, 0.5), (self.contrast, 0.5, 2.0), (self.saturation, 0.0, 3.0), (self.warmth, -1.0, 1.0), (self.caption_size, 0.5, 2.0), (self.joint, 0.1, 3.0)];
         if color.iter().any(|(value, low, high)| !value.is_finite() || value < low || value > high) {
             return Err("Color settings are out of range".into());
         }
@@ -2190,18 +2283,23 @@ impl ClipLook {
         }
         if !["top", "center", "bottom"].contains(&self.caption_position.as_str()) { return Err("Unknown caption position".into()); }
         if !["outline", "box"].contains(&self.caption_style.as_str()) { return Err("Unknown caption style".into()); }
-        if !TRANSITIONS.contains(&self.transition.as_str()) { return Err("Unknown transition".into()); }
+        if !TRANSITIONS.contains(&self.transition.as_str()) && !DRAWN_TRANSITIONS.contains(&self.transition.as_str()) { return Err("Unknown transition".into()); }
         Ok(())
     }
 }
 
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct ProjectClip { job_id: u64, start: f64, end: f64, #[serde(default)] look: ClipLook }
+struct ProjectClip { job_id: u64, start: f64, end: f64, #[serde(default)] look: ClipLook,
+    // A photo, or one moment of a video that stands still: no sound, and only the player can draw them.
+    #[serde(default)] photo: bool, #[serde(default)] hold: Option<f64> }
+impl ProjectClip { fn still(&self) -> bool { self.photo || self.hold.is_some() } }
 
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct ProjectMusic { job_id: u64, #[serde(default = "default_music_volume")] volume: f64, #[serde(default)] start: f64 }
+struct ProjectMusic { job_id: u64, #[serde(default = "default_music_volume")] volume: f64, #[serde(default)] start: f64,
+    // Quieter while somebody speaks in the clips.
+    #[serde(default)] under: bool }
 fn default_music_volume() -> f64 { 0.35 }
 
 // Sound taken off a clip: a part of a file that plays from `at` seconds of the project.
@@ -2218,7 +2316,7 @@ struct ProjectAudio {
     #[serde(default)] fade_out: bool,
 }
 fn unit() -> f64 { 1.0 }
-const MAX_AUDIO_PIECES: usize = 40;
+const MAX_AUDIO_PIECES: usize = 80;
 
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -2352,16 +2450,22 @@ fn tempo(speed: f64) -> String {
 
 // `pieces` are the files of `project.audio`, in the same order.
 fn render_project(sources: &[Source], project: &ProjectExport, music: Option<&Source>, pieces: &[Source], output: &Path, progress: &dyn Fn(f64)) -> Result<(), String> {
-    render_project_tracked(sources, project, music, pieces, output, progress, &|_| {})
+    render_project_tracked(sources, project, music, pieces, None, output, progress, &|_| {})
 }
 
+/// Frames that somebody else has drawn, one after another as they come: RGBA of this size. FFmpeg only packs them.
+struct Drawn { input: Stdio, width: u32, height: u32,
+    /// Asked when FFmpeg is ready: a drawing that broke off would look like a short video.
+    whole: Box<dyn FnOnce() -> Result<(), String>> }
+
 // The same, telling `started` the process id so another command can stop it.
-fn render_project_tracked(sources: &[Source], project: &ProjectExport, music: Option<&Source>, pieces: &[Source], output: &Path, progress: &dyn Fn(f64), started: &dyn Fn(u32)) -> Result<(), String> {
+#[allow(clippy::too_many_arguments)]
+fn render_project_tracked(sources: &[Source], project: &ProjectExport, music: Option<&Source>, pieces: &[Source], drawn: Option<Drawn>, output: &Path, progress: &dyn Fn(f64), started: &dyn Fn(u32)) -> Result<(), String> {
     if sources.is_empty() || sources.len() > 60 || sources.len() != project.clips.len() {
         return Err("A project needs from 1 to 60 clips".into());
     }
     if project.audio.len() > MAX_AUDIO_PIECES || pieces.len() != project.audio.len() {
-        return Err("A project holds up to 40 separate sounds".into());
+        return Err("The project holds too many separate sounds".into());
     }
     let format = project.format.as_str();
     let codecs: &[&str] = match format {
@@ -2380,6 +2484,7 @@ fn render_project_tracked(sources: &[Source], project: &ProjectExport, music: Op
     let (width, height) = canvas_size(&project.canvas, project.quality, &sources[0])?;
     let with_video = !codecs.is_empty() || format == "gif";
     let with_audio = project.format != "gif";
+    let by_graph = with_video && drawn.is_none();
     let lengths: Vec<f64> = project.clips.iter().map(|clip| (clip.end - clip.start) / clip.look.speed).collect();
     let overlaps = transition_overlaps(project, &lengths);
     let mut total = 0.0;
@@ -2387,19 +2492,27 @@ fn render_project_tracked(sources: &[Source], project: &ProjectExport, music: Op
     let mut joined = String::new();
     let mut captions = Vec::new();
     let mut cmd = ffmpeg_command()?;
+    let mut input = 0;
     for (index, (clip, source)) in project.clips.iter().zip(sources).enumerate() {
         clip.look.validate()?;
         let look = &clip.look;
         if !clip.start.is_finite() || !clip.end.is_finite() || clip.start < 0.0 ||
-            clip.end - clip.start < 0.1 || clip.end > source.duration + 0.05 {
+            clip.end - clip.start < 0.1 || clip.end > if clip.still() { 3600.0 } else { source.duration + 0.05 } {
             return Err("A clip is outside its source video".into());
         }
         let length = (clip.end - clip.start) / look.speed;
         total += length;
         if total > 7200.0 { return Err("The project is longer than two hours".into()); }
-        cmd.args(["-ss", &clip.start.to_string(), "-t", &(clip.end - clip.start).to_string(), "-i"]).arg(&source.path);
+        let heard = with_audio && source.has_audio && look.volume > 0.0 && !clip.still();
+        // A file is opened only for what is taken from it.
+        let place = input;
+        if by_graph || heard {
+            cmd.args(["-ss", &clip.start.to_string(), "-t", &(clip.end - clip.start).to_string(), "-i"]).arg(&source.path);
+            input += 1;
+        }
         let fade = (length / 4.0).min(0.5);
-        if with_video {
+        if by_graph {
+            if clip.still() || DRAWN_TRANSITIONS.contains(&look.transition.as_str()) { return Err("Only the player can draw this project".into()); }
             let mut chain = vec!["setpts=PTS-STARTPTS".to_owned()];
             match look.rotate { 90 => chain.push("transpose=1".into()), 180 => chain.push("hflip,vflip".into()),
                 270 => chain.push("transpose=2".into()), _ => {} }
@@ -2411,9 +2524,9 @@ fn render_project_tracked(sources: &[Source], project: &ProjectExport, music: Op
             if look.speed != 1.0 { chain.push(format!("setpts=PTS/{}", look.speed)); }
             let base = chain.join(",");
             let fitted = match project.fit.as_str() {
-                "fill" => format!("[{index}:v]{base},scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height}"),
-                "blur" => format!("[{index}:v]{base},split=2[bg{index}][fg{index}];[bg{index}]scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},boxblur=24:2[bb{index}];[fg{index}]scale={width}:{height}:force_original_aspect_ratio=decrease[fs{index}];[bb{index}][fs{index}]overlay=(W-w)/2:(H-h)/2"),
-                _ => format!("[{index}:v]{base},scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=black"),
+                "fill" => format!("[{place}:v]{base},scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height}"),
+                "blur" => format!("[{place}:v]{base},split=2[bg{index}][fg{index}];[bg{index}]scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},boxblur=24:2[bb{index}];[fg{index}]scale={width}:{height}:force_original_aspect_ratio=decrease[fs{index}];[bb{index}][fs{index}]overlay=(W-w)/2:(H-h)/2"),
+                _ => format!("[{place}:v]{base},scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=black"),
             };
             let mut finish = vec!["setsar=1".to_owned(), format!("fps={}", project.fps), "format=yuv420p".into()];
             if look.fade_in { finish.push(format!("fade=t=in:st=0:d={fade:.3}")); }
@@ -2436,15 +2549,16 @@ fn render_project_tracked(sources: &[Source], project: &ProjectExport, music: Op
             joined.push_str(&format!("[v{index}]"));
         }
         if with_audio {
-            if source.has_audio && look.volume > 0.0 {
+            if heard {
                 let mut chain = vec!["asetpts=PTS-STARTPTS".to_owned()];
+                if look.clean { chain.push(CLEAN_VOICE.into()); }
                 if look.speed != 1.0 { chain.push(tempo(look.speed)); }
                 if look.volume != 1.0 { chain.push(format!("volume={}", look.volume)); }
                 if look.fade_in { chain.push(format!("afade=t=in:st=0:d={fade:.3}")); }
                 if look.fade_out { chain.push(format!("afade=t=out:st={:.3}:d={fade:.3}", length - fade)); }
                 chain.push("aresample=48000".into());
                 chain.push("aformat=sample_fmts=fltp:channel_layouts=stereo".into());
-                graph.push_str(&format!("[{index}:a]{}[a{index}];", chain.join(",")));
+                graph.push_str(&format!("[{place}:a]{}[a{index}];", chain.join(",")));
             } else {
                 graph.push_str(&format!("anullsrc=r=48000:cl=stereo,atrim=duration={length:.3}[a{index}];"));
             }
@@ -2453,21 +2567,21 @@ fn render_project_tracked(sources: &[Source], project: &ProjectExport, music: Op
     }
     let count = sources.len();
     if overlaps.iter().all(|overlap| *overlap == 0.0) {
-        let (v, a) = (u8::from(with_video), u8::from(with_audio));
-        let video_out = if with_video { "[vcat]" } else { "" };
+        let (v, a) = (u8::from(by_graph), u8::from(with_audio));
+        let video_out = if by_graph { "[vcat]" } else { "" };
         let audio_out = if with_audio { "[acat]" } else { "" };
-        graph.push_str(&format!("{joined}concat=n={count}:v={v}:a={a}{video_out}{audio_out}"));
+        if by_graph || with_audio { graph.push_str(&format!("{joined}concat=n={count}:v={v}:a={a}{video_out}{audio_out}")); }
     } else {
         // Clips with a transition start before the previous one ends, so the result is shorter.
         let mut chains = vec![];
-        if with_video { chains.push(join_with_transitions(project, &lengths, &overlaps, 'v', "vcat")); }
+        if by_graph { chains.push(join_with_transitions(project, &lengths, &overlaps, 'v', "vcat")); }
         if with_audio { chains.push(join_with_transitions(project, &lengths, &overlaps, 'a', "acat")); }
         graph.push_str(&chains.join(";"));
     }
     let total = total - overlaps.iter().sum::<f64>();
     let mut audio_label = "[acat]".to_owned();
     let mut layers = vec![];
-    let mut input = count;
+    let mut clips_label = "[acat]";
     for (index, (piece, source)) in project.audio.iter().zip(pieces).enumerate() {
         if !source.has_audio { return Err("The selected file has no audio track".into()); }
         if ![0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0].contains(&piece.speed) { return Err("Unknown playback speed".into()); }
@@ -2498,13 +2612,27 @@ fn render_project_tracked(sources: &[Source], project: &ProjectExport, music: Op
         if !settings.start.is_finite() || settings.start < 0.0 { return Err("A sound is outside its source file".into()); }
         if !settings.volume.is_finite() || !(0.0..=2.0).contains(&settings.volume) { return Err("Volume must be between 0 and 200%".into()); }
         cmd.args(["-stream_loop", "-1", "-i"]).arg(&track.path);
-        graph.push_str(&format!(";[{input}:a]atrim=start={:.3}:duration={total:.3},asetpts=PTS-STARTPTS,volume={},afade=t=out:st={:.3}:d=1.5,aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[music]",
+        let name = if settings.under { "full" } else { "music" };
+        graph.push_str(&format!(";[{input}:a]atrim=start={:.3}:duration={total:.3},asetpts=PTS-STARTPTS,volume={},afade=t=out:st={:.3}:d=1.5,aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[{name}]",
             settings.start, settings.volume, (total - 1.5).max(0.0)));
+        input += 1;
+        if settings.under {
+            // The clips' own sound presses the music down while something is said in them.
+            graph.push_str(";[acat]asplit[said][key];[full][key]sidechaincompress=threshold=0.015:ratio=6:attack=60:release=700:knee=4[music]");
+            clips_label = "[said]";
+        }
         layers.push("[music]".into());
+    }
+    let mut whole = None;
+    if let Some(drawn) = drawn {
+        cmd.args(["-f", "rawvideo", "-pix_fmt", "rgba", "-s", &format!("{}x{}", drawn.width, drawn.height), "-r", &project.fps.to_string(), "-i", "pipe:0"]).stdin(drawn.input);
+        if !graph.is_empty() { graph.push(';'); }
+        graph.push_str(&format!("[{input}:v]scale=out_color_matrix=bt709:out_range=tv,format={},setsar=1[vcat]", if project.codec == "prores" { "yuv422p10le" } else { "yuv420p" }));
+        whole = Some(drawn.whole);
     }
     if !layers.is_empty() {
         // The joined clips come first, so the mix ends with the video.
-        graph.push_str(&format!(";[acat]{}amix=inputs={}:duration=first:dropout_transition=0:normalize=0[amix]", layers.concat(), layers.len() + 1));
+        graph.push_str(&format!(";{clips_label}{}amix=inputs={}:duration=first:dropout_transition=0:normalize=0[amix]", layers.concat(), layers.len() + 1));
         audio_label = "[amix]".into();
     }
     match project.format.as_str() {
@@ -2540,8 +2668,12 @@ fn render_project_tracked(sources: &[Source], project: &ProjectExport, music: Op
             cmd.args(["-filter_complex", &graph, "-map", "[vcat]", "-map", &audio_label]).args(video);
         }
     }
+    if whole.is_some() && !codecs.is_empty() { cmd.args(["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"]); }
     let part = write_to(&mut cmd, output);
-    let result = run_ffmpeg_tracked(cmd, total, progress, started);
+    let drawn = whole.is_some();
+    let mut result = run_ffmpeg_tracked(cmd, total, drawn, progress, started);
+    // When both have failed, the one that broke off first tells more.
+    if let Some(Err(why)) = whole.map(|whole| whole()) { result = Err(why); }
     drop(captions);
     if let Err(detail) = result {
         let _ = fs::remove_file(&part);
@@ -2550,11 +2682,14 @@ fn render_project_tracked(sources: &[Source], project: &ProjectExport, music: Op
     finish_part(&part, output)
 }
 
-// A transition takes half a second, or less when a neighbouring clip is short.
+// The low hum goes, then the even noise; the speech is made evenly loud, but what is nearly silence stays so.
+const CLEAN_VOICE: &str = "highpass=f=80,afftdn=nr=24:nf=-32:tn=1,dynaudnorm=f=300:g=15:p=0.85:m=5:t=0.02";
+
+// A transition takes half a second unless another length was chosen, or less when a neighbouring clip is short.
 fn transition_overlaps(project: &ProjectExport, lengths: &[f64]) -> Vec<f64> {
     project.clips.iter().enumerate().map(|(index, clip)| {
         if index == 0 || clip.look.transition == "none" { return 0.0; }
-        (0.5f64).min(lengths[index - 1] / 2.0).min(lengths[index] / 2.0)
+        clip.look.joint.min(lengths[index - 1] / 2.0).min(lengths[index] / 2.0)
     }).collect()
 }
 
@@ -3593,7 +3728,7 @@ mod engine_tests {
         let dir = tempfile::tempdir().unwrap();
         let job = |id: u64, status: &str| Job { id, url: String::new(), options: Options::default(), status: status.into(),
             percent: 0.0, speed: String::new(), file: format!("file{id}.mp4"), log: vec![], scheduled_at: None, auto_retry: false,
-            retry_attempts: 0, archived: 0, healed: vec![], downloads: vec![], bytes: 0, duration: 0.0, channel: String::new(), live: false, live_since: 0, live_limit: 0, recording: String::new(), stop_requested: false, repeat_at: 0, pid: None, hidden_in_queue: false, hidden_in_library: false, library_parent: None, completed_at: 0, eta: 0, stage: String::new() };
+            retry_attempts: 0, archived: 0, healed: vec![], downloads: vec![], bytes: 0, duration: 0.0, channel: String::new(), live: false, live_since: 0, live_limit: 0, recording: String::new(), stop_requested: false, repeat_at: 0, pid: None, pids: vec![], hidden_in_queue: false, hidden_in_library: false, library_parent: None, completed_at: 0, eta: 0, stage: String::new() };
         let engine = Engine { dir: dir.path().into(), data: Arc::new(Mutex::new(Snapshot {
             jobs: vec![job(1, "done"), job(2, "done"), job(3, "error"), job(4, "running")], ..Snapshot::default() })),
             shutdown: Arc::new(AtomicBool::new(false)) };
@@ -3806,7 +3941,7 @@ mod engine_tests {
         assert_eq!(pick("https://example.com/v"), None);
         // A download in the account mode never hands the YouTube session to Instagram.
         let job = Job { id: 1, url: "https://www.tiktok.com/@a/video/1".into(), options: Options { cookies_account: true, cookies: session_file(dir.path()).to_string_lossy().into(), ..Options::default() },
-            status: "queued".into(), percent: 0.0, speed: String::new(), file: String::new(), log: vec![], scheduled_at: None, auto_retry: false, retry_attempts: 0, archived: 0, healed: vec![], downloads: vec![], bytes: 0, duration: 0.0, channel: String::new(), live: false, live_since: 0, live_limit: 0, recording: String::new(), stop_requested: false, repeat_at: 0, pid: None, hidden_in_queue: false, hidden_in_library: false, library_parent: None, completed_at: 0, eta: 0, stage: String::new() };
+            status: "queued".into(), percent: 0.0, speed: String::new(), file: String::new(), log: vec![], scheduled_at: None, auto_retry: false, retry_attempts: 0, archived: 0, healed: vec![], downloads: vec![], bytes: 0, duration: 0.0, channel: String::new(), live: false, live_since: 0, live_limit: 0, recording: String::new(), stop_requested: false, repeat_at: 0, pid: None, pids: vec![], hidden_in_queue: false, hidden_in_library: false, library_parent: None, completed_at: 0, eta: 0, stage: String::new() };
         if let Ok(args) = download_args(&job, dir.path()) { assert!(!args.contains(&"--cookies".to_string()), "{args:?}"); }
     }
     #[test]
@@ -3827,7 +3962,7 @@ mod engine_tests {
         assert!(!huge.ready);
         let duplicate = Job { id: 1, url: "https://example.com/video".into(), options: options.clone(),
             status: "done".into(), percent: 100.0, speed: String::new(), file: String::new(),
-            log: vec![], scheduled_at: None, auto_retry: false, retry_attempts: 0, archived: 0, healed: vec![], downloads: vec![], bytes: 0, duration: 0.0, channel: String::new(), live: false, live_since: 0, live_limit: 0, recording: String::new(), stop_requested: false, repeat_at: 0, pid: None, hidden_in_queue: false, hidden_in_library: false, library_parent: None, completed_at: 0, eta: 0, stage: String::new() };
+            log: vec![], scheduled_at: None, auto_retry: false, retry_attempts: 0, archived: 0, healed: vec![], downloads: vec![], bytes: 0, duration: 0.0, channel: String::new(), live: false, live_since: 0, live_limit: 0, recording: String::new(), stop_requested: false, repeat_at: 0, pid: None, pids: vec![], hidden_in_queue: false, hidden_in_library: false, library_parent: None, completed_at: 0, eta: 0, stage: String::new() };
         let report = check_preflight("https://example.com/video", &options, None, &[duplicate]).unwrap();
         assert!(report.warnings.iter().any(|warning| warning.contains("history")));
     }
@@ -3866,7 +4001,7 @@ mod engine_tests {
     #[test]
     fn a_daily_recording_comes_back_at_the_same_time() {
         let mut job = Job { id: 3, url: "https://u.peg.tv/s/x".into(), options: Options::default(), status: "done".into(), percent: 100.0, speed: String::new(),
-            file: "/v/rec.mp4".into(), log: vec!["x".into()], scheduled_at: None, auto_retry: true, retry_attempts: 1, archived: 0, healed: vec![], downloads: vec![], bytes: 9, duration: 9.0, channel: "AOC".into(), live: true, live_since: 5, live_limit: 3600, recording: "/v/rec.mp4".into(), stop_requested: true, repeat_at: 0, pid: None,
+            file: "/v/rec.mp4".into(), log: vec!["x".into()], scheduled_at: None, auto_retry: true, retry_attempts: 1, archived: 0, healed: vec![], downloads: vec![], bytes: 9, duration: 9.0, channel: "AOC".into(), live: true, live_since: 5, live_limit: 3600, recording: "/v/rec.mp4".into(), stop_requested: true, repeat_at: 0, pid: None, pids: vec![],
             hidden_in_queue: false, hidden_in_library: false, library_parent: None, completed_at: 0, eta: 0, stage: String::new() };
         job.repeat_at = 1000;
         let next = next_recording(&job, 9, 500);
@@ -3879,7 +4014,7 @@ mod engine_tests {
     #[test]
     fn a_daily_recording_repeats_unless_it_was_cancelled() {
         let mut job = Job { id: 3, url: "https://u.peg.tv/s/x".into(), options: Options::default(), status: "done".into(), percent: 0.0, speed: String::new(),
-            file: String::new(), log: vec![], scheduled_at: None, auto_retry: false, retry_attempts: 0, archived: 0, healed: vec![], downloads: vec![], bytes: 0, duration: 0.0, channel: String::new(), live: true, live_since: 5, live_limit: 0, recording: "/v/rec.mp4".into(), stop_requested: false, repeat_at: 1000, pid: None,
+            file: String::new(), log: vec![], scheduled_at: None, auto_retry: false, retry_attempts: 0, archived: 0, healed: vec![], downloads: vec![], bytes: 0, duration: 0.0, channel: String::new(), live: true, live_since: 5, live_limit: 0, recording: "/v/rec.mp4".into(), stop_requested: false, repeat_at: 1000, pid: None, pids: vec![],
             hidden_in_queue: false, hidden_in_library: false, library_parent: None, completed_at: 0, eta: 0, stage: String::new() };
         assert!(queues_next_recording(&job));
         job.status = "error".into();
@@ -3900,7 +4035,7 @@ mod engine_tests {
         fs::write(&two, b"b").unwrap();
         let path = |file: &Path| file.to_string_lossy().into_owned();
         let mut job = Job { id: 1, url: String::new(), options: Options::default(), status: "done".into(), percent: 100.0, speed: String::new(),
-            file: path(&two), log: vec![], scheduled_at: None, auto_retry: false, retry_attempts: 0, archived: 0, healed: vec![], downloads: vec![], bytes: 0, duration: 0.0, channel: String::new(), live: false, live_since: 0, live_limit: 0, recording: String::new(), stop_requested: false, repeat_at: 0, pid: None,
+            file: path(&two), log: vec![], scheduled_at: None, auto_retry: false, retry_attempts: 0, archived: 0, healed: vec![], downloads: vec![], bytes: 0, duration: 0.0, channel: String::new(), live: false, live_since: 0, live_limit: 0, recording: String::new(), stop_requested: false, repeat_at: 0, pid: None, pids: vec![],
             hidden_in_queue: false, hidden_in_library: false, library_parent: None, completed_at: 0, eta: 0, stage: String::new() };
         job.downloads = vec![["youtube a".into(), path(&one)], ["youtube b".into(), path(&two)], ["youtube c".into(), path(&dir.path().join("gone.mp3"))]];
         assert_eq!(task_files(&job), vec![one, two]);
@@ -3911,7 +4046,7 @@ mod engine_tests {
         let target = dir.path().join("Live [x].mp4");
         fs::write(recording_part(&target), [0x47u8; 188 * 4]).unwrap();
         let mut job = Job { id: 1, url: String::new(), options: Options::default(), status: "running".into(), percent: 0.0, speed: String::new(),
-            file: String::new(), log: vec![], scheduled_at: None, auto_retry: false, retry_attempts: 0, archived: 0, healed: vec![], downloads: vec![], bytes: 0, duration: 0.0, channel: String::new(), live: true, live_since: 0, live_limit: 60, recording: target.to_string_lossy().into_owned(), stop_requested: false, repeat_at: 0, pid: None,
+            file: String::new(), log: vec![], scheduled_at: None, auto_retry: false, retry_attempts: 0, archived: 0, healed: vec![], downloads: vec![], bytes: 0, duration: 0.0, channel: String::new(), live: true, live_since: 0, live_limit: 60, recording: target.to_string_lossy().into_owned(), stop_requested: false, repeat_at: 0, pid: None, pids: vec![],
             hidden_in_queue: false, hidden_in_library: false, library_parent: None, completed_at: 0, eta: 0, stage: String::new() };
         track_recording(&mut job, 1000);
         assert_eq!((job.live_since, job.bytes, job.stop_requested), (1000, 752, false));
@@ -4029,7 +4164,7 @@ mod engine_tests {
         });
         let job = Job { id: 1, url: format!("http://127.0.0.1:{port}/fixture.mp4"),
             options: Options { folder: dir.path().join("downloads").to_string_lossy().into(), quality: "wav".into(), archive: false, ..Options::default() },
-            status: "running".into(), percent: 0.0, speed: String::new(), file: String::new(), log: vec![], scheduled_at: None, auto_retry: false, retry_attempts: 0, archived: 0, healed: vec![], downloads: vec![], bytes: 0, duration: 0.0, channel: String::new(), live: false, live_since: 0, live_limit: 0, recording: String::new(), stop_requested: false, repeat_at: 0, pid: None, hidden_in_queue: false, hidden_in_library: false, library_parent: None, completed_at: 0, eta: 0, stage: String::new() };
+            status: "running".into(), percent: 0.0, speed: String::new(), file: String::new(), log: vec![], scheduled_at: None, auto_retry: false, retry_attempts: 0, archived: 0, healed: vec![], downloads: vec![], bytes: 0, duration: 0.0, channel: String::new(), live: false, live_since: 0, live_limit: 0, recording: String::new(), stop_requested: false, repeat_at: 0, pid: None, pids: vec![], hidden_in_queue: false, hidden_in_library: false, library_parent: None, completed_at: 0, eta: 0, stage: String::new() };
         let engine = Engine { dir: dir.path().into(), data: Arc::new(Mutex::new(Snapshot { jobs: vec![job.clone()], ..Snapshot::default() })), shutdown: Arc::new(AtomicBool::new(false)) };
         engine.run_job(1);
         let mut music_job = job.clone();
@@ -4122,7 +4257,7 @@ mod engine_tests {
         let still = save_frame(&source, 0.5).unwrap();
         assert_eq!(still.extension().and_then(|value| value.to_str()), Some("png"));
         let probed = || probe_source(&source).unwrap();
-        let clip = |start: f64, end: f64, look: ClipLook| ProjectClip { job_id: 1, start, end, look };
+        let clip = |start: f64, end: f64, look: ClipLook| ProjectClip { job_id: 1, start, end, look, photo: false, hold: None };
         let render = |project: &ProjectExport, name: &str, music: Option<&Source>| {
             let output = dir.path().join(name);
             let sources: Vec<Source> = project.clips.iter().map(|_| probed()).collect();
@@ -4163,7 +4298,7 @@ mod engine_tests {
         assert!((video_duration(&render(&mixed_cuts, "mixed.mp4", None).unwrap()).unwrap() - 2.5).abs() < 0.25);
         let gif_cuts = ProjectExport { format: "gif".into(), ..mixed_cuts };
         assert!(fs::metadata(render(&gif_cuts, "mixed.gif", None).unwrap()).unwrap().len() > 1000);
-        assert!(ClipLook { transition: "spin".into(), ..ClipLook::default() }.validate().is_err());
+        assert!(ClipLook { transition: "nowhere".into(), ..ClipLook::default() }.validate().is_err());
         // Music under a muted clip, a GIF and an MP3.
         let music_file = dir.path().join("tone.mp3");
         let tone = command(&ffmpeg).args(["-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "sine=frequency=220:duration=1", "-c:a", "libmp3lame"])
@@ -4171,7 +4306,7 @@ mod engine_tests {
         assert!(tone.status.success());
         let music = Source { path: music_file, duration: 1.0, has_audio: true, width: 0, height: 0 };
         let with_music = ProjectExport { clips: vec![clip(0.0, 2.0, ClipLook { volume: 0.0, ..ClipLook::default() })],
-            music: Some(ProjectMusic { job_id: 3, volume: 0.5, start: 0.0 }), quality: 480, ..ProjectExport::default() };
+            music: Some(ProjectMusic { job_id: 3, volume: 0.5, start: 0.0, under: false }), quality: 480, ..ProjectExport::default() };
         let mixed = render(&with_music, "music.mp4", Some(&music)).unwrap();
         assert!(media_has_audio(&mixed).unwrap());
         assert!((video_duration(&mixed).unwrap() - 2.0).abs() < 0.25);
@@ -4184,7 +4319,7 @@ mod engine_tests {
         // Sound taken off a muted clip plays half a second later over the music; the result keeps the video length.
         let piece = |at: f64| ProjectAudio { job_id: 1, start: 0.0, end: 1.0, at, speed: 1.0, volume: 0.8, fade_in: true, fade_out: false };
         let detached = ProjectExport { clips: vec![clip(0.0, 2.0, ClipLook { volume: 0.0, ..ClipLook::default() })],
-            audio: vec![piece(0.5), piece(5.0)], music: Some(ProjectMusic { job_id: 3, volume: 0.5, start: 0.0 }), quality: 480, ..ProjectExport::default() };
+            audio: vec![piece(0.5), piece(5.0)], music: Some(ProjectMusic { job_id: 3, volume: 0.5, start: 0.0, under: false }), quality: 480, ..ProjectExport::default() };
         let moved = render(&detached, "detached.mp4", Some(&music)).unwrap();
         assert!(media_has_audio(&moved).unwrap());
         assert!((video_duration(&moved).unwrap() - 2.0).abs() < 0.25, "{}", video_duration(&moved).unwrap());
@@ -4230,7 +4365,7 @@ mod engine_tests {
     fn scheduled_jobs_wait_and_transient_errors_retry() {
         let mut job = Job { id: 1, url: "https://example.com".into(), options: Options::default(),
             status: "queued".into(), percent: 0.0, speed: String::new(), file: String::new(),
-            log: vec![], scheduled_at: Some(200), auto_retry: true, retry_attempts: 0, archived: 0, healed: vec![], downloads: vec![], bytes: 0, duration: 0.0, channel: String::new(), live: false, live_since: 0, live_limit: 0, recording: String::new(), stop_requested: false, repeat_at: 0, pid: None, hidden_in_queue: false, hidden_in_library: false, library_parent: None, completed_at: 0, eta: 0, stage: String::new() };
+            log: vec![], scheduled_at: Some(200), auto_retry: true, retry_attempts: 0, archived: 0, healed: vec![], downloads: vec![], bytes: 0, duration: 0.0, channel: String::new(), live: false, live_since: 0, live_limit: 0, recording: String::new(), stop_requested: false, repeat_at: 0, pid: None, pids: vec![], hidden_in_queue: false, hidden_in_library: false, library_parent: None, completed_at: 0, eta: 0, stage: String::new() };
         assert!(!ready_to_run(&job, 199));
         assert!(ready_to_run(&job, 200));
         job.status = "paused".into();

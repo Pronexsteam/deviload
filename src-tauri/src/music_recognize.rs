@@ -95,13 +95,42 @@ pub(crate) fn to_payload(mono: &[f32], rate: u32) -> String {
     base64::engine::general_purpose::STANDARD.encode(bytes)
 }
 
-/// What is listened to: the sound of this computer, or a microphone (its Windows ID, empty for the usual one).
+/// What is listened to: the sound of this computer or a microphone, each by its Windows ID. Without one it is the usual
+/// microphone, or the output that is sounding.
 #[cfg_attr(not(feature = "music-core"), allow(dead_code))]
-pub(crate) enum Ear<'a> { Computer, Microphone(&'a str) }
+pub(crate) enum Ear<'a> { Computer(&'a str), Microphone(&'a str) }
 
-pub(crate) fn capture_output(seconds: u32) -> Result<(Vec<f32>, u32), String> { capture(Ear::Computer, seconds, |_| true) }
+pub(crate) fn capture_output(seconds: u32) -> Result<(Vec<f32>, u32), String> { capture(Ear::Computer(""), seconds, |_| true) }
 
-/// Records what the default output device plays (WASAPI loopback) or what a microphone hears, mixed to mono.
+/// Which output plays when the usual one is silent: programs like Sonar send music, games and calls to outputs of their own.
+#[cfg(windows)]
+unsafe fn sounding(enumerator: &windows::Win32::Media::Audio::IMMDeviceEnumerator) -> Option<windows::Win32::Media::Audio::IMMDevice> {
+    use windows::Win32::Media::Audio::{eRender, Endpoints::IAudioMeterInformation, DEVICE_STATE_ACTIVE};
+    use windows::Win32::System::Com::CLSCTX_ALL;
+    let all = enumerator.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE).ok()?;
+    let outputs: Vec<_> = (0..all.GetCount().ok()?.min(32)).filter_map(|n| all.Item(n).ok()).filter_map(|one| one.Activate::<IAudioMeterInformation>(CLSCTX_ALL, None).ok().map(|meter| (one, meter))).collect();
+    if outputs.len() < 2 { return None; }
+    // The player's own music has just been paused: its end is let pass first.
+    std::thread::sleep(Duration::from_millis(350));
+    let mut loud = vec![0f32; outputs.len()];
+    for _ in 0..25 {
+        for (level, (_, meter)) in loud.iter_mut().zip(&outputs) { *level += meter.GetPeakValue().unwrap_or(0.0); }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let usual = enumerator.GetDefaultAudioEndpoint(eRender, windows::Win32::Media::Audio::eConsole).ok().and_then(|one| one.GetId().ok()).and_then(|id| id.to_string().ok());
+    let names: Vec<Option<String>> = outputs.iter().map(|(one, _)| one.GetId().ok().and_then(|id| id.to_string().ok())).collect();
+    loudest(&loud, names.iter().position(|name| name.is_some() && *name == usual)).map(|n| outputs[n].0.clone())
+}
+
+/// The usual output while it sounds, else the loudest one; None in silence.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn loudest(loud: &[f32], usual: Option<usize>) -> Option<usize> {
+    const HEARD: f32 = 0.01;
+    if let Some(usual) = usual.filter(|&n| loud[n] > HEARD) { return Some(usual); }
+    (0..loud.len()).filter(|&n| loud[n] > HEARD).max_by(|&a, &b| loud[a].total_cmp(&loud[b]))
+}
+
+/// Records what an output device plays (WASAPI loopback) or what a microphone hears, mixed to mono.
 /// `going` is told the loudness about ten times a second and ends the recording by answering false.
 #[cfg(windows)]
 pub(crate) fn capture(ear: Ear, seconds: u32, mut going: impl FnMut(f32) -> bool) -> Result<(Vec<f32>, u32), String> {
@@ -113,7 +142,8 @@ pub(crate) fn capture(ear: Ear, seconds: u32, mut going: impl FnMut(f32) -> bool
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         let enumerator: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).map_err(failed)?;
         let device = match ear {
-            Ear::Computer => enumerator.GetDefaultAudioEndpoint(eRender, eConsole),
+            Ear::Computer("") => sounding(&enumerator).map_or_else(|| enumerator.GetDefaultAudioEndpoint(eRender, eConsole), Ok),
+            Ear::Computer(id) => enumerator.GetDevice(&windows::core::HSTRING::from(id)).or_else(|_| enumerator.GetDefaultAudioEndpoint(eRender, eConsole)),
             Ear::Microphone("") => enumerator.GetDefaultAudioEndpoint(eCapture, eConsole),
             // A microphone that has been unplugged gives way to the usual one.
             Ear::Microphone(id) => enumerator.GetDevice(&windows::core::HSTRING::from(id)).or_else(|_| enumerator.GetDefaultAudioEndpoint(eCapture, eConsole)),
@@ -251,6 +281,14 @@ mod tests {
         assert!(samples.iter().all(|s| s.unsigned_abs() >= 32_000));
         assert_eq!(base64::engine::general_purpose::STANDARD.decode(to_payload(&[0.25; 16_000], 16_000)).unwrap().len(), 32_000);
         assert_eq!(to_payload(&[], 48_000), "");
+    }
+
+    #[test]
+    fn the_output_that_sounds_is_listened_to() {
+        assert_eq!(loudest(&[0.0, 0.0], Some(0)), None);
+        assert_eq!(loudest(&[0.0, 2.0, 5.0], Some(0)), Some(2));
+        assert_eq!(loudest(&[1.0, 9.0], Some(0)), Some(0));
+        assert_eq!(loudest(&[0.0, 9.0], None), Some(1));
     }
 
     #[test]
