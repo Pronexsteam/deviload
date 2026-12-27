@@ -299,6 +299,9 @@ void System::reveal(const QString &file) const {
 #include <wrl/client.h>
 // When the usual card was too slow last time and there is another one, that one is taken: see pace.h.
 void chooseCard(const QString &file) {
+  // Windows slows down a program whose window is small or covered; music needs its clock there too.
+  PROCESS_POWER_THROTTLING_STATE power{PROCESS_POWER_THROTTLING_CURRENT_VERSION, PROCESS_POWER_THROTTLING_EXECUTION_SPEED | PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION, 0};
+  SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &power, sizeof power);
   if (qEnvironmentVariableIsSet("QT_D3D_ADAPTER_INDEX")) return;
   QFile kept(file);
   if (!kept.open(QIODevice::ReadOnly)) return;
