@@ -4298,7 +4298,7 @@ mod engine_tests {
         assert!((video_duration(&render(&mixed_cuts, "mixed.mp4", None).unwrap()).unwrap() - 2.5).abs() < 0.25);
         let gif_cuts = ProjectExport { format: "gif".into(), ..mixed_cuts };
         assert!(fs::metadata(render(&gif_cuts, "mixed.gif", None).unwrap()).unwrap().len() > 1000);
-        assert!(ClipLook { transition: "spin".into(), ..ClipLook::default() }.validate().is_err());
+        assert!(ClipLook { transition: "nowhere".into(), ..ClipLook::default() }.validate().is_err());
         // Music under a muted clip, a GIF and an MP3.
         let music_file = dir.path().join("tone.mp3");
         let tone = command(&ffmpeg).args(["-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "sine=frequency=220:duration=1", "-c:a", "libmp3lame"])
