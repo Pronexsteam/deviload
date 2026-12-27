@@ -18,7 +18,7 @@ Item {
     readonly property var names: { const all = new Fast.Map(); for (const item of map.values()) { const name = key(item.title, item.artists[0]); if (name) all.set(name, item) } return all }
     readonly property var all: Array.from(map.values())
     function tidy(text) { return String(text ?? "").toLowerCase().replace(/ё/g, qsTr("е")).replace(/[([].*?[)\]]/g, " ").replace(/[^a-zа-я0-9\u00c0-\u024f\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af]+/g, " ").trim() }
-    function key(title, artist) { const a = tidy(artist), t = tidy(title); return a && t ? a + "|" + t : "" }
+    function key(title, artist) { const a = tidy(artist), t = tidy(title); return a && t ? a + "|" + t + Near.kind(title) : "" }
     /// The song on this computer: the same one, or the same recording by name and length.
     function twin(item) {
         if (!item) return null
@@ -109,7 +109,7 @@ Item {
     function news(found) {
         const saved = found?.saved, liked = Array.from(saved?.favorites ?? []).filter(item => item?.kind === "song" && item.id && item.title && !Music.likedIds.has(item.id))
         const lists = Array.from(saved?.playlists ?? []).map(list => {
-            const songs = Array.from(list.items ?? []).filter(item => item?.kind === "song" && item.id && item.title), mine = Music.lists.find(one => one.id === list.id || one.title === list.name)
+            const songs = Array.from(list.items ?? []).filter(item => item?.kind === "song" && item.id && item.title), mine = Music.lists.find(one => one.id === list.id) ?? Music.lists.find(one => one.title === list.name)
             const known = new Fast.Set((mine?.songs ?? []).map(item => item.id))
             return { id: list.id, title: String(list.name).slice(0, 160), mine: mine, songs: songs.filter(item => !known.has(item.id)) }
         }).filter(list => list.songs.length || !list.mine)

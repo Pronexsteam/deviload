@@ -1,5 +1,6 @@
 import QtQuick
 import "region.mjs" as Region
+import "fast.mjs" as Fast
 // Anything from the catalogue: an album, artist, playlist, mix, chart or mood.
 Page {
     id: root
@@ -12,10 +13,12 @@ Page {
     numbered: whole && songs.length > 1 && songs.every(one => (one.image || "") === (songs[0].image || ""))
     readonly property bool artist: where.sort === "artist" || /^UC/.test(where.value ?? "") && !where.params
     readonly property bool whole: where.kind === "browse" && !artist && !/^FE/.test(where.value ?? "") && songs.length > 0
+    // Albums can share a name: the one in the library is known by its songs.
+    readonly property var ids: new Fast.Set(songs.map(one => one.id))
     extra: artist ? following : whole ? taking : null
     Component { id: following; Pill { readonly property bool on: Follow.follows(root.where.value); name: on ? "check" : "bell"; label: on ? qsTr("Вы следите") : qsTr("Следить за новым"); onClicked: Follow.turn({ id: root.where.value, title: root.title, image: root.image }) } }
     Component { id: taking; Row { spacing: 10
-        Pill { readonly property var mine: Music.lists.find(one => one.title === root.title); name: mine ? "check" : "plus"; label: mine ? qsTr("В библиотеке") : qsTr("В библиотеку"); onClicked: { if (mine) return Ui.open("own", { id: mine.id }); const id = Music.newList(root.title, root.songs.map(Music.plain)); if (/^VL/.test(root.where.value)) Bring.adopt(id, "list:" + root.where.value.slice(2), root.songs); Music.said("«" + root.title + qsTr("» теперь в ваших плейлистах")) } }
+        Pill { readonly property var mine: Music.lists.find(one => one.title === root.title && one.songs.some(song => root.ids.has(song.id))); name: mine ? "check" : "plus"; label: mine ? qsTr("В библиотеке") : qsTr("В библиотеку"); onClicked: { if (mine) return Ui.open("own", { id: mine.id }); const id = Music.newList(root.title, root.songs.map(Music.plain)); if (/^VL/.test(root.where.value)) Bring.adopt(id, "list:" + root.where.value.slice(2), root.songs); Music.said("«" + root.title + qsTr("» теперь в ваших плейлистах")) } }
         Pill { name: "load"; label: Perks.saving.length ? qsTr("Осталось скачать: ") + Perks.saving.length : qsTr("Скачать"); onClicked: Perks.saving.length ? Perks.stopSaving() : Perks.saveAll(root.songs) } } }
     Component.onCompleted: read()
     onRetry: { asked = false; broken = false; read() }

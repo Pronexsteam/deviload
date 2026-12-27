@@ -50,8 +50,8 @@ Flickable {
     Column {
         id: column
         y: Ui.head - 12; width: root.width - over_ - 24; readonly property real over_: root.over; spacing: 24
-        // Reckoned so that the first shelf is seen whole: the player, the tiles, the shelf and the gaps take 520.
-        Scene { id: scene; stage: root.stage; opacity: root.contentY < y + height + 90 ? 1 : 0; width: parent.width; height: Math.max(300, Math.min(460, root.height - 520)) }
+        // Reckoned so that the first shelf is seen whole: the player, the tiles, the thanks, the shelf and the gaps take 600.
+        Scene { id: scene; stage: root.stage; opacity: root.contentY < y + height + 90 ? 1 : 0; width: parent.width; height: Math.max(300, Math.min(460, root.height - 600)) }
         // Where to begin.
         Grid {
             id: doors
@@ -90,6 +90,7 @@ Flickable {
                 StoryRing { anchors.centerIn: parent; side: 44; days: 7; picture: Music.picture(root.week.image, 120) } }
             Way { visible: !(root.week.minutes > 0); icon: "more"; name: qsTr("Возможности"); note: qsTr("Звук, комнаты, пульт…"); onClicked: Ui.open("more") }
         }
+        Thanks { width: parent.width }
         Shelf { visible: items.length > 0; port: root; above: column.y; width: parent.width; section: ({ title: qsTr("Недавно слушали"), items: root.recent }) }
         Shelf { visible: items.length > 0; port: root; above: column.y; width: parent.width; section: ({ title: qsTr("Новое у ваших артистов"), items: Follow.fresh.slice(0, 20) }) }
         Repeater { model: root.shelves; Shelf { port: root; above: column.y; required property var modelData; width: column.width; section: modelData } }

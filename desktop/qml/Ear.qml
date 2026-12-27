@@ -8,6 +8,8 @@ Popup {
     property int turn: 0
     property bool paused: false        // our own music waits while we listen
     property int from: Math.max(0, Math.min(1, Store.get("earFrom") ?? 0))     // computer, microphone, file
+    property string output: ""        // which speakers are listened to; empty: the ones that sound
+    onOutputChanged: { past = false; if (opened) listen() }
     property bool past: false          // the list of found songs is shown
     property real loud: 0
     property var heard: Array.from(Store.get("heard") ?? [])
@@ -27,7 +29,7 @@ Popup {
         const mine = ++turn, me = root      // an answer that comes when the window is gone finds no turn
         found = null; state_ = "listening"
         if (Music.playing) { Music.toggle(); paused = true }
-        Core.call("listen", { from: from === 1 ? "microphone" : "computer", device: Music.mic }, (sound, error) => {
+        Core.call("listen", { from: from === 1 ? "microphone" : "computer", device: from === 1 ? Music.mic : output }, (sound, error) => {
             if (me?.turn !== mine) return
             loud = 0
             if (!sound) { state_ = /Nothing is playing/.test(error) ? "none" : "error"; return }
@@ -71,20 +73,22 @@ Popup {
     contentItem: Item {
         Press { anchors.right: parent.right; anchors.rightMargin: 16; y: 18; name: "close"; tip: qsTr("Закрыть"); onClicked: root.close(); z: 2 }
         Chips { x: 22; y: 20; labels: [qsTr("Компьютер"), qsTr("Микрофон"), qsTr("Файл")]; at: root.past ? -1 : root.from; onPicked: index => root.choose(index) }
-        // Which microphone listens: the same choice as in the settings.
+        // Which microphone listens, the same choice as in the settings, or which speakers are listened to.
         Item {
             id: which
             readonly property var usual: Music.mics.find(one => one.usual)
-            readonly property string named: Music.micName || usual?.name || qsTr("нет микрофона")
+            readonly property bool micro: root.from === 1
+            readonly property string named: !micro ? Music.speakers.find(one => one.id === root.output)?.name ?? qsTr("Где звучит") : Music.micName || usual?.name || qsTr("нет микрофона")
             z: 2; y: 70; anchors.horizontalCenter: parent.horizontalCenter; height: 34; width: Math.min(400, said.implicitWidth + 74)
-            visible: opacity > 0; opacity: root.from === 1 && !root.past ? 1 : 0; Behavior on opacity { NumberAnimation { duration: 180 } }
-            Accessible.role: Accessible.Button; Accessible.name: qsTr("Микрофон") + ": " + named; Accessible.onPressAction: pick()
+            visible: opacity > 0; opacity: (micro || root.from === 0 && Qt.platform.os === "windows" && Music.speakers.length > 1) && !root.past ? 1 : 0; Behavior on opacity { NumberAnimation { duration: 180 } }
+            Accessible.role: Accessible.Button; Accessible.name: (micro ? qsTr("Микрофон") : qsTr("Колонки")) + ": " + named; Accessible.onPressAction: pick()
             function pick() {
+                if (!micro) return Ui.menu(null, { choices: () => [[root.output ? "" : "check", qsTr("Где звучит"), () => root.output = ""]].concat(Music.speakers.map(one => [one.id === root.output ? "check" : "", one.name, () => root.output = one.id])) }, mapToItem(null, width / 2 - 134, height + 6))
                 const row = one => [one.id === Music.mic ? "check" : "", one.name, () => Music.mic = one.id]
                 Ui.menu(null, { choices: () => [[Music.micName ? "" : "check", qsTr("Как в системе"), () => Music.mic = ""]].concat(Music.mics.map(row)) }, mapToItem(null, width / 2 - 134, height + 6))
             }
             Gem { anchors.fill: parent; radius: 17; hand: near_; press: hit }
-            Icon { x: 14; anchors.verticalCenter: parent.verticalCenter; name: "mic"; side: 16 }
+            Icon { x: 14; anchors.verticalCenter: parent.verticalCenter; name: which.micro ? "mic" : "sound"; side: 16 }
             Text { id: said; x: 38; width: parent.width - 74; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight; text: which.named; color: Ui.ink; font.pixelSize: 13; font.weight: Font.Medium; textFormat: Text.PlainText }
             Icon { anchors.right: parent.right; anchors.rightMargin: 14; anchors.verticalCenter: parent.verticalCenter; anchors.verticalCenterOffset: 1; name: "s-down-0"; side: 9; ink: "soft" }
             HoverHandler { id: near_; cursorShape: Qt.PointingHandCursor }
@@ -94,7 +98,7 @@ Popup {
             anchors.fill: parent; opacity: root.past ? 0 : 1; visible: opacity > 0; scale: root.past ? 0.95 : 1
             Behavior on opacity { NumberAnimation { duration: 200 } } Behavior on scale { NumberAnimation { duration: 280; easing.type: Easing.OutCubic } }
             Item {
-                y: root.from === 1 ? 100 : 84; width: 220; height: 220; anchors.horizontalCenter: parent.horizontalCenter
+                y: which.visible ? 100 : 84; width: 220; height: 220; anchors.horizontalCenter: parent.horizontalCenter
                 Behavior on y { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
                 Repeater {
                     model: 4

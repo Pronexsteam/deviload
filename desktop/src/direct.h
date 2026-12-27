@@ -18,4 +18,6 @@ public:
   bool start(const std::wstring &device, int rate, Render render, std::string &trouble);
   int bits() const;                  // how deep the device takes a sample
   static bool takes(const std::wstring &device, int rate);
+  /// Whether the device lets a stream of the mixer be set up. Qt ends the whole program when it does not, so it is asked first.
+  static bool safe(const std::wstring &device);
 };

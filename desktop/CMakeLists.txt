@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(DevilMusic VERSION 2.20.2 LANGUAGES CXX)
+project(DevilMusic VERSION 2.21.0 LANGUAGES CXX)
 find_package(Qt6 6.9 REQUIRED COMPONENTS Quick QuickControls2 Multimedia ShaderTools Svg Network)
 # Drawing off the screen (src/painter.cpp) speaks to Qt's own graphics layer.
 find_package(Qt6 6.9 REQUIRED COMPONENTS GuiPrivate)

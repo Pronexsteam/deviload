@@ -36,3 +36,11 @@ export function beyond(items, own) {
   const ids = new Set(own.map(one => one.id)), key = one => plain(one.title) + "|" + plain((one.artists ?? [])[0]), names = new Set(own.map(key));
   return items.filter(item => item.kind !== "song" || !ids.has(item.id) && !names.has(key(item)));
 }
+
+const KINDS = [["live", /\blive\b|концерт|en vivo|en directo/], ["remix", /\bremix\b|\brmx\b|ремикс/], ["acoustic", /\bacoustic\b|\bunplugged\b|акустич|acústic/], ["instrumental", /\binstrumental\b|\bkaraoke\b|инструментал|караоке|минус/], ["demo", /\bdemo\b|демо/],
+  ["cover", /\bcover\b|кавер/], ["slow", /\bslowed\b/], ["fast", /\bsped up\b|\bnightcore\b/], ["edit", /\bedit\b|\bextended\b/], ["clean", /\bclean\b/]];
+/// Which take of a song its title names in brackets or after a dash: a concert is not the record, though they share the name.
+export function kind(title) {
+  const text = String(title ?? "").toLowerCase(), said = (text.match(/[([][^)\]]*[)\]]?|\s[-–—]\s.*$/g) ?? []).join(" ");
+  return KINDS.filter(one => one[1].test(said)).map(one => "|" + one[0]).join("");
+}

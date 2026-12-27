@@ -162,6 +162,7 @@ Item {
                 // ---- Ready ways: a press takes the link from the clipboard, or says which one is wanted
                 Recipes { visible: root.fresh && !Loads.text; width: parent.width; items: Loads.wishes; at: Loads.wished
                     onPicked: index => { Loads.want(Loads.wishes[index].id); if (!Loads.wish) return; if (!root.offer || !root.put(root.offer)) root.wanted() } }
+                Thanks { visible: root.fresh && !Loads.text; width: parent.width }
                 // ---- Channels that are followed
                 Column { visible: root.name === "follow" && Loads.watched.length > 0; width: parent.width; spacing: 8
                     Repeater { model: root.name === "follow" ? Loads.watched : []
