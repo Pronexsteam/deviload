@@ -95,6 +95,16 @@ Item {
     Deck { id: two }
     // An empty source lets go of the network at once.
     function hush(player) { player.stop(); player.source = "" }
+    /// The file is wanted by somebody else: it is let go, the song keeps its place and goes on from there when asked. True when it was playing.
+    function letGo(address) {
+        // One address may be written in two ways; the path it leads to is one.
+        const same = player => String(player.source) !== "" && System.path(String(player.source)) === System.path(address)
+        if (same(spare)) { unsew(); settle(); hush(spare); spareId = "" }
+        if (!same(deck)) return false
+        const at = position, going = wanted
+        unsew(); settle(); turn++; deckId = ""; wanted = loading = false; hush(deck); position = mark = resumeAt = at
+        return going
+    }
 
     // ---- No silence between two songs: for its last seconds the next one stands right behind this one, and the thread of the
     // sound itself goes over with the last sample, however busy the window is. It only says when that has happened.

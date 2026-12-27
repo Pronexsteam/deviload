@@ -50,11 +50,24 @@ Item {
     Connections { target: Qt.application; function onStateChanged() { if (Qt.application.state === Qt.ApplicationActive) soon.restart() } }
     /// Takes the file of a song off this computer, into the bin. The song stays in the lists and can be downloaded again.
     function erase(item) {
-        const one = twin(item); if (!one || own(one)) return
-        if (!System.trash(one.file)) return Music.said(Music.song?.id === item.id ? qsTr("Сейчас этот файл играет. Включите другую песню и удалите снова") : qsTr("Не получилось удалить файл"))
-        const next = new Fast.Set(Array.from(gone.values())); next.add(one.file); gone = next
-        kept = kept.filter(song => song.file !== one.file); Store.set("kept", kept)
-        Music.said(qsTr("Файл теперь в корзине, песню можно скачать снова"))
+        const one = twin(item); if (!one || own(one) || bin.file) return
+        // The player holds the file of its song open, even on pause.
+        const id = Music.song?.id, going = Music.letGo(String(System.address(one.file)))
+        bin.file = one.file; bin.tries = 0; bin.then = done => {
+            if (done) {
+                const next = new Fast.Set(Array.from(gone.values())); next.add(one.file); gone = next
+                kept = kept.filter(song => song.file !== one.file); Store.set("kept", kept)
+            }
+            if (going && Music.song?.id === id && !Music.wanted) Music.open(true, true)
+            Music.said(done ? qsTr("Файл теперь в корзине, песню можно скачать снова") : qsTr("Не получилось удалить файл"))
+        }
+        bin.triggered()
+    }
+    // The thread that read the file closes it a moment later, so it is asked for a few times.
+    Timer {
+        id: bin; interval: 150
+        property string file; property int tries: 0; property var then: null
+        onTriggered: { const done = System.trash(file); if (!done && ++tries < 10) return restart(); file = ""; const end = then; then = null; end(done) }
     }
     /// Before 2.21 songs of one name were noted on one file. The file itself knows whose it is.
     function settle() {

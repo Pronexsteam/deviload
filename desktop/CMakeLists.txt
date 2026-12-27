@@ -24,7 +24,7 @@ if(WIN32)
   # A new picture alone must also go into the program: the resource compiler does not say what it has read.
   set_source_files_properties(${CMAKE_BINARY_DIR}/deviload.rc PROPERTIES OBJECT_DEPENDS ${CMAKE_SOURCE_DIR}/src/deviload.ico)
   set_source_files_properties(src/system_win.cpp PROPERTIES COMPILE_OPTIONS "/std:c++20;/EHsc")
-  target_link_libraries(DevilMusic PRIVATE windowsapp dwmapi avrt)
+  target_link_libraries(DevilMusic PRIVATE windowsapp dwmapi avrt dbghelp)
 elseif(APPLE)
   enable_language(OBJCXX)
   target_sources(DevilMusic PRIVATE src/system_unix.h src/system_unix.cpp src/direct_none.cpp src/system_mac.mm)
