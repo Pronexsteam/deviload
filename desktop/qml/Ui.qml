@@ -57,6 +57,9 @@ QtObject {
     readonly property var dyes: theme.own ? ownDyes : theme.live ? tinted : null
     // Colours for the sky alone: the buttons keep the theme's own.
     readonly property var washes: dyes ?? ((theme.wash || theme.aura) && coverlight ? tinted : null)
+    // Less that moves: asked for by the listener, or found out by itself when the computer cannot keep up.
+    property bool restful: Store.get("restful") === true
+    readonly property int ease: Math.max(Pace.ease, restful ? 2 : 0)
     function choose(name, value) { Ui[name] = value; Store.set(name, value) }
     function behind(file) {
         saw(null); choose("ownFile", file); choose("dimmed", false); choose("glare", 0)

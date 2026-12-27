@@ -47,6 +47,7 @@ Panel {
     Pill { visible: !!Ui.theme.own; width: parent.width; name: "theme"; label: qsTr("Настроить свою"); onClicked: Ui.open("themes") }
     Panel.Head { text: qsTr("Стекло") }
     Chips { readonly property var all: ["liquid", "matte", "off"]; labels: [qsTr("Жидкое"), qsTr("Матовое"), qsTr("Без стекла")]; at: all.indexOf(Ui.glass); onPicked: index => Ui.choose("glass", all[index]) }
+    Panel.Turn { name: qsTr("Меньше движения"); note: Pace.ease && !Ui.restful ? qsTr("Включилось само: компьютер не успевал рисовать") : qsTr("Включится само, если компьютер не успевает рисовать"); on: Ui.ease > 1; enabled: Ui.restful || Pace.ease < 2; onFlipped: Ui.choose("restful", !Ui.restful) }
     Panel.Turn { name: qsTr("Прятать меню слева"); note: qsTr("Выезжает, когда курсор у края окна"); on: Ui.tucked; onFlipped: Ui.choose("tucked", !Ui.tucked) }
     Panel.Turn { visible: !!(Ui.theme.aura || Ui.theme.wash || Ui.theme.lit); name: qsTr("Свет от обложки"); note: qsTr("Окно берёт цвета играющей песни"); on: Ui.coverlight; onFlipped: Ui.choose("coverlight", !Ui.coverlight) }
 }

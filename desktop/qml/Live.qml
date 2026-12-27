@@ -5,7 +5,7 @@ import QtMultimedia
 Item {
     id: root
     required property var stage
-    readonly property bool wished: Ui.living !== "off" && stage.awake && stage.gazing && Music.playing
+    readonly property bool wished: Ui.living !== "off" && Ui.ease < 2 && stage.awake && stage.gazing && Music.playing
     property string songId: ""
     property var known: ({})           // what was found for each song this evening
     property var now: null             // { url, at }: at is where the loop of a clip begins

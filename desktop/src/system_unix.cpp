@@ -102,3 +102,5 @@ bool System::install(const QString &setup) const {
   clear(old);
   return true;
 }
+
+void chooseCard(const QString &) {}

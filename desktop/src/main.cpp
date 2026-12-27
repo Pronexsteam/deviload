@@ -1,4 +1,5 @@
 // DevilMusic: the player's window. Qt draws and plays; music-core.exe finds the music.
+#include "pace.h"
 #include "build.h"
 #include "beat.h"
 #include "core.h"
@@ -112,6 +113,7 @@ int main(int argc, char **argv) {
   const qsizetype place = early.indexOf("--data");
   const QString root = place >= 0 && place + 1 < early.size() ? QDir(early[place + 1]).absolutePath() : QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/DevilMusic";
   Size size(root + "/size");
+  chooseCard(root + "/drawing.txt");
   QGuiApplication app(argc, argv);
   app.setApplicationName("DevilMusic");
   app.setDesktopFileName("deviload");
@@ -155,6 +157,8 @@ int main(int argc, char **argv) {
   QCoreApplication::installTranslator(tongue);
   context->setContextProperty("uiLanguage", tongue->name);
   context->setContextProperty("Store", store);
+  auto *pace = new Pace(root + "/drawing.txt", store->get("ease").toInt(), &app);
+  context->setContextProperty("Pace", pace);
   context->setContextProperty("Core", new Core(&engine, data, &engine));
   auto *sound = new Sound(&app);   // outlives the players
   context->setContextProperty("Sound", sound);
@@ -171,6 +175,7 @@ int main(int argc, char **argv) {
   engine.loadFromModule("DevilMusic", "Main");
   if (engine.rootObjects().isEmpty()) return 1;
   auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+  pace->attach(window);
   system->attach(window->winId());
   QObject::connect(&door, &QLocalServer::newConnection, window, [&] {
     delete door.nextPendingConnection();
