@@ -194,6 +194,7 @@ jobs:
           - { from: 2.19.0, before: window }
           - { from: 2.19.0, before: silent }
           - { from: 2.20.1, before: window }
+          - { from: 2.20.2, before: window }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4

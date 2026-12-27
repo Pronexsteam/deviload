@@ -85,6 +85,7 @@ mod app_update;
 #[cfg(feature = "music-core")]
 mod old_storage;
 mod download_recovery;
+mod lanes;
 mod heal;
 mod media_server;
 mod model;
@@ -95,7 +96,7 @@ mod settings_backup;
 use model::{Job, Options};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::{HashMap, HashSet}, fs, io::{BufRead, BufReader, Read, Write}, path::{Path, PathBuf},
+    collections::{HashMap, HashSet, VecDeque}, fs, io::{BufRead, BufReader, Read, Write}, path::{Path, PathBuf},
     process::{Command, Stdio}, sync::{Arc, Mutex, OnceLock, atomic::{AtomicBool, Ordering}, mpsc},
     thread, time::Duration,
 };
@@ -370,6 +371,57 @@ fn run_queue(engine: &Engine, observe: impl Fn(bool)) {
     }
 }
 
+/// What tells one list from another: the site's own mark when the link has it, and the link itself otherwise.
+fn list_mark(link: &str) -> String {
+    url::Url::parse(link).ok().and_then(|url| url.query_pairs().find(|(name, _)| name == "list").map(|(_, id)| id.into_owned())).unwrap_or_else(|| link.trim_end_matches('/').to_owned())
+}
+
+/// The ending the folder's name needs, "" is never answered: None when the plain name is free or already this list's.
+fn own_folder(plain: &Path, taken: &[(bool, PathBuf)]) -> Option<String> {
+    let same = |a: &Path, b: &Path| if cfg!(windows) { a.to_string_lossy().replace('/', "\\").eq_ignore_ascii_case(&b.to_string_lossy().replace('/', "\\")) } else { a == b };
+    let ending = |n: usize| if n == 1 { String::new() } else { format!(" ({n})") };
+    let folder = |n: usize| { let mut name = plain.as_os_str().to_owned(); name.push(ending(n)); PathBuf::from(name) };
+    let whose = |n: usize| { let mut all = taken.iter().filter(|(_, dir)| same(dir, &folder(n))).map(|(mine, _)| *mine).peekable(); all.peek().is_some().then(|| all.any(|mine| mine)) };
+    let n = (1..100).find(|&n| whose(n) == Some(true)).or_else(|| (1..100).find(|&n| whose(n).is_none()))?;
+    (n > 1).then(|| ending(n))
+}
+
+fn rename_list(args: &mut [String], ending: &str) {
+    for arg in args { if arg.contains("%(playlist_title)s/") { *arg = arg.replace("%(playlist_title)s/", &format!("%(playlist_title)s{ending}/")); } }
+}
+
+/// One yt-dlp of a download: a whole link, or a part of a playlist.
+struct Lane { lane: usize, args: Vec<String>, child: std::process::Child, lines: mpsc::Receiver<String>, readers: Vec<thread::JoinHandle<()>> }
+
+impl Lane {
+    fn start(exe: &Path, lane: usize, args: Vec<String>) -> Result<Self, String> {
+        let mut cmd = ytdlp_command(exe);
+        cmd.args(&args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        #[cfg(unix)] {
+            use std::os::unix::process::CommandExt;
+            cmd.process_group(0);
+        }
+        let mut child = cmd.spawn().map_err(|e| e.to_string())?;
+        crate::child_job::bind(&child);
+        let (tx, lines) = mpsc::sync_channel::<String>(256);
+        let tx_err = tx.clone();
+        let (stdout, stderr) = (child.stdout.take().unwrap(), child.stderr.take().unwrap());
+        let readers = vec![
+            thread::spawn(move || for line in BufReader::new(stdout).lines().map_while(Result::ok) { if tx.send(line).is_err() { break; } }),
+            thread::spawn(move || for line in BufReader::new(stderr).lines().map_while(Result::ok) { if tx_err.send(line).is_err() { break; } }),
+        ];
+        Ok(Self { lane, args, child, lines, readers })
+    }
+    fn join(&mut self) { for reader in self.readers.drain(..) { let _ = reader.join(); } }
+    /// Stops it now. What it still says is let go, so that nobody waits for a full pipe.
+    fn end(&mut self) {
+        kill_tree(self.child.id());
+        let _ = self.child.kill(); let _ = self.child.wait();
+        for _ in self.lines.iter() {}
+        self.join();
+    }
+}
+
 impl Engine {
     fn persist(&self, d: &mut Snapshot) {
         if let Err(e) = save(&self.dir, d) { d.warning = format!("Could not save the queue: {e}"); }
@@ -384,7 +436,7 @@ impl Engine {
         let mut d = self.data.lock().unwrap();
         let Snapshot { jobs, rate_limits, .. } = &mut *d;
         if let Some(j) = jobs.iter_mut().find(|j| j.id == id) {
-            j.pid = None;
+            j.pid = None; j.pids.clear();
             if j.status == "pausing" { j.status = "paused".into(); }
             else if j.status == "cancelling" || self.shutdown.load(Ordering::Relaxed) { j.status = "cancelled".into(); }
             else {
@@ -558,11 +610,29 @@ impl Engine {
             let _ = fs::write(&path, kept);
         }
     }
+    /// Two different lists can have one name ("Greatest Hits"). The second one gets a folder of its own, "Greatest Hits (2)",
+    /// and keeps it. None while the plain name serves. The site is asked only when there is somebody to be mistaken for.
+    fn list_folder(&self, job: &Job, exe: &Path, args: &[String]) -> Option<String> {
+        if !job.options.playlist || job.options.folder_rule == "server" { return None; }
+        let own = list_mark(&job.url);
+        let taken: Vec<(bool, PathBuf)> = self.data.lock().unwrap().jobs.iter().filter(|j| j.options.playlist && j.options.folder == job.options.folder)
+            .flat_map(|j| { let mine = list_mark(&j.url) == own; j.downloads.iter().filter_map(move |[_, file]| Path::new(file).parent().map(|dir| (mine, dir.to_path_buf()))) })
+            .collect::<HashSet<_>>().into_iter().collect();
+        if !taken.iter().any(|(mine, _)| !mine) { return None; }
+        let name = args.iter().rposition(|arg| arg == "-o").and_then(|at| args.get(at + 1))?;
+        let mut cmd = ytdlp_command(exe);
+        cmd.args(["--ignore-config", "--flat-playlist", "--playlist-items", "1", "--skip-download", "--no-warnings", "-O", "filename", "-P", &job.options.folder, "-o", name]);
+        apply_auth(&mut cmd, job.options.clone(), &job.url, &self.dir);
+        let said = engine_update::json_output_large(cmd.arg("--").arg(&job.url), Duration::from_secs(60)).ok()?;
+        let plain = PathBuf::from(String::from_utf8_lossy(&said.stdout).lines().next()?.trim()).parent()?.to_path_buf();
+        own_folder(&plain, &taken)
+    }
     fn download(&self, job: &Job) -> Result<(), String> {
         if job.options.download_engine == "gallery-dl" { return gallery::download(self, job); }
         if job.options.archive && job.options.clip_start.is_none() { self.forget_deleted(job); }
         let exe = binary("yt-dlp")?;
-        let args = download_args(job, &self.dir)?;
+        let mut args = download_args(job, &self.dir)?;
+        if let Some(folder) = self.list_folder(job, &exe, &args) { rename_list(&mut args, &folder); }
         let auth = resolve_auth(job.options.clone(), &job.url, &self.dir);
         if url::Url::parse(&job.url).ok().and_then(|url| url.host_str().map(str::to_owned)).is_some_and(|host| SITES[1].matches(&host)) && !auth.cookies.is_empty() {
             if let Ok(text) = fs::read_to_string(&auth.cookies) {
@@ -575,61 +645,75 @@ impl Engine {
             }
         }
         fs::create_dir_all(&job.options.folder).map_err(|e| e.to_string())?;
-        let mut cmd = ytdlp_command(&exe);
-        cmd.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
-        #[cfg(unix)] {
-            use std::os::unix::process::CommandExt;
-            cmd.process_group(0);
-        }
-        let mut child = cmd.spawn().map_err(|e| e.to_string())?;crate::child_job::bind(&child);
-        {
+        // A playlist runs in lanes; anything else is one lane with its arguments as they are.
+        let share = || {
+            let d = self.data.lock().unwrap();
+            let clock_now = download_recovery::clock();
+            let busy: Vec<&Job> = d.jobs.iter().filter(|j| j.id != job.id && (["running", "cancelling", "pausing"].contains(&j.status.as_str()) || ready_to_download(j, &d.rate_limits, now_seconds(), clock_now))).collect();
+            let lists = busy.iter().filter(|j| j.options.playlist).count();
+            lanes::allowed(d.parallel, busy.len() - lists, lists + 1)
+        };
+        let of = if job.options.playlist { share() } else { 1 };
+        let mut waiting: VecDeque<(usize, Vec<String>)> = if of == 1 { [(0, args)].into() }
+            else { (0..of).filter_map(|lane| lanes::items(&job.options.playlist_items, lane, of).map(|items| (lane, lanes::narrowed(&args, items)))).collect() };
+        let mut courses = vec![lanes::Course::default(); of];
+        let mut running: Vec<Lane> = vec![];
+        let mut failed: Option<Option<i32>> = None;
+        let hear = |courses: &mut Vec<lanes::Course>, lane: usize, line: &str| {
             let mut d = self.data.lock().unwrap();
-            if let Some(j) = d.jobs.iter_mut().find(|j| j.id == job.id) { j.pid = Some(child.id()); }
-        }
-        let (tx, rx) = mpsc::sync_channel::<String>(256);
-        let tx_err = tx.clone();
-        let stdout = child.stdout.take().unwrap();
-        let stderr = child.stderr.take().unwrap();
-        let out_thread = thread::spawn(move || {
-            for line in BufReader::new(stdout).lines().map_while(Result::ok) { if tx.send(line).is_err() { break; } }
-        });
-        let err_thread = thread::spawn(move || {
-            for line in BufReader::new(stderr).lines().map_while(Result::ok) { if tx_err.send(line).is_err() { break; } }
-        });
+            if let Some(j) = d.jobs.iter_mut().find(|j| j.id == job.id) { if job.options.playlist { lanes::hear(j, courses, lane, line); } else { j.consume(line); } }
+        };
+        let note = |running: &[Lane]| {
+            let mut d = self.data.lock().unwrap();
+            if let Some(j) = d.jobs.iter_mut().find(|j| j.id == job.id) { j.pid = running.first().map(|one| one.child.id()); j.pids = running.iter().skip(1).map(|one| one.child.id()).collect(); }
+        };
         let mut ticked = 0;
-        let status = loop {
-            // Bound each drain so noisy children cannot starve cancellation.
-            for line in rx.try_iter().take(256) {
-                let mut d = self.data.lock().unwrap();
-                if let Some(j) = d.jobs.iter_mut().find(|j| j.id == job.id) { j.consume(&line); }
+        let mut stopping = false;
+        let mut shared = (of, std::time::Instant::now());
+        loop {
+            if of > 1 && shared.1.elapsed() > Duration::from_secs(1) { shared = (share(), std::time::Instant::now()); }
+            while !stopping && running.len() < shared.0 {
+                let Some((lane, args)) = waiting.pop_front() else { break };
+                match Lane::start(&exe, lane, args) {
+                    Ok(one) => { courses[lane].started(); running.push(one); note(&running); }
+                    Err(error) => { for one in &mut running { one.end(); } note(&[]); return Err(error); }
+                }
             }
+            // Another download waits: a lane gives its place up and goes on later from where it was.
+            if !stopping && running.len() > shared.0 {
+                if let Some(mut one) = running.pop() { one.end(); courses[one.lane].ended(false); waiting.push_front((one.lane, one.args)); note(&running); }
+            }
+            // Bound each drain so noisy children cannot starve cancellation.
+            for one in &running { for line in one.lines.try_iter().take(256) { hear(&mut courses, one.lane, &line); } }
             let now = now_seconds();
-            let cancelled = self.shutdown.load(Ordering::Relaxed) || {
+            stopping = self.shutdown.load(Ordering::Relaxed) || {
                 let mut d = self.data.lock().unwrap();
                 d.jobs.iter_mut().find(|j| j.id == job.id).is_some_and(|j| {
                     if j.live && now != ticked { ticked = now; track_recording(j, now); }
                     ["cancelling", "pausing"].contains(&j.status.as_str()) || j.stop_requested
                 })
             };
-            if cancelled { kill_tree(child.id()); let _ = child.kill(); }
-            match child.try_wait() {
-                Ok(Some(status)) => break status,
-                Ok(None) => thread::sleep(Duration::from_millis(100)),
-                Err(e) => {
-                    kill_tree(child.id()); let _ = child.wait();
-                    drop(rx);
-                    let _ = out_thread.join(); let _ = err_thread.join();
-                    return Err(e.to_string());
+            if stopping { waiting.clear(); for one in &mut running { kill_tree(one.child.id()); let _ = one.child.kill(); } }
+            let mut at = 0;
+            while at < running.len() {
+                match running[at].child.try_wait() {
+                    Ok(None) => at += 1,
+                    Ok(Some(status)) => {
+                        let mut one = running.remove(at);
+                        // Read through EOF before deciding success; FFmpeg errors can be the last line.
+                        for line in one.lines.iter() { hear(&mut courses, one.lane, &line); }
+                        one.join();
+                        courses[one.lane].ended(status.success());
+                        if !status.success() { failed = Some(status.code()); }
+                        note(&running);
+                    }
+                    Err(e) => { for one in &mut running { one.end(); } note(&[]); return Err(e.to_string()); }
                 }
             }
-        };
-        // Read through EOF before deciding success; FFmpeg errors can be the last line.
-        for line in rx {
-            let mut d = self.data.lock().unwrap();
-            if let Some(j) = d.jobs.iter_mut().find(|j| j.id == job.id) { j.consume(&line); }
+            if running.is_empty() && waiting.is_empty() { break; }
+            thread::sleep(Duration::from_millis(100));
         }
-        let _ = out_thread.join(); let _ = err_thread.join();
-        if status.success() { return Ok(()); }
+        let Some(code) = failed else { return Ok(()) };
         let stopped = self.data.lock().unwrap().jobs.iter().any(|j| j.id == job.id && j.live && j.stop_requested);
         if let Some(saved) = self.keep_recording(job.id) { return saved; }
         if stopped {
@@ -641,7 +725,7 @@ impl Engine {
             }
             return Err("stopped before anything was recorded".into());
         }
-        let code = status.code().map_or_else(|| "?".to_string(), |code| code.to_string());
+        let code = code.map_or_else(|| "?".to_string(), |code| code.to_string());
         Err(format!("yt-dlp exited with code {code}. See the task log for details."))
     }
     fn stop(&self) {
@@ -650,7 +734,7 @@ impl Engine {
             let mut d = self.data.lock().unwrap();
             let mut pids = vec![];
             for j in &mut d.jobs {
-                if let Some(pid) = j.pid { pids.push(pid); j.status = "interrupted".into(); }
+                if let Some(pid) = j.pid { pids.push(pid); pids.append(&mut j.pids); j.status = "interrupted".into(); }
             }
             self.persist(&mut d);
             pids
@@ -1390,7 +1474,7 @@ fn queue_urls(d: &mut Snapshot, urls: Vec<String>, options: &Options, scheduled_
         if d.jobs.iter().any(|j| j.url == url && same_download(&j.options,options) && ["queued", "running", "cancelling", "pausing", "paused"].contains(&j.status.as_str())) { continue; }
         let next_id = allocate_id(d);
         d.jobs.push(Job { id: next_id, url, options: options.clone(), status: "queued".into(),
-            percent: 0.0, speed: String::new(), file: String::new(), log: vec![], scheduled_at, auto_retry, retry_attempts: 0, archived: 0, healed: vec![], downloads: vec![], bytes: 0, duration: 0.0, channel: String::new(), live: false, live_since: 0, live_limit: 0, recording: String::new(), stop_requested: false, repeat_at: 0, pid: None, hidden_in_queue: false, hidden_in_library: false, library_parent: None, completed_at: 0, eta: 0, stage: String::new() });
+            percent: 0.0, speed: String::new(), file: String::new(), log: vec![], scheduled_at, auto_retry, retry_attempts: 0, archived: 0, healed: vec![], downloads: vec![], bytes: 0, duration: 0.0, channel: String::new(), live: false, live_since: 0, live_limit: 0, recording: String::new(), stop_requested: false, repeat_at: 0, pid: None, pids: vec![], hidden_in_queue: false, hidden_in_library: false, library_parent: None, completed_at: 0, eta: 0, stage: String::new() });
         count += 1;
     }
     count
@@ -1504,7 +1588,7 @@ fn import_legacy_into(legacy: &Path, data: &mut Snapshot, archive_dir: &Path) ->
             let options = Options { quality: legacy_quality(file).into(), archive: false, ..data.options.clone() };
             let next_id = allocate_id(data);
             let mut job = Job { id: next_id, url, options, status: "done".into(), percent: 100.0, speed: String::new(),
-                file: file.into(), log: vec![], scheduled_at: None, auto_retry: false, retry_attempts: 0, archived: 0, healed: vec![], downloads: vec![], bytes: 0, duration: 0.0, channel: String::new(), live: false, live_since: 0, live_limit: 0, recording: String::new(), stop_requested: false, repeat_at: 0, pid: None, hidden_in_queue: false, hidden_in_library: false, library_parent: None, completed_at: 0, eta: 0, stage: String::new() };
+                file: file.into(), log: vec![], scheduled_at: None, auto_retry: false, retry_attempts: 0, archived: 0, healed: vec![], downloads: vec![], bytes: 0, duration: 0.0, channel: String::new(), live: false, live_since: 0, live_limit: 0, recording: String::new(), stop_requested: false, repeat_at: 0, pid: None, pids: vec![], hidden_in_queue: false, hidden_in_library: false, library_parent: None, completed_at: 0, eta: 0, stage: String::new() };
             job.log.push("Moved from Deviload 1.x".into());
             data.jobs.push(job);
 
@@ -1909,7 +1993,7 @@ fn next_recording(job: &Job, id: u64, now: u64) -> Job {
     Job { id, url: job.url.clone(), options: job.options.clone(), status: "queued".into(), percent: 0.0, speed: String::new(),
         file: String::new(), log: vec![], scheduled_at: Some(at), auto_retry: job.auto_retry, retry_attempts: 0, archived: 0, healed: vec![],
         downloads: vec![], bytes: 0, duration: 0.0, channel: String::new(), live: false, live_since: 0, live_limit: job.live_limit,
-        recording: String::new(), stop_requested: false, repeat_at: at, pid: None, hidden_in_queue: false, hidden_in_library: false, library_parent: None, completed_at: 0, eta: 0, stage: String::new() }
+        recording: String::new(), stop_requested: false, repeat_at: at, pid: None, pids: vec![], hidden_in_queue: false, hidden_in_library: false, library_parent: None, completed_at: 0, eta: 0, stage: String::new() }
 }
 
 // Once a second while a live stream records: when it began, how much is on the disk
@@ -3644,7 +3728,7 @@ mod engine_tests {
         let dir = tempfile::tempdir().unwrap();
         let job = |id: u64, status: &str| Job { id, url: String::new(), options: Options::default(), status: status.into(),
             percent: 0.0, speed: String::new(), file: format!("file{id}.mp4"), log: vec![], scheduled_at: None, auto_retry: false,
-            retry_attempts: 0, archived: 0, healed: vec![], downloads: vec![], bytes: 0, duration: 0.0, channel: String::new(), live: false, live_since: 0, live_limit: 0, recording: String::new(), stop_requested: false, repeat_at: 0, pid: None, hidden_in_queue: false, hidden_in_library: false, library_parent: None, completed_at: 0, eta: 0, stage: String::new() };
+            retry_attempts: 0, archived: 0, healed: vec![], downloads: vec![], bytes: 0, duration: 0.0, channel: String::new(), live: false, live_since: 0, live_limit: 0, recording: String::new(), stop_requested: false, repeat_at: 0, pid: None, pids: vec![], hidden_in_queue: false, hidden_in_library: false, library_parent: None, completed_at: 0, eta: 0, stage: String::new() };
         let engine = Engine { dir: dir.path().into(), data: Arc::new(Mutex::new(Snapshot {
             jobs: vec![job(1, "done"), job(2, "done"), job(3, "error"), job(4, "running")], ..Snapshot::default() })),
             shutdown: Arc::new(AtomicBool::new(false)) };
@@ -3857,7 +3941,7 @@ mod engine_tests {
         assert_eq!(pick("https://example.com/v"), None);
         // A download in the account mode never hands the YouTube session to Instagram.
         let job = Job { id: 1, url: "https://www.tiktok.com/@a/video/1".into(), options: Options { cookies_account: true, cookies: session_file(dir.path()).to_string_lossy().into(), ..Options::default() },
-            status: "queued".into(), percent: 0.0, speed: String::new(), file: String::new(), log: vec![], scheduled_at: None, auto_retry: false, retry_attempts: 0, archived: 0, healed: vec![], downloads: vec![], bytes: 0, duration: 0.0, channel: String::new(), live: false, live_since: 0, live_limit: 0, recording: String::new(), stop_requested: false, repeat_at: 0, pid: None, hidden_in_queue: false, hidden_in_library: false, library_parent: None, completed_at: 0, eta: 0, stage: String::new() };
+            status: "queued".into(), percent: 0.0, speed: String::new(), file: String::new(), log: vec![], scheduled_at: None, auto_retry: false, retry_attempts: 0, archived: 0, healed: vec![], downloads: vec![], bytes: 0, duration: 0.0, channel: String::new(), live: false, live_since: 0, live_limit: 0, recording: String::new(), stop_requested: false, repeat_at: 0, pid: None, pids: vec![], hidden_in_queue: false, hidden_in_library: false, library_parent: None, completed_at: 0, eta: 0, stage: String::new() };
         if let Ok(args) = download_args(&job, dir.path()) { assert!(!args.contains(&"--cookies".to_string()), "{args:?}"); }
     }
     #[test]
@@ -3878,7 +3962,7 @@ mod engine_tests {
         assert!(!huge.ready);
         let duplicate = Job { id: 1, url: "https://example.com/video".into(), options: options.clone(),
             status: "done".into(), percent: 100.0, speed: String::new(), file: String::new(),
-            log: vec![], scheduled_at: None, auto_retry: false, retry_attempts: 0, archived: 0, healed: vec![], downloads: vec![], bytes: 0, duration: 0.0, channel: String::new(), live: false, live_since: 0, live_limit: 0, recording: String::new(), stop_requested: false, repeat_at: 0, pid: None, hidden_in_queue: false, hidden_in_library: false, library_parent: None, completed_at: 0, eta: 0, stage: String::new() };
+            log: vec![], scheduled_at: None, auto_retry: false, retry_attempts: 0, archived: 0, healed: vec![], downloads: vec![], bytes: 0, duration: 0.0, channel: String::new(), live: false, live_since: 0, live_limit: 0, recording: String::new(), stop_requested: false, repeat_at: 0, pid: None, pids: vec![], hidden_in_queue: false, hidden_in_library: false, library_parent: None, completed_at: 0, eta: 0, stage: String::new() };
         let report = check_preflight("https://example.com/video", &options, None, &[duplicate]).unwrap();
         assert!(report.warnings.iter().any(|warning| warning.contains("history")));
     }
@@ -3917,7 +4001,7 @@ mod engine_tests {
     #[test]
     fn a_daily_recording_comes_back_at_the_same_time() {
         let mut job = Job { id: 3, url: "https://u.peg.tv/s/x".into(), options: Options::default(), status: "done".into(), percent: 100.0, speed: String::new(),
-            file: "/v/rec.mp4".into(), log: vec!["x".into()], scheduled_at: None, auto_retry: true, retry_attempts: 1, archived: 0, healed: vec![], downloads: vec![], bytes: 9, duration: 9.0, channel: "AOC".into(), live: true, live_since: 5, live_limit: 3600, recording: "/v/rec.mp4".into(), stop_requested: true, repeat_at: 0, pid: None,
+            file: "/v/rec.mp4".into(), log: vec!["x".into()], scheduled_at: None, auto_retry: true, retry_attempts: 1, archived: 0, healed: vec![], downloads: vec![], bytes: 9, duration: 9.0, channel: "AOC".into(), live: true, live_since: 5, live_limit: 3600, recording: "/v/rec.mp4".into(), stop_requested: true, repeat_at: 0, pid: None, pids: vec![],
             hidden_in_queue: false, hidden_in_library: false, library_parent: None, completed_at: 0, eta: 0, stage: String::new() };
         job.repeat_at = 1000;
         let next = next_recording(&job, 9, 500);
@@ -3930,7 +4014,7 @@ mod engine_tests {
     #[test]
     fn a_daily_recording_repeats_unless_it_was_cancelled() {
         let mut job = Job { id: 3, url: "https://u.peg.tv/s/x".into(), options: Options::default(), status: "done".into(), percent: 0.0, speed: String::new(),
-            file: String::new(), log: vec![], scheduled_at: None, auto_retry: false, retry_attempts: 0, archived: 0, healed: vec![], downloads: vec![], bytes: 0, duration: 0.0, channel: String::new(), live: true, live_since: 5, live_limit: 0, recording: "/v/rec.mp4".into(), stop_requested: false, repeat_at: 1000, pid: None,
+            file: String::new(), log: vec![], scheduled_at: None, auto_retry: false, retry_attempts: 0, archived: 0, healed: vec![], downloads: vec![], bytes: 0, duration: 0.0, channel: String::new(), live: true, live_since: 5, live_limit: 0, recording: "/v/rec.mp4".into(), stop_requested: false, repeat_at: 1000, pid: None, pids: vec![],
             hidden_in_queue: false, hidden_in_library: false, library_parent: None, completed_at: 0, eta: 0, stage: String::new() };
         assert!(queues_next_recording(&job));
         job.status = "error".into();
@@ -3951,7 +4035,7 @@ mod engine_tests {
         fs::write(&two, b"b").unwrap();
         let path = |file: &Path| file.to_string_lossy().into_owned();
         let mut job = Job { id: 1, url: String::new(), options: Options::default(), status: "done".into(), percent: 100.0, speed: String::new(),
-            file: path(&two), log: vec![], scheduled_at: None, auto_retry: false, retry_attempts: 0, archived: 0, healed: vec![], downloads: vec![], bytes: 0, duration: 0.0, channel: String::new(), live: false, live_since: 0, live_limit: 0, recording: String::new(), stop_requested: false, repeat_at: 0, pid: None,
+            file: path(&two), log: vec![], scheduled_at: None, auto_retry: false, retry_attempts: 0, archived: 0, healed: vec![], downloads: vec![], bytes: 0, duration: 0.0, channel: String::new(), live: false, live_since: 0, live_limit: 0, recording: String::new(), stop_requested: false, repeat_at: 0, pid: None, pids: vec![],
             hidden_in_queue: false, hidden_in_library: false, library_parent: None, completed_at: 0, eta: 0, stage: String::new() };
         job.downloads = vec![["youtube a".into(), path(&one)], ["youtube b".into(), path(&two)], ["youtube c".into(), path(&dir.path().join("gone.mp3"))]];
         assert_eq!(task_files(&job), vec![one, two]);
@@ -3962,7 +4046,7 @@ mod engine_tests {
         let target = dir.path().join("Live [x].mp4");
         fs::write(recording_part(&target), [0x47u8; 188 * 4]).unwrap();
         let mut job = Job { id: 1, url: String::new(), options: Options::default(), status: "running".into(), percent: 0.0, speed: String::new(),
-            file: String::new(), log: vec![], scheduled_at: None, auto_retry: false, retry_attempts: 0, archived: 0, healed: vec![], downloads: vec![], bytes: 0, duration: 0.0, channel: String::new(), live: true, live_since: 0, live_limit: 60, recording: target.to_string_lossy().into_owned(), stop_requested: false, repeat_at: 0, pid: None,
+            file: String::new(), log: vec![], scheduled_at: None, auto_retry: false, retry_attempts: 0, archived: 0, healed: vec![], downloads: vec![], bytes: 0, duration: 0.0, channel: String::new(), live: true, live_since: 0, live_limit: 60, recording: target.to_string_lossy().into_owned(), stop_requested: false, repeat_at: 0, pid: None, pids: vec![],
             hidden_in_queue: false, hidden_in_library: false, library_parent: None, completed_at: 0, eta: 0, stage: String::new() };
         track_recording(&mut job, 1000);
         assert_eq!((job.live_since, job.bytes, job.stop_requested), (1000, 752, false));
@@ -4080,7 +4164,7 @@ mod engine_tests {
         });
         let job = Job { id: 1, url: format!("http://127.0.0.1:{port}/fixture.mp4"),
             options: Options { folder: dir.path().join("downloads").to_string_lossy().into(), quality: "wav".into(), archive: false, ..Options::default() },
-            status: "running".into(), percent: 0.0, speed: String::new(), file: String::new(), log: vec![], scheduled_at: None, auto_retry: false, retry_attempts: 0, archived: 0, healed: vec![], downloads: vec![], bytes: 0, duration: 0.0, channel: String::new(), live: false, live_since: 0, live_limit: 0, recording: String::new(), stop_requested: false, repeat_at: 0, pid: None, hidden_in_queue: false, hidden_in_library: false, library_parent: None, completed_at: 0, eta: 0, stage: String::new() };
+            status: "running".into(), percent: 0.0, speed: String::new(), file: String::new(), log: vec![], scheduled_at: None, auto_retry: false, retry_attempts: 0, archived: 0, healed: vec![], downloads: vec![], bytes: 0, duration: 0.0, channel: String::new(), live: false, live_since: 0, live_limit: 0, recording: String::new(), stop_requested: false, repeat_at: 0, pid: None, pids: vec![], hidden_in_queue: false, hidden_in_library: false, library_parent: None, completed_at: 0, eta: 0, stage: String::new() };
         let engine = Engine { dir: dir.path().into(), data: Arc::new(Mutex::new(Snapshot { jobs: vec![job.clone()], ..Snapshot::default() })), shutdown: Arc::new(AtomicBool::new(false)) };
         engine.run_job(1);
         let mut music_job = job.clone();
@@ -4281,7 +4365,7 @@ mod engine_tests {
     fn scheduled_jobs_wait_and_transient_errors_retry() {
         let mut job = Job { id: 1, url: "https://example.com".into(), options: Options::default(),
             status: "queued".into(), percent: 0.0, speed: String::new(), file: String::new(),
-            log: vec![], scheduled_at: Some(200), auto_retry: true, retry_attempts: 0, archived: 0, healed: vec![], downloads: vec![], bytes: 0, duration: 0.0, channel: String::new(), live: false, live_since: 0, live_limit: 0, recording: String::new(), stop_requested: false, repeat_at: 0, pid: None, hidden_in_queue: false, hidden_in_library: false, library_parent: None, completed_at: 0, eta: 0, stage: String::new() };
+            log: vec![], scheduled_at: Some(200), auto_retry: true, retry_attempts: 0, archived: 0, healed: vec![], downloads: vec![], bytes: 0, duration: 0.0, channel: String::new(), live: false, live_since: 0, live_limit: 0, recording: String::new(), stop_requested: false, repeat_at: 0, pid: None, pids: vec![], hidden_in_queue: false, hidden_in_library: false, library_parent: None, completed_at: 0, eta: 0, stage: String::new() };
         assert!(!ready_to_run(&job, 199));
         assert!(ready_to_run(&job, 200));
         job.status = "paused".into();
